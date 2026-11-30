@@ -383,6 +383,20 @@ func TestTheScriptRewritesTheOverrideAndKeepsIt(t *testing.T) {
 	}
 }
 
+func TestAnUnverifiedGateCanRewriteTheOverrideWithMacOSSed(t *testing.T) {
+	guest := roamingGuest(t, imageEnv)
+	guest.standIn(t, "sed", `[ "$1" != -i ] || exit 1
+exec /usr/bin/sed "$@"`)
+	bootstrap := StdinBootstrapper{Runner: guest, Gate: fixedGate(false)}
+	if err := bootstrap.Bootstrap(context.Background(), "trf-small-1", jitSecret(), nil); err != nil || !guest.started {
+		t.Fatalf("err = %v, started = %v", err, guest.started)
+	}
+	want := "OTHER=1\nACTIONS_RESULTS_URL=https://results-receiver.actions.githubusercontent.com/\nLAST=2\n"
+	if got := guest.file(t, "actions-runner/.env"); got != want {
+		t.Fatalf(".env = %q, want %q", got, want)
+	}
+}
+
 // TestTheScriptIgnoresAnImageWithNoOverride: a macOS guest or the pre-gate
 // rollback base has no patched runner, and the job message's value still wins.
 func TestTheScriptIgnoresAnImageWithNoOverride(t *testing.T) {

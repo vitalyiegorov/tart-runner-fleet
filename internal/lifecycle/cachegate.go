@@ -41,8 +41,12 @@ if [ "$#" = 2 ] && ip route show default | grep -Fq " via $2 " &&
   sudo -n grep -Fqx "$2 host.containers.internal" /etc/hosts; then
   url=$1/
 fi
-sed -i "s|^ACTIONS_RESULTS_URL=.*|ACTIONS_RESULTS_URL=$url|" "$env"
-grep -Fqx "ACTIONS_RESULTS_URL=$url" "$env"`
+tmp=$(mktemp "$env.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+cp -p "$env" "$tmp"
+sed "s|^ACTIONS_RESULTS_URL=.*|ACTIONS_RESULTS_URL=$url|" "$env" > "$tmp"
+grep -Fqx "ACTIONS_RESULTS_URL=$url" "$tmp"
+mv -f "$tmp" "$env"`
 
 // homeRestoreScript returns a guest an earlier attempt sent to the roaming gate ($1 at
 // $2) to the LAN gate this launch proved ($3 at $4), so a retried guest does not keep
