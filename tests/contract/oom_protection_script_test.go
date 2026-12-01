@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -24,7 +25,7 @@ dir=$(dirname "$0")
 echo "$*" >>"$dir/systemctl.log"
 case "$*" in
 *"--property MainPID"*) [ "$(cat "$dir/mainpid")" = FAIL ] && exit 1; cat "$dir/mainpid" ;;
-*"--property LoadState"*) cat "$dir/loadstate" ;;
+*"--property LoadState"*) cat "$dir/loadstate"; exit "$(cat "$dir/loadstate_rc")" ;;
 *"--user"*daemon-reload*) exit "$(cat "$dir/reload_rc")" ;;
 esac
 exit 0
@@ -42,7 +43,7 @@ func newOOMHost(t *testing.T) oomHost {
 	host := oomHost{t: t, root: t.TempDir()}
 	for path, body := range map[string]string{
 		"meminfo": ubuntuVitaliiMeminfo, "systemctl": fakeSystemctl, "mainpid": "4242\n",
-		"loadstate": "loaded\n", "reload_rc": "0\n",
+		"loadstate": "loaded\n", "loadstate_rc": "0\n", "reload_rc": "0\n",
 		"proc/4242/oom_score_adj": "100\n", "proc/4242/comm": "systemd\n",
 		"proc/4242/cgroup": "0::/user.slice/user-" + oomUID + ".slice/user@" + oomUID + ".service/init.scope\n",
 	} {
@@ -69,6 +70,18 @@ func (h oomHost) read(path string) string {
 		h.t.Fatal(err)
 	}
 	return string(body)
+}
+
+// adj is the user manager's score in the fake /proc. A real proc file takes
+// each write whole; the fake is a regular file written in place, so only its
+// first field is the value.
+func (h oomHost) adj() string {
+	h.t.Helper()
+	fields := strings.Fields(h.read("proc/4242/oom_score_adj"))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
 
 func (h oomHost) exists(path string) bool {
@@ -128,7 +141,7 @@ func TestOOMProtectionScriptAppliesIdempotentlyAndUndoes(t *testing.T) {
 			t.Fatalf("%s = %q, want suffix %q", path, body, want)
 		}
 	}
-	if got := host.read("proc/4242/oom_score_adj"); got != "-239\n" {
+	if got := host.adj(); got != "-239" {
 		t.Fatalf("the running user manager was given %q", got)
 	}
 	if log := host.read("systemctl.log"); !strings.Contains(log, "daemon-reload") || strings.Contains(log, "restart") {
@@ -150,7 +163,7 @@ func TestOOMProtectionScriptAppliesIdempotentlyAndUndoes(t *testing.T) {
 		t.Fatal("undo left its state file")
 	}
 	// The value the manager ran at before the first apply, not a stock guess.
-	if got := host.read("proc/4242/oom_score_adj"); got != "150\n" {
+	if got := host.adj(); got != "150" {
 		t.Fatalf("undo gave the user manager %q, want the saved 150", got)
 	}
 }
@@ -160,7 +173,7 @@ func TestOOMProtectionScriptUndoWithoutASetupChangesNothing(t *testing.T) {
 	if out := host.mustRun("--undo", oomUID); !strings.Contains(out, "nothing to undo") {
 		t.Fatalf("undo without a setup:\n%s", out)
 	}
-	if got := host.read("proc/4242/oom_score_adj"); got != "100\n" {
+	if got := host.adj(); got != "100" {
 		t.Fatalf("undo without a setup wrote %q", got)
 	}
 	if log := host.read("systemctl.log"); strings.Contains(log, "daemon-reload") {
@@ -177,7 +190,7 @@ func TestOOMProtectionScriptDryRunChangesNothing(t *testing.T) {
 	if host.exists("etc") || host.exists("var") {
 		t.Fatal("dry run wrote files")
 	}
-	if got := host.read("proc/4242/oom_score_adj"); got != "100\n" {
+	if got := host.adj(); got != "100" {
 		t.Fatalf("dry run wrote the manager's value: %q", got)
 	}
 }
@@ -187,7 +200,7 @@ func TestOOMProtectionScriptRefusesAReusedPID(t *testing.T) {
 	host := newOOMHost(t)
 	host.write("proc/4242/comm", "bash\n")
 	host.mustRefuse("no longer user@"+oomUID+".service's manager", oomUID, "16384")
-	if strings.Contains(host.read("proc/4242/oom_score_adj"), "-239") {
+	if host.adj() == "-239" {
 		t.Fatal("a reused PID was given the value")
 	}
 	host = newOOMHost(t)
@@ -253,7 +266,7 @@ func TestOOMProtectionScriptNeverLosesTheRecordedScore(t *testing.T) {
 	host.mustRun(oomUID, "16384")
 	host.write("mainpid", "FAIL\n")
 	host.mustRefuse("cannot look up user@"+oomUID+".service's MainPID", "--undo", oomUID)
-	if !host.exists(oomState+oomUID+".state") || host.read("proc/4242/oom_score_adj") != "-239\n" {
+	if !host.exists(oomState+oomUID+".state") || host.adj() != "-239" {
 		t.Fatal("a failed lookup let undo drop the record or touch the manager")
 	}
 	host.mustRefuse("cannot look up", oomUID, "16384")
@@ -294,5 +307,64 @@ func TestOOMProtectionScriptKeepsOneOwnerOfTheSharedDropins(t *testing.T) {
 		if !host.exists(path) {
 			t.Fatalf("undo removed %s while another uid records it", path)
 		}
+	}
+}
+
+// Undo validates everything before it changes anything: a manager whose
+// identity no longer checks out leaves every drop-in and the record in place.
+func TestOOMProtectionScriptUndoChangesNothingBeforeTheManagerChecksOut(t *testing.T) {
+	host := newOOMHost(t)
+	host.mustRun(oomUID, "16384")
+	host.write("proc/4242/cgroup", "0::/system.slice/sshd.service\n")
+	host.mustRefuse("no longer user@"+oomUID+".service's manager", "--undo", oomUID)
+	for path := range oomDropins {
+		if !host.exists(path) {
+			t.Fatalf("undo removed %s before refusing", path)
+		}
+	}
+	if !host.exists(oomState + oomUID + ".state") {
+		t.Fatal("undo dropped the record before refusing")
+	}
+}
+
+// A LoadState printed by a systemctl that failed is not evidence.
+func TestOOMProtectionScriptRefusesALoadStateFromAFailedLookup(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("loadstate_rc", "1\n")
+	host.mustRefuse("cannot look up the LoadState", oomUID, "16384")
+	if host.exists("etc") || host.exists("var") {
+		t.Fatal("apply wrote files after a failed LoadState lookup")
+	}
+}
+
+// The prior score is read from the process whose identity was checked: a
+// reused PID's score is never recorded, so undo can never restore it to the
+// real manager.
+func TestOOMProtectionScriptNeverRecordsAReusedPIDsScore(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("proc/4242/comm", "bash\n")
+	host.write("proc/4242/oom_score_adj", "450\n")
+	host.mustRefuse("no longer user@", oomUID, "16384")
+	if host.exists(oomState + oomUID + ".state") {
+		t.Fatalf("recorded a reused PID's score: %s", host.read(oomState+oomUID+".state"))
+	}
+}
+
+// One run at a time: a second run fails fast while the host-wide lock is held.
+func TestOOMProtectionScriptFailsFastWhileAnotherRunHoldsTheLock(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("run/lock/unyoke-oom-protection.lock", "")
+	lock, err := os.OpenFile(filepath.Join(host.root, "run/lock/unyoke-oom-protection.lock"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	host.mustRefuse("another oom-protection.sh run holds", oomUID, "16384")
+	host.mustRefuse("another oom-protection.sh run holds", "--undo", oomUID)
+	if host.exists("etc") || host.exists("var") {
+		t.Fatal("a run wrote files without the lock")
 	}
 }

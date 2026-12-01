@@ -170,27 +170,53 @@ valid_adj() {
 	[[ "$1" =~ ^-?[0-9]{1,4}$ ]] && (($1 >= -1000 && $1 <= 1000))
 }
 
-# set_manager_adj gives the running user manager a value without restarting
+# pin_manager opens the user manager's /proc/<pid>/oom_score_adj, then
+# checks that the PID is still the manager (comm systemd, cgroup
+# user@<uid>.service/init.scope), then reads its current score through the
+# open descriptor. A descriptor names the process it was opened on: if that
+# process exits, reads and writes through it fail, so a PID reused after the
+# open can neither supply the recorded score nor receive a value.
+pin_manager() {
+	local pid="$1" cgroup comm path
+	path="$root/proc/$pid/oom_score_adj"
+	if [[ ! -r "$path" ]] || ! exec {manager_rfd}<"$path"; then
+		fail "cannot read user@$uid.service's oom_score_adj (pid $pid); nothing was changed"
+	fi
+	if ((!dry_run)); then
+		exec {manager_wfd}<>"$path" ||
+			fail "cannot open /proc/$pid/oom_score_adj for writing; nothing was changed"
+	fi
+	cgroup=$(cat "$root/proc/$pid/cgroup" 2>/dev/null || true)
+	comm=$(cat "$root/proc/$pid/comm" 2>/dev/null || true)
+	[[ "$comm" == systemd && "$cgroup" == *"/user@$uid.service/init.scope" ]] ||
+		fail "pid $pid is no longer user@$uid.service's manager; nothing was changed, rerun the script"
+	IFS= read -r manager_score <&"$manager_rfd" || true
+	valid_adj "$manager_score" ||
+		fail "cannot read user@$uid.service's oom_score_adj (pid $pid); nothing was changed"
+}
+
+# set_manager_adj gives the pinned user manager a value without restarting
 # it. A root write also moves the kernel's floor (oom_score_adj_min), which is
-# what lets the manager start the fleet unit below 100. The file is opened
-# first and the process checked after, so a PID reused in between gets
-# nothing: the descriptor still names the exited process, and the write fails.
+# what lets the manager start the fleet unit below 100.
 set_manager_adj() {
-	local value="$1" pid="$2" fd cgroup comm
+	local value="$1" pid="$2"
 	if ((dry_run)); then
 		say "would write $value to /proc/$pid/oom_score_adj (user@$uid.service)"
 		return
 	fi
-	exec {fd}>"$root/proc/$pid/oom_score_adj" || fail "cannot open /proc/$pid/oom_score_adj"
-	cgroup=$(cat "$root/proc/$pid/cgroup" 2>/dev/null || true)
-	comm=$(cat "$root/proc/$pid/comm" 2>/dev/null || true)
-	if [[ "$comm" != systemd || "$cgroup" != *"/user@$uid.service/init.scope" ]]; then
-		exec {fd}>&-
-		fail "pid $pid is no longer user@$uid.service's manager; nothing was written to it, rerun the script"
-	fi
-	printf '%s\n' "$value" >&"$fd"
-	exec {fd}>&-
+	printf '%s\n' "$value" >&"$manager_wfd" ||
+		fail "user@$uid.service (pid $pid) exited before it was given $value; rerun the script"
 	say "user@$uid.service (pid $pid) now runs at oom_score_adj $value"
+}
+
+# lock_host holds one host-wide lock for the whole run, so two runs never
+# interleave their owner checks and writes. A held lock fails fast.
+lock_host() {
+	((dry_run)) && return
+	local lock_file="$root/run/lock/unyoke-oom-protection.lock" lock_fd
+	install -d -m 0755 "$(dirname "$lock_file")"
+	exec {lock_fd}>>"$lock_file"
+	flock -n "$lock_fd" || fail "another oom-protection.sh run holds $lock_file; nothing was changed"
 }
 
 # reload_user_manager makes the running user manager read the drop-in. A
@@ -236,6 +262,7 @@ other_owner() {
 	return 0
 }
 
+lock_host
 pid=$(manager_pid) || exit 1
 
 if ((undo)); then
@@ -252,11 +279,15 @@ if ((undo)); then
 	owner=$(other_owner)
 	[[ -z "$owner" ]] ||
 		fail "$owner still records a setup that shares these drop-ins; undo it first. Nothing was changed"
+	if [[ -n "$pid" ]]; then
+		pin_manager "$pid"
+	fi
+	# Every check has passed; only now does anything change.
 	remove_file "$unit_dropin"
 	remove_file "$manager_dropin"
 	remove_file "$default_dropin"
 	run "$systemctl_bin" daemon-reload
-	if [[ -n "$pid" && -n "$prior_adj" ]]; then
+	if [[ -n "$pid" ]]; then
 		set_manager_adj "$prior_adj" "$pid"
 	fi
 	reload_user_manager "$pid"
@@ -270,7 +301,8 @@ say "guests will run at oom_score_adj $adj"
 check_default_pin
 [[ -n "$pid" ]] || fail "user@$uid.service is not running: start it (or log in) so $unit can be checked"
 [[ -n "$user_name" ]] || fail "no user with uid $uid"
-load_state=$("$systemctl_bin" --user --machine "$user_name@" show --property LoadState --value "$unit" || true)
+load_state=$("$systemctl_bin" --user --machine "$user_name@" show --property LoadState --value "$unit") ||
+	fail "cannot look up the LoadState of $unit for $user_name; nothing was changed"
 [[ "$load_state" == loaded ]] ||
 	fail "$unit is not loaded for $user_name (LoadState=${load_state:-unknown}); pass the fleet's unit with --unit"
 owner=$(other_owner)
@@ -280,12 +312,13 @@ if [[ -f "$state_file" ]]; then
 	recorded_unit=$(sed -n 's/^unit=//p' "$state_file")
 	[[ "$recorded_unit" == "$unit" ]] ||
 		fail "uid $uid is already set up for $recorded_unit; undo that first with --unit $recorded_unit --undo $uid"
-else
-	prior_adj=$(cat "$root/proc/$pid/oom_score_adj" 2>/dev/null || true)
-	valid_adj "$prior_adj" ||
-		fail "cannot read user@$uid.service's oom_score_adj (pid $pid); nothing was changed"
+fi
+pin_manager "$pid"
+# Every check has passed; only now does anything change. The first apply
+# records the score read from the pinned manager.
+if [[ ! -f "$state_file" ]]; then
 	write_file "$state_file" "unit=$unit
-manager_adj=$prior_adj"
+manager_adj=$manager_score"
 fi
 # The pin goes first, so no reload in between can lower the owner's services.
 write_file "$default_dropin" "$header
