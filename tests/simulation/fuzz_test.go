@@ -195,7 +195,7 @@ func TestGeneratedTraceExercisesTheWholeWorld(t *testing.T) {
 		eventLongJob, eventOverrunJob, eventStalledRunner, eventWedgedDrain, eventUnstoppableGuest,
 		eventSilentGuest, eventSaturatedGuest, eventMisreportedPower,
 		eventSiblingReassign, eventSiblingSubstitute, eventInodeExhausted, eventSwapResidue, eventSwapThrash,
-		eventSwapColdResidue}
+		eventSwapColdResidue, eventSwapExhausted}
 	for _, kind := range required {
 		if seen[kind] == 0 {
 			t.Fatalf("the generator never produced %s across 40 seeds", kind)

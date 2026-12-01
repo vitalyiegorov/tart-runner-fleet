@@ -61,10 +61,14 @@ type worldConfig struct {
 	PhysicalCPU      int64
 	PhysicalMemoryMB int64
 	Guards           executor.Guardrails
-	Scheduler        scheduler.Config
-	Bindings         []app.Binding
-	Repos            []string
-	Profiles         []domain.ProfileID
+	// SwapTotalMB is the host's configured swap, which the swap reserve
+	// measures what is left of (issue #546). Zero is a host with no fixed swap
+	// total, to which the reserve does not apply.
+	SwapTotalMB int64
+	Scheduler   scheduler.Config
+	Bindings    []app.Binding
+	Repos       []string
+	Profiles    []domain.ProfileID
 	// LivenessK bounds property (a): a feasible demand must reach admission
 	// within this many ticks.
 	LivenessK int
@@ -235,7 +239,10 @@ func defaultWorld() worldConfig {
 		PhysicalCPU:      10,
 		PhysicalMemoryMB: 24_576,
 		Guards: executor.Guardrails{MinFreeDiskGB: 20, MinFreeInodePercent: 5, MinAvailableMemoryMB: 2_048,
-			MaxSwapUsedMB: 8_192, MaxLoadAverage: 24, MinCPUidlePercent: 5},
+			MaxSwapUsedMB: 8_192, MinFreeSwapMB: 1_024, MaxLoadAverage: 24, MinCPUidlePercent: 5},
+		// Eight times the swap ceiling, as ubuntu-vitalii's 8191 MiB is against
+		// its 1024 MiB ceiling, so the cold residue fills it to the last page.
+		SwapTotalMB: 65_536,
 		Scheduler: scheduler.Config{
 			LinuxCapacity:   domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4},
 			FairnessAge:     5 * time.Minute,
@@ -493,8 +500,10 @@ func (h simHost) Snapshot(context.Context) executor.HostSnapshot {
 	// eight times the ceiling, 50 pages/s rotating out, and tasks stalled on
 	// memory 0.54% of the time. Thrash is the host paging out in earnest above
 	// the hard rate, at Omarchy's 2026-11-19 stall of 1.67%: real paging beside
-	// a low stall, which the hard rate alone must refuse. Thrash wins when
-	// several are live.
+	// a low stall, which the hard rate alone must refuse. Exhausted is the same
+	// node on 2026-11-30 (issue #546): swap full to the last page, so nothing
+	// can page out and the rate reads zero, while tasks stall on memory 39.76%
+	// of the time. Thrash wins when several are live.
 	swapUsedMB, swapOutRate, stall, stallObserved := int64(0), 0.0, 0.0, false
 	if w.swapResidue > 0 {
 		swapUsedMB, swapOutRate = 4*w.cfg.Guards.MaxSwapUsedMB, 0.046
@@ -502,13 +511,19 @@ func (h simHost) Snapshot(context.Context) executor.HostSnapshot {
 	if w.swapColdResidue > 0 {
 		swapUsedMB, swapOutRate, stall, stallObserved = 8*w.cfg.Guards.MaxSwapUsedMB, 50, 0.54, true
 	}
+	if w.swapExhausted > 0 {
+		swapUsedMB, swapOutRate, stall, stallObserved = w.cfg.SwapTotalMB, 0, 39.76, true
+	}
 	if w.swapThrash > 0 {
 		swapUsedMB, swapOutRate, stall, stallObserved = 4*w.cfg.Guards.MaxSwapUsedMB, 2_000, 1.67, true
 	}
+	// A host never uses more swap than it has.
+	swapUsedMB = min(swapUsedMB, w.cfg.SwapTotalMB)
 	return executor.HostSnapshot{
 		Freshness: executor.Fresh, ObservedAt: w.now, AvailableMemoryMB: available, FreeDiskGB: 400,
 		FreeInodes: freeInodes, TotalInodes: 60_850_176,
-		SwapUsedMB: swapUsedMB, SwapOuts: 0, CPUidlePercent: idle, LoadAverage: float64(usedCPU + w.tenantCPU),
+		SwapUsedMB: swapUsedMB, SwapTotalMB: w.cfg.SwapTotalMB, SwapOuts: 0, CPUidlePercent: idle,
+		LoadAverage:          float64(usedCPU + w.tenantCPU),
 		SwapOutRatePerSecond: swapOutRate, SwapOutRateObserved: true,
 		MemoryStallPercent: stall, MemoryStallObserved: stallObserved,
 		PhysicalCPU: w.cfg.PhysicalCPU, PhysicalMemoryMB: w.cfg.PhysicalMemoryMB,
@@ -788,6 +803,7 @@ type world struct {
 	swapResidue     int
 	swapThrash      int
 	swapColdResidue int
+	swapExhausted   int
 	tartUnavailable int
 	// powerMisreport is how many more ticks the enumeration lies about each named
 	// VM being powered off (issue #246). It is keyed per VM because both production
