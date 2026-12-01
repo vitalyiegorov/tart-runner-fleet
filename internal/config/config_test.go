@@ -61,11 +61,12 @@ func TestDecodeLegacyConfiguration(t *testing.T) {
 	if strings.Contains(encoded.String(), `"admissionPolicy"`) || strings.Contains(encoded.String(), `"minFreeInodePercent"`) ||
 		strings.Contains(encoded.String(), `"swapOutPagesPerSecond"`) ||
 		strings.Contains(encoded.String(), `"memoryStallPercent"`) ||
-		strings.Contains(encoded.String(), `"swapOutHardPagesPerSecond"`) {
+		strings.Contains(encoded.String(), `"swapOutHardPagesPerSecond"`) ||
+		strings.Contains(encoded.String(), `"minFreeSwapMb"`) {
 		t.Fatalf("legacy Decode->Encode introduced a field older strict releases reject:\n%s", encoded.String())
 	}
 	wantGuards := Guards{MinFreeDiskGiB: 60, MinFreeInodePercent: 5, MinAvailableMemoryMiB: 1024, MaxSwapUsedMiB: 2048,
-		SwapOutPagesPerSecond: 10, SwapOutHardPagesPerSecond: 1000, MemoryStallPercent: 10, MaxLoadAverage: 9,
+		MinFreeSwapMiB: 1024, SwapOutPagesPerSecond: 10, SwapOutHardPagesPerSecond: 1000, MemoryStallPercent: 10, MaxLoadAverage: 9,
 		MinCPUIdlePercent: 5}
 	if cfg.Guards != wantGuards {
 		t.Fatalf("legacy guard defaults = %+v, want %+v", cfg.Guards, wantGuards)
@@ -283,6 +284,7 @@ func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 		"negative memory stall":                func(c *Config) { c.Guards.MemoryStallPercent = -1 },
 		"memory stall NaN":                     func(c *Config) { c.Guards.MemoryStallPercent = math.NaN() },
 		"memory stall over 100":                func(c *Config) { c.Guards.MemoryStallPercent = 100.5 },
+		"negative swap reserve":                func(c *Config) { c.Guards.MinFreeSwapMiB = -1 },
 		"too many linux runners":               func(c *Config) { c.Linux.MaxInstances = 17 },
 		"unfillable linux slots":               func(c *Config) { c.Linux.MaxInstances = 9 },
 		"invalid root disk mode":               func(c *Config) { c.MacOS.RootDiskOptions = "sync=unsafe" },
@@ -907,6 +909,40 @@ func TestMemoryStallThresholdDefaultsAndRoundTrips(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatalf("an explicit memoryStallPercent of 0 was accepted as %v", zero.Guards.MemoryStallPercent)
+	}
+}
+
+// TestSwapReserveDefaultsAndRoundTrips is issue #546's configuration half:
+// every node keeps the default swap reserve unless its file states one, a
+// stated one, including 0 to turn the reserve off, survives a rewrite, and the
+// default is never written, so a rewritten file stays decodable by an older
+// release.
+func TestSwapReserveDefaultsAndRoundTrips(t *testing.T) {
+	if Default().Guards.MinFreeSwapMiB != 1024 {
+		t.Fatalf("default swap reserve = %v", Default().Guards.MinFreeSwapMiB)
+	}
+	var encoded bytes.Buffer
+	if err := Encode(&encoded, Default()); err != nil {
+		t.Fatalf("Encode = %v", err)
+	}
+	if strings.Contains(encoded.String(), `"minFreeSwapMb"`) {
+		t.Fatalf("the default swap reserve was written:\n%s", encoded.String())
+	}
+	for _, stated := range []int{2048, 0} {
+		cfg := Default()
+		cfg.Guards.MinFreeSwapMiB = stated
+		encoded.Reset()
+		if err := Encode(&encoded, cfg); err != nil {
+			t.Fatalf("Encode = %v", err)
+		}
+		decoded, err := Decode(bytes.NewReader(encoded.Bytes()))
+		if err == nil {
+			err = decoded.Validate()
+		}
+		if err != nil || decoded.Guards.MinFreeSwapMiB != stated {
+			t.Fatalf("stated swap reserve %d decoded as %v (%v):\n%s", stated, decoded.Guards.MinFreeSwapMiB, err,
+				encoded.String())
+		}
 	}
 }
 

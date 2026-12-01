@@ -145,6 +145,7 @@ type PolicyFloors struct {
 	MinFreeInodePercent       float64 `json:"minFreeInodePercent"`
 	MinAvailableMemoryMiB     int     `json:"minAvailableMemoryMb"`
 	MaxSwapUsedMiB            int     `json:"maxSwapUsedMb"`
+	MinFreeSwapMiB            int     `json:"minFreeSwapMb"`
 	SwapOutPagesPerSecond     float64 `json:"swapOutPagesPerSecond"`
 	SwapOutHardPagesPerSecond float64 `json:"swapOutHardPagesPerSecond"`
 	MemoryStallPercent        float64 `json:"memoryStallPercent"`
@@ -232,6 +233,7 @@ func ProjectPolicy(cfg Config) Policy {
 		HostPressureFloors: PolicyFloors{MinFreeDiskGiB: cfg.Guards.MinFreeDiskGiB,
 			MinFreeInodePercent:   cfg.Guards.MinFreeInodePercent,
 			MinAvailableMemoryMiB: cfg.Guards.MinAvailableMemoryMiB, MaxSwapUsedMiB: cfg.Guards.MaxSwapUsedMiB,
+			MinFreeSwapMiB:            cfg.Guards.MinFreeSwapMiB,
 			SwapOutPagesPerSecond:     cfg.Guards.SwapOutPagesPerSecond,
 			SwapOutHardPagesPerSecond: cfg.Guards.SwapOutHardPagesPerSecond,
 			MemoryStallPercent:        cfg.Guards.MemoryStallPercent,

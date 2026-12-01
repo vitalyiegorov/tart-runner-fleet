@@ -70,7 +70,17 @@ the bounded `fleet_host_*` metrics; do not infer pressure from queue age alone.
 | `minFreeInodePercent` | 5 | `inode reserve` | free inodes fall below that percentage of the filesystem's total; not applicable when the filesystem has no fixed inode limit |
 | `minAvailableMemoryMb` | 1024 | `memory reserve` | available memory minus the request falls below the floor |
 | `maxSwapUsedMb` / `swapOutPagesPerSecond` / `swapOutHardPagesPerSecond` / `memoryStallPercent` | 2048 / 10 / 1000 / 10 | `swap pressure` | swap used exceeds the ceiling **and** either the swap-out rate is at or above the hard rate, or it is at or above the threshold (or unmeasured) **and** the memory stall (Linux PSI `some avg10`) is at or above its threshold or is not reported |
+| `minFreeSwapMb` | 1024 | `swap reserve` | free swap (total minus used) falls below the floor **and** the memory stall is at or above `memoryStallPercent` or is not reported; not applicable when the host reports no fixed swap total or has less swap than the floor; `0` turns it off |
 | `maxLoadAverage` / `minCpuIdlePercent` | 9 / 5 | `cpu pressure` | load exceeds the ceiling **and** idle CPU is below the floor |
+
+A host whose swap is full cannot page out, so the swap-out rate reads zero
+exactly when its last cushion is gone and `swap pressure` stays open. On
+2026-11-30 ubuntu-vitalii admitted guests that way and the global OOM killer
+took processes in seven CI containers (issue #546,
+[ADR 0103](adr/0103-admission-keeps-a-swap-reserve.md)). `swap reserve` closes
+that case; the stall keeps issue #480's cold residue open. Every Linux guest is
+also created with `PIPELINE_JOB_OOMSCOREADJ=200`, so the runner no longer puts
+job steps at `oom_score_adj` 500, the OOM killer's first choice.
 
 Free bytes do not show whether a file can be created. On 2026-10-25,
 ubuntu-vitalii had 29 GiB free and no inode left. It kept admitting guests, and

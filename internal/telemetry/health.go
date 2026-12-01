@@ -1210,7 +1210,8 @@ func (h *Health) SetHostPressure(metric HostPressureMetric) error {
 
 func validAdmissionReason(reason string) bool {
 	switch reason {
-	case "capacity available", "disk reserve", "inode reserve", "memory reserve", "swap pressure", "cpu pressure":
+	case "capacity available", "disk reserve", "inode reserve", "memory reserve", "swap pressure", "swap reserve",
+		"cpu pressure":
 		return true
 	default:
 		return false
@@ -1520,6 +1521,9 @@ func admissionMargin(pressure HostPressureMetric, floors AdmissionFloors) string
 				return candidate.text
 			}
 		}
+		// A refusal no rendered floor measures (the swap reserve, issue #546) is
+		// named alone: the nearest of the others did not refuse this node.
+		return ""
 	}
 	nearest := guards[0]
 	for _, candidate := range guards[1:] {

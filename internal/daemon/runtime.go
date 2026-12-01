@@ -591,6 +591,7 @@ func newDependencies(goos string) dependencies {
 				Guards: executor.Guardrails{MinFreeDiskGB: int64(cfg.Guards.MinFreeDiskGiB),
 					MinFreeInodePercent:  cfg.Guards.MinFreeInodePercent,
 					MinAvailableMemoryMB: int64(cfg.Guards.MinAvailableMemoryMiB), MaxSwapUsedMB: int64(cfg.Guards.MaxSwapUsedMiB),
+					MinFreeSwapMB:             int64(cfg.Guards.MinFreeSwapMiB),
 					SwapOutPagesPerSecond:     cfg.Guards.SwapOutPagesPerSecond,
 					SwapOutHardPagesPerSecond: cfg.Guards.SwapOutHardPagesPerSecond,
 					MemoryStallPercent:        cfg.Guards.MemoryStallPercent,

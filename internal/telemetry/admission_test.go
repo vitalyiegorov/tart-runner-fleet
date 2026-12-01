@@ -209,3 +209,20 @@ func TestInodeReserveIsAPublishableReasonAndCountsAreValidated(t *testing.T) {
 		}
 	}
 }
+
+// TestSwapReserveIsAPublishableReason is issue #546: a refusal the guard can
+// return must be one health accepts, or the last published pressure, which may
+// read "capacity available", would stand for a node that is admitting nothing.
+func TestSwapReserveIsAPublishableReason(t *testing.T) {
+	health, _ := newTestHealth(t)
+	if err := health.SetHostPressure(HostPressureMetric{SwapUsedMiB: 8191, AdmissionReason: "swap reserve"}); err != nil {
+		t.Fatalf("swap reserve refused: %v", err)
+	}
+	detail := strings.Join(admissionResult(Snapshot{
+		HostPressure:    HostPressureMetric{AvailableMemoryMiB: 11_600, FreeDiskGiB: 400, SwapUsedMiB: 8191, AdmissionReason: "swap reserve"},
+		AdmissionFloors: AdmissionFloors{MinFreeDiskGiB: 20, MinAvailableMemoryMiB: 1024, MaxSwapUsedMiB: 1024},
+	}).Reasons, " ")
+	if !strings.HasPrefix(detail, "node is admitting no work: swap reserve") || strings.Contains(detail, "nearest floor") {
+		t.Fatalf("a swap-reserve refusal must be named, not explained by another floor: %q", detail)
+	}
+}

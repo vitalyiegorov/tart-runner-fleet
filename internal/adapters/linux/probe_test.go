@@ -113,8 +113,8 @@ func TestFirstObservationReportsTheWholeMachine(t *testing.T) {
 	if snapshot.AvailableMemoryMB != 27804 || snapshot.PhysicalMemoryMB != 32103 {
 		t.Errorf("memory available=%d physical=%d", snapshot.AvailableMemoryMB, snapshot.PhysicalMemoryMB)
 	}
-	if snapshot.SwapUsedMB != 512 || snapshot.SwapOuts != 4096 {
-		t.Errorf("swap used=%d pageOuts=%d", snapshot.SwapUsedMB, snapshot.SwapOuts)
+	if snapshot.SwapUsedMB != 512 || snapshot.SwapTotalMB != 2048 || snapshot.SwapOuts != 4096 {
+		t.Errorf("swap used=%d total=%d pageOuts=%d", snapshot.SwapUsedMB, snapshot.SwapTotalMB, snapshot.SwapOuts)
 	}
 	if snapshot.FreeDiskGB != 772 {
 		t.Errorf("free disk = %d GB", snapshot.FreeDiskGB)
