@@ -18,6 +18,9 @@ func TestEffectiveChecksTreatAnAbsentCheckAsAPass(t *testing.T) {
 		"ingest":        older.EffectiveIngestCheck(),
 		"parked sets":   older.EffectiveParkedScaleSetCheck(),
 		"empty exits":   older.EffectiveEmptyExitCheck(),
+		"membership":    older.EffectiveMembershipCheck(),
+		"oom":           older.EffectiveOOMProtectionCheck(),
+		"image tools":   older.EffectiveImageToolCheck(),
 	} {
 		if !check.OK {
 			t.Fatalf("%s: an unpublished check failed", name)
@@ -43,6 +46,10 @@ func TestEffectiveChecksReturnAPublishedCheckUnchanged(t *testing.T) {
 		AdmissionCheck:      &failing,
 		IngestCheck:         &failing,
 		ParkedScaleSetCheck: &failing,
+		EmptyExitCheck:      &failing,
+		MembershipCheck:     &failing,
+		ImageToolCheck:      &failing,
+		OOMProtectionCheck:  &failing,
 	}
 	for name, check := range map[string]Check{
 		"reservation":   published.EffectiveReservationCheck(),
@@ -52,6 +59,10 @@ func TestEffectiveChecksReturnAPublishedCheckUnchanged(t *testing.T) {
 		"admission":     published.EffectiveAdmissionCheck(),
 		"ingest":        published.EffectiveIngestCheck(),
 		"parked sets":   published.EffectiveParkedScaleSetCheck(),
+		"empty exits":   published.EffectiveEmptyExitCheck(),
+		"membership":    published.EffectiveMembershipCheck(),
+		"image tools":   published.EffectiveImageToolCheck(),
+		"oom":           published.EffectiveOOMProtectionCheck(),
 	} {
 		if check.OK {
 			t.Fatalf("%s: a reported failure was softened into a pass", name)

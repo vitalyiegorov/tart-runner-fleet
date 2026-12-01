@@ -386,6 +386,7 @@ type Snapshot struct {
 	SessionYield       *SessionYieldMetric
 	Membership         *MembershipMetric
 	UpdateDrain        *UpdateDrainMetric
+	OOMProtection      *OOMProtectionMetric
 	Reservation        *ReservationMetric
 	Envelope           EnvelopeMetric
 	AdmissionFloors    AdmissionFloors
@@ -474,6 +475,7 @@ type Health struct {
 	sessionYield        *SessionYieldMetric
 	membership          *MembershipMetric
 	updateDrain         *UpdateDrainMetric
+	oomProtection       *OOMProtectionMetric
 	reservation         *ReservationMetric
 	envelope            EnvelopeMetric
 	admissionFloors     AdmissionFloors
@@ -1264,6 +1266,7 @@ func (h *Health) Snapshot() Snapshot {
 		SessionYield:             h.sessionYield,
 		Membership:               h.membership,
 		UpdateDrain:              h.updateDrain,
+		OOMProtection:            h.oomProtection,
 		Reservation:              cloneReservation(h.reservation),
 		Envelope:                 h.envelope,
 		AdmissionFloors:          h.admissionFloors,

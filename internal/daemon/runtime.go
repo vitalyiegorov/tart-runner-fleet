@@ -821,6 +821,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	// serial sink was off on every node; publishing the posture once here is what
 	// makes the lapse a doctor finding instead of an operator's memory.
 	health.SetGuestConsole(guestConsole(runtime.GOOS, cfg))
+	// Whether the host OOM killer ranks container guests below root-owned
+	// processes is set by hand on each Linux host (ADR 0104), so it is a doctor
+	// finding rather than an operator's memory too.
+	health.SetOOMProtection(oomProtection(runtime.GOOS, cfg, os.ReadFile))
 	coordinator := app.DemandCoordinator{Store: store, Now: d.now, StatisticsMaxAge: 2 * time.Minute,
 		StrictJobRouting: opts.Mode != reconcile.Canary, OnSequenceReset: reporter.reportSequenceReset,
 		Priority: cfg.Priority.Policy()}
@@ -1149,6 +1153,28 @@ func imageTools(cfg config.Config) []telemetry.ImageToolsMetric {
 func guestConsole(goos string, cfg config.Config) telemetry.GuestConsoleMetric {
 	return telemetry.GuestConsoleMetric{BootsLinuxGuests: goos == "darwin" && cfg.ExecutesLinux(),
 		SerialLogConfigured: cfg.Linux.SerialLogDirectory != ""}
+}
+
+// oomProtection reads the oom_score_adj a Linux container node's guests
+// inherit: the daemon's own, which conmon, every container and (through
+// PIPELINE_JOB_OOMSCOREADJ) every job step take (ADR 0103). Only such a node
+// applies; a Mac's Tart guests are not processes its OOM killer can pick one
+// by one, and a Linux node with no backend runs no guests (ADR 0104).
+func oomProtection(goos string, cfg config.Config, read func(string) ([]byte, error)) telemetry.OOMProtectionMetric {
+	metric := telemetry.OOMProtectionMetric{RunsContainerGuests: goos == "linux" && cfg.Executor.Backend == config.ExecutorPodman}
+	if !metric.RunsContainerGuests {
+		return metric
+	}
+	raw, err := read("/proc/self/oom_score_adj")
+	if err != nil {
+		return metric
+	}
+	value, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || value < -1000 || value > 1000 {
+		return metric
+	}
+	metric.GuestOOMScoreAdj, metric.Measured = value, true
+	return metric
 }
 
 // nodePolicy is this node's declaration of the load-bearing configuration it

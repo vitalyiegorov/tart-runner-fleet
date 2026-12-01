@@ -1120,6 +1120,20 @@ func guestConsoleDetail(status adminapi.Status, check adminapi.Check) string {
 	return "serial console captured"
 }
 
+func oomProtectionDetail(status adminapi.Status, check adminapi.Check) string {
+	if !check.OK {
+		return joinReasons(check)
+	}
+	posture := status.OOMProtection
+	if posture == nil {
+		return "not reported by this daemon"
+	}
+	if !posture.RunsContainerGuests || posture.GuestOOMScoreAdj == nil {
+		return "not applicable: this node runs no Linux container guests"
+	}
+	return fmt.Sprintf("guests run at oom_score_adj %d", *posture.GuestOOMScoreAdj)
+}
+
 func reservationDetail(status adminapi.Status, check adminapi.Check) string {
 	if !check.OK {
 		return joinReasons(check)
@@ -1263,6 +1277,7 @@ func runDoctor(ctx context.Context, client apiClient, output string, stdout, std
 	parked := status.Data.EffectiveParkedScaleSetCheck()
 	drain := status.Data.EffectiveUpdateDrainCheck()
 	emptyExits := status.Data.EffectiveEmptyExitCheck()
+	oom := status.Data.EffectiveOOMProtectionCheck()
 	checks := []doctorCheck{
 		{Name: "admin API", OK: status.APIVersion == adminapi.APIVersion, Detail: status.APIVersion},
 		{Name: "daemon live", OK: status.Data.Live.OK, Detail: joinReasons(status.Data.Live)},
@@ -1336,6 +1351,10 @@ func runDoctor(ctx context.Context, client apiClient, output string, stdout, std
 		// so the lapse itself is now a doctor finding rather than an operator's
 		// memory. It prints its posture even when it passes.
 		{Name: "guest console", OK: console.OK, Detail: guestConsoleDetail(status.Data, console)},
+		// Whether the host OOM killer would take a CI job step before a larger
+		// non-fleet process. The protection is root-level setup applied by hand
+		// on each Linux host, so its absence is said here (#548, ADR 0104).
+		{Name: "oom protection", OK: oom.OK, Detail: oomProtectionDetail(status.Data, oom)},
 		// A node that withdrew its sessions is not broken and not serving. It was
 		// indistinguishable from a healthy idle one for the eleven hours of #292,
 		// so it says so here whichever way it reads.

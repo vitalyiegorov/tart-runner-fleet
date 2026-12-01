@@ -152,6 +152,12 @@ type Status struct {
 	// older daemon publishes none of it, hence EffectiveUpdateDrainCheck.
 	UpdateDrain      *UpdateDrain `json:"updateDrain,omitempty"`
 	UpdateDrainCheck *Check       `json:"updateDrainCheck,omitempty"`
+	// OOMProtection is an additive fleet.v1 field: the oom_score_adj this
+	// node's container guests run at, and so whether the host OOM killer ranks
+	// them below root-owned processes (issue #548, ADR 0104). An older daemon
+	// publishes none of it, hence EffectiveOOMProtectionCheck.
+	OOMProtection      *OOMProtection `json:"oomProtection,omitempty"`
+	OOMProtectionCheck *Check         `json:"oomProtectionCheck,omitempty"`
 	// EmptyExitBackoffs and EmptyExitCheck are additive fleet.v1 fields naming the
 	// queued work the fleet stopped spending instances on back to back (ADR 0094).
 	// An older daemon publishes neither, hence EffectiveEmptyExitCheck.
@@ -543,6 +549,16 @@ func (s Status) EffectiveEmptyExitCheck() Check {
 	return *s.EmptyExitCheck
 }
 
+// EffectiveOOMProtectionCheck reads the OOM-protection check an older daemon
+// does not publish. Absent passes: a daemon that never looked has not measured
+// a missing protection.
+func (s Status) EffectiveOOMProtectionCheck() Check {
+	if s.OOMProtectionCheck == nil {
+		return Check{OK: true, Reasons: []string{}}
+	}
+	return *s.OOMProtectionCheck
+}
+
 // EffectiveUpdateDrainCheck reads the drain check an older daemon does not
 // publish. Absence is a pass: a controller that cannot drain has not.
 func (s Status) EffectiveUpdateDrainCheck() Check {
@@ -592,6 +608,15 @@ type MembershipBinding struct {
 	Since      time.Time `json:"since,omitzero"`
 	Attempts   int       `json:"attempts,omitempty"`
 	Exclusions int       `json:"exclusions,omitempty"`
+}
+
+// OOMProtection is the oom_score_adj a Linux node's container guests inherit
+// from the daemon. RunsContainerGuests is false on a node with no such guest
+// (macOS, or a Linux node with no backend), where nothing applies.
+// GuestOOMScoreAdj is absent when the daemon could not read its own value.
+type OOMProtection struct {
+	RunsContainerGuests bool `json:"runsContainerGuests"`
+	GuestOOMScoreAdj    *int `json:"guestOomScoreAdj,omitempty"`
 }
 
 // UpdateDrain reports whether this node is draining toward a pending
