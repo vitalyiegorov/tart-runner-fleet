@@ -240,9 +240,6 @@ func defaultWorld() worldConfig {
 		PhysicalMemoryMB: 24_576,
 		Guards: executor.Guardrails{MinFreeDiskGB: 20, MinFreeInodePercent: 5, MinAvailableMemoryMB: 2_048,
 			MaxSwapUsedMB: 8_192, MinFreeSwapMB: 1_024, MaxLoadAverage: 24, MinCPUidlePercent: 5},
-		// Eight times the swap ceiling, as ubuntu-vitalii's 8191 MiB is against
-		// its 1024 MiB ceiling, so the cold residue fills it to the last page.
-		SwapTotalMB: 65_536,
 		Scheduler: scheduler.Config{
 			LinuxCapacity:   domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4},
 			FairnessAge:     5 * time.Minute,
@@ -317,6 +314,11 @@ func containerNodeWorld() worldConfig {
 	cfg.PhysicalMemoryMB = 32_768
 	cfg.Guards.MaxLoadAverage = 28
 	cfg.Scheduler.LinuxCapacity = domain.Resources{CPU: 12, MemoryMB: 32_768, Slots: 4}
+	// A Linux host has a fixed swap total, which the swap reserve measures what
+	// is left of (issue #546); a Mac's swap grows on demand and reports none.
+	// Eight times the swap ceiling, as ubuntu-vitalii's 8191 MiB is against its
+	// 1024 MiB ceiling, so the cold residue fills it to the last page.
+	cfg.SwapTotalMB = 65_536
 	// A node that cannot run a macOS guest declares none, so the mixed-platform
 	// and mixed-profile settings describe a case that can no longer occur.
 	cfg.Scheduler.MixedPlatformAdmission = false
@@ -511,14 +513,17 @@ func (h simHost) Snapshot(context.Context) executor.HostSnapshot {
 	if w.swapColdResidue > 0 {
 		swapUsedMB, swapOutRate, stall, stallObserved = 8*w.cfg.Guards.MaxSwapUsedMB, 50, 0.54, true
 	}
-	if w.swapExhausted > 0 {
+	if w.swapExhausted > 0 && w.cfg.SwapTotalMB > 0 {
 		swapUsedMB, swapOutRate, stall, stallObserved = w.cfg.SwapTotalMB, 0, 39.76, true
 	}
 	if w.swapThrash > 0 {
 		swapUsedMB, swapOutRate, stall, stallObserved = 4*w.cfg.Guards.MaxSwapUsedMB, 2_000, 1.67, true
 	}
-	// A host never uses more swap than it has.
-	swapUsedMB = min(swapUsedMB, w.cfg.SwapTotalMB)
+	// A host with a fixed swap total never uses more than it has. A host with
+	// none (a Mac) keeps its measured use: there is nothing to exhaust.
+	if w.cfg.SwapTotalMB > 0 {
+		swapUsedMB = min(swapUsedMB, w.cfg.SwapTotalMB)
+	}
 	return executor.HostSnapshot{
 		Freshness: executor.Fresh, ObservedAt: w.now, AvailableMemoryMB: available, FreeDiskGB: 400,
 		FreeInodes: freeInodes, TotalInodes: 60_850_176,

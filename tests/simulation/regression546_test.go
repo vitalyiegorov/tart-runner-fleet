@@ -1,6 +1,9 @@
 package simulation_test
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // ---------------------------------------------------------------------------
 // Issue #546 -- a host out of swap kept admitting guests the OOM killer took
@@ -22,7 +25,10 @@ import "testing"
 // assigned here and runs.
 func TestIssue546ExhaustedSwapLeavesTheJobToASibling(t *testing.T) {
 	t.Parallel()
-	cfg := flappingWorld()
+	cfg := containerNodeWorld()
+	cfg.Name = "linux-gated-and-flapping"
+	cfg.BrokerHonorsAdvertisedCapacity = true
+	cfg.AdmissionReopen = 2 * time.Minute
 	trace := simTrace{Seed: 546, Ticks: 90, Config: cfg.Name, Events: []simEvent{
 		{Tick: 1, Kind: eventSwapColdResidue, Count: 89},
 		{Tick: 2, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
