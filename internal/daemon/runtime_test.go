@@ -1069,8 +1069,8 @@ func TestProductionInventoryWiresEveryConfiguredHostGuard(t *testing.T) {
 	if production.Guards != want {
 		t.Fatalf("wired guards = %+v, want %+v", production.Guards, want)
 	}
-	if floors := admissionFloors(cfg); floors.MinFreeInodePercent != 4.5 {
-		t.Fatalf("doctor's inode floor = %v, want 4.5", floors.MinFreeInodePercent)
+	if floors := admissionFloors(cfg); floors.MinFreeInodePercent != 4.5 || floors.MinFreeSwapMiB != 768 {
+		t.Fatalf("doctor's floors = %+v, want inode 4.5 and swap reserve 768", floors)
 	}
 }
 

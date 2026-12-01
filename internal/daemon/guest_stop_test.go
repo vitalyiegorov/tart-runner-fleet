@@ -81,3 +81,18 @@ func TestAdmissionGateClosureCarriesTheMemoryStall(t *testing.T) {
 		t.Fatalf("closure missing the observed stall: %q", lines)
 	}
 }
+
+// A swap-reserve closure publishes the swap total beside the swap used, so
+// status and doctor can say how much swap was left (issue #546).
+func TestAdmissionGateClosurePublishesTheSwapTotal(t *testing.T) {
+	ticker := engineTicker{health: reservationHealthForTest(t), reporter: newFailureReporter(&bytes.Buffer{}, nil),
+		gate: &admissionGate{}}
+	tick := gateTick(gateClock, false, "swap reserve")
+	tick.Host.Pressure.SwapUsedMB, tick.Host.Pressure.SwapTotalMB = 8191, 8191
+
+	ticker.recordMetrics(tick)
+
+	if published := ticker.health.Snapshot().HostPressure; published.SwapTotalMiB != 8191 || published.SwapUsedMiB != 8191 {
+		t.Fatalf("published host pressure = %+v, want swap 8191 of 8191 MiB", published)
+	}
+}

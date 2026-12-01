@@ -149,3 +149,14 @@ func TestHostObservationBlockedPressureStillFailsClosed(t *testing.T) {
 		t.Fatalf("reason = %q, want the guardrail reason", observation.Reason)
 	}
 }
+
+// TestHostObservationCarriesTheSwapTotal: the swap reserve's refusal is only
+// explainable if the observation carries what the swap holds in all (#546).
+func TestHostObservationCarriesTheSwapTotal(t *testing.T) {
+	snapshot := productionSnapshot()
+	snapshot.SwapTotalMB = 8191
+	observation := hostObservation(snapshot, configuredCapacity(), productionGuards(), true, domain.Resources{}, false)
+	if observation.Value.Pressure.SwapTotalMB != 8191 || observation.Value.Pressure.SwapUsedMB != 574 {
+		t.Fatalf("pressure = %+v, want swap 574 of 8191 MiB", observation.Value.Pressure)
+	}
+}

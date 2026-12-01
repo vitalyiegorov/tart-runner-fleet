@@ -75,8 +75,11 @@ is not) is logged by the runner and leaves the step at its inherited value.
 - `fleet status` shows `swap reserve` as the refusal reason, and
   `fleet config policy` gains `hostPressureFloors.minFreeSwapMb`, which changes
   the policy digest.
-- Health accepts `swap reserve` as a published refusal reason and names it
-  alone, instead of explaining it with whichever other floor is nearest.
+- Health accepts `swap reserve` as a published refusal reason and measures it
+  like every other floor: `swap 0 MiB free, floor 1024`. The host's swap total
+  is published as `hostPressure.swapTotalMiB` and
+  `fleet_host_swap_total_mib`, so the free swap the guard decided on is
+  reproducible from the status document and the metrics.
 - A running guest is still exposed to growth from non-fleet load. The reserve
   only stops the fleet adding to a host that has no cushion left.
 

@@ -96,6 +96,7 @@ type AdmissionFloors struct {
 	MinFreeInodePercent   float64
 	MinAvailableMemoryMiB int
 	MaxSwapUsedMiB        int
+	MinFreeSwapMiB        int
 	MaxLoadAverage        float64
 	MinCPUIdlePercent     float64
 }
@@ -323,7 +324,11 @@ type HostPressureMetric struct {
 	FreeInodes  int64
 	TotalInodes int64
 	SwapUsedMiB int64
-	SwapOuts    int64
+	// SwapTotalMiB is the host's configured swap, so the swap reserve can be
+	// rendered as what is left of it (issue #546). Zero is a host with no fixed
+	// swap total, to which the reserve does not apply.
+	SwapTotalMiB int64
+	SwapOuts     int64
 	// SwapOutRatePerSecond and SwapOutRateObserved are the swap guardrail's
 	// deciding signal: the level is refused only when the host is also paging
 	// out (ADR 0018). An unobserved rate is a fail-closed fallback to the level,
@@ -1191,7 +1196,8 @@ func (h *Health) SetOperations(retries, dead int) error {
 }
 
 func (h *Health) SetHostPressure(metric HostPressureMetric) error {
-	if metric.AvailableMemoryMiB < 0 || metric.FreeDiskGiB < 0 || metric.SwapUsedMiB < 0 || metric.SwapOuts < 0 ||
+	if metric.AvailableMemoryMiB < 0 || metric.FreeDiskGiB < 0 || metric.SwapUsedMiB < 0 || metric.SwapTotalMiB < 0 ||
+		metric.SwapOuts < 0 ||
 		metric.FreeInodes < 0 || metric.TotalInodes < 0 || metric.FreeInodes > metric.TotalInodes ||
 		metric.CPUIdlePercent < 0 || metric.CPUIdlePercent > 100 || metric.LoadAverage < 0 ||
 		metric.SwapOutRatePerSecond < 0 || math.IsNaN(metric.SwapOutRatePerSecond) ||
@@ -1507,6 +1513,14 @@ func admissionMargin(pressure HostPressureMetric, floors AdmissionFloors) string
 			fmt.Sprintf("swap %d MiB used, ceiling %d", pressure.SwapUsedMiB, floors.MaxSwapUsedMiB),
 			float64(int64(floors.MaxSwapUsedMiB)-pressure.SwapUsedMiB) / float64(floors.MaxSwapUsedMiB)})
 	}
+	// A host with no fixed swap total, or less swap than the floor, has no
+	// reserve to be near (ADR 0103).
+	if floors.MinFreeSwapMiB > 0 && pressure.SwapTotalMiB >= int64(floors.MinFreeSwapMiB) {
+		free := pressure.SwapTotalMiB - pressure.SwapUsedMiB
+		guards = append(guards, guard{"swap reserve",
+			fmt.Sprintf("swap %d MiB free, floor %d", free, floors.MinFreeSwapMiB),
+			float64(free-int64(floors.MinFreeSwapMiB)) / float64(floors.MinFreeSwapMiB)})
+	}
 	if floors.MaxLoadAverage > 0 {
 		guards = append(guards, guard{"cpu pressure",
 			fmt.Sprintf("load %.2f, ceiling %.2f", pressure.LoadAverage, floors.MaxLoadAverage),
@@ -1521,9 +1535,6 @@ func admissionMargin(pressure HostPressureMetric, floors AdmissionFloors) string
 				return candidate.text
 			}
 		}
-		// A refusal no rendered floor measures (the swap reserve, issue #546) is
-		// named alone: the nearest of the others did not refuse this node.
-		return ""
 	}
 	nearest := guards[0]
 	for _, candidate := range guards[1:] {
