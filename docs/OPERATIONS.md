@@ -131,8 +131,8 @@ sudo "$SCRIPT" --unit "$UNIT" "$(id -u)" "$LIMIT"
 ```
 
 The script is idempotent and restarts nothing. It refuses a unit the user's
-manager has not loaded, and a `DefaultOOMScoreAdjust` someone else set to
-another value. Only one run may hold the host-wide lock at a time; a second
+manager has not loaded, and a user manager that runs with a
+`DefaultOOMScoreAdjust` other than 200. Only one run may hold the host-wide lock at a time; a second
 fails at once. Every check passes before anything changes. It records the
 manager's current value, writes three
 root-owned drop-ins, reloads systemd and gives the running user manager the

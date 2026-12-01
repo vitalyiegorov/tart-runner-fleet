@@ -73,9 +73,12 @@ reads. On ubuntu-vitalii the competing load is root's: both `mysqld` run in
    manager's services at the manager's value plus 100, so lowering the manager
    alone would lower all of them. A machine-wide drop-in in
    `/etc/systemd/user.conf.d/` pins `DefaultOOMScoreAdjust=200`, the value
-   every stock user manager already gives its services. The script refuses
-   when `/etc/systemd/user.conf` or `user.conf.d` already sets a different
-   value, so it never overrides someone else's setting.
+   every stock user manager already gives its services. The script asks the
+   running user manager for the `DefaultOOMScoreAdjust` it actually runs with
+   (`systemctl --user --machine <user>@ show`), which is systemd's own answer
+   after every `user.conf` location, mask and per-user file, and refuses
+   anything but 200, so it never overrides someone else's setting. Apply
+   already requires a running manager, so there is no file-scan fallback.
 5. **No restart.** The script reloads systemd and writes the value into the
    running user manager's `/proc/<pid>/oom_score_adj`. It opens that file
    first and only then checks that the PID is still the `systemd` in

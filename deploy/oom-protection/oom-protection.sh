@@ -233,24 +233,6 @@ reload_user_manager() {
 		fail "reloading $user_name's user manager failed; the setup is incomplete, rerun the script"
 }
 
-# The pin is machine-wide. Never override a DefaultOOMScoreAdjust someone else
-# set to a different value, in any place systemd reads user.conf from.
-check_default_pin() {
-	local file line
-	for file in "$root"/usr/lib/systemd/user.conf "$root"/usr/lib/systemd/user.conf.d/*.conf \
-		"$root"/usr/local/lib/systemd/user.conf.d/*.conf "$root"/run/systemd/user.conf.d/*.conf \
-		"$root"/etc/systemd/user.conf "$root"/etc/systemd/user.conf.d/*.conf; do
-		[[ -f "$file" && "$file" != "$default_dropin" ]] || continue
-		# The last line counts even without a trailing newline.
-		while IFS= read -r line || [[ -n "$line" ]]; do
-			line="${line//[[:space:]]/}"
-			[[ "$line" == DefaultOOMScoreAdjust=* ]] || continue
-			[[ "${line#DefaultOOMScoreAdjust=}" == "$user_service_adj" ]] ||
-				fail "$file already sets $line; this setup pins $user_service_adj and will not override it"
-		done <"$file"
-	done
-}
-
 header="# Installed by tart-runner-fleet deploy/oom-protection/oom-protection.sh
 # (issue #548, ADR 0104). Undo with: oom-protection.sh --unit $unit --undo $uid"
 
@@ -300,9 +282,15 @@ fi
 
 adj=$(guest_adj "${args[1]}")
 say "guests will run at oom_score_adj $adj"
-check_default_pin
 [[ -n "$pid" ]] || fail "user@$uid.service is not running: start it (or log in) so $unit can be checked"
 [[ -n "$user_name" ]] || fail "no user with uid $uid"
+# The pin is machine-wide. Ask the manager which DefaultOOMScoreAdjust it runs
+# with, which is systemd's own answer after every user.conf location, mask and
+# per-user file, and never override anything but 200.
+default_adj=$("$systemctl_bin" --user --machine "$user_name@" show --property DefaultOOMScoreAdjust --value) ||
+	fail "cannot look up the DefaultOOMScoreAdjust $user_name's manager runs with; nothing was changed"
+[[ "$default_adj" == "$user_service_adj" ]] ||
+	fail "$user_name's manager runs with DefaultOOMScoreAdjust=$default_adj; this setup pins $user_service_adj and will not override it. Nothing was changed"
 load_state=$("$systemctl_bin" --user --machine "$user_name@" show --property LoadState --value "$unit") ||
 	fail "cannot look up the LoadState of $unit for $user_name; nothing was changed"
 [[ "$load_state" == loaded ]] ||

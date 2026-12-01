@@ -19,14 +19,15 @@ import (
 
 const ubuntuVitaliiMeminfo = "MemTotal:       62327344 kB\nMemAvailable:   34000000 kB\nSwapTotal:       8388604 kB\n"
 
-// fakeSystemctl answers from files in the scratch root: mainpid, loadstate
-// and reload_rc, and logs every call.
+// fakeSystemctl answers from files in the scratch root: mainpid, loadstate,
+// default_adj and reload_rc (with *_rc exit statuses), and logs every call.
 const fakeSystemctl = `#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >>"$dir/systemctl.log"
 case "$*" in
 *"--property MainPID"*) [ "$(cat "$dir/mainpid")" = FAIL ] && exit 1; cat "$dir/mainpid" ;;
 *"--property LoadState"*) cat "$dir/loadstate"; exit "$(cat "$dir/loadstate_rc")" ;;
+*"--property DefaultOOMScoreAdjust"*) cat "$dir/default_adj"; exit "$(cat "$dir/default_adj_rc")" ;;
 *"--user"*daemon-reload*) exit "$(cat "$dir/reload_rc")" ;;
 esac
 exit 0
@@ -49,7 +50,7 @@ func newOOMHost(t *testing.T) oomHost {
 	host := oomHost{t: t, root: t.TempDir()}
 	for path, body := range map[string]string{
 		"meminfo": ubuntuVitaliiMeminfo, "systemctl": fakeSystemctl, "mainpid": "4242\n",
-		"loadstate": "loaded\n", "loadstate_rc": "0\n", "reload_rc": "0\n",
+		"loadstate": "loaded\n", "loadstate_rc": "0\n", "default_adj": "200\n", "default_adj_rc": "0\n", "reload_rc": "0\n",
 		"proc/4242/oom_score_adj": "100\n", "proc/4242/comm": "systemd\n",
 		"proc/4242/cgroup": "0::/user.slice/user-" + oomUID + ".slice/user@" + oomUID + ".service/init.scope\n",
 	} {
@@ -223,16 +224,6 @@ func TestOOMProtectionScriptRefusesAUnitThatIsNotLoaded(t *testing.T) {
 	}
 }
 
-// The DefaultOOMScoreAdjust pin is machine-wide, so a different value someone
-// else set is never overridden; the same value is fine.
-func TestOOMProtectionScriptNeverOverridesAnotherDefaultOOMScoreAdjust(t *testing.T) {
-	host := newOOMHost(t)
-	host.write("etc/systemd/user.conf.d/10-site.conf", "[Manager]\nDefaultOOMScoreAdjust = 300\n")
-	host.mustRefuse("10-site.conf already sets DefaultOOMScoreAdjust=300", oomUID, "16384")
-	host.write("etc/systemd/user.conf.d/10-site.conf", "[Manager]\n#DefaultOOMScoreAdjust=300\nDefaultOOMScoreAdjust=200\n")
-	host.mustRun(oomUID, "16384")
-}
-
 // A user manager that is running and fails to reload leaves the setup
 // incomplete, which must not read as done; one that is not running reads the
 // drop-ins when it starts.
@@ -256,13 +247,6 @@ func TestOOMProtectionScriptRefusesSizesItCannotProtect(t *testing.T) {
 	host.mustRefuse("needs -1000 on this host", oomUID, "69058")
 	host.mustRefuse("from 1 to 9999999", oomUID, "99999999999999999999")
 	host.mustRefuse("from 1 to 9999999", oomUID, "0")
-}
-
-// A conflicting setting on a last line with no trailing newline still counts.
-func TestOOMProtectionScriptReadsAConflictOnALastLineWithoutANewline(t *testing.T) {
-	host := newOOMHost(t)
-	host.write("etc/systemd/user.conf.d/10-site.conf", "[Manager]\nDefaultOOMScoreAdjust=300")
-	host.mustRefuse("10-site.conf already sets DefaultOOMScoreAdjust=300", oomUID, "16384")
 }
 
 // A failed MainPID lookup is never read as a stopped manager, and a prior score
@@ -375,21 +359,28 @@ func TestOOMProtectionScriptFailsFastWhileAnotherRunHoldsTheLock(t *testing.T) {
 	}
 }
 
-// systemd reads user.conf from vendor and runtime directories too, so a
-// conflicting value there is refused like one in /etc; 200 anywhere is fine.
-func TestOOMProtectionScriptReadsEveryUserConfLocation(t *testing.T) {
-	for _, path := range []string{
-		"usr/lib/systemd/user.conf", "usr/lib/systemd/user.conf.d/10-vendor.conf",
-		"usr/local/lib/systemd/user.conf.d/10-local.conf", "run/systemd/user.conf.d/10-runtime.conf",
-	} {
-		host := newOOMHost(t)
-		host.write(path, "[Manager]\nDefaultOOMScoreAdjust=300\n")
-		host.mustRefuse(filepath.Base(path)+" already sets DefaultOOMScoreAdjust=300", oomUID, "16384")
-		if host.exists("etc") {
-			t.Fatalf("%s: apply wrote files over a conflicting vendor setting", path)
-		}
-	}
+// The pin is machine-wide, so the script asks the user manager which
+// DefaultOOMScoreAdjust it actually runs with — systemd's own answer after
+// every vendor, runtime, /etc and per-user file and mask — and refuses to
+// override anything but 200.
+func TestOOMProtectionScriptNeverOverridesTheManagersEffectiveDefault(t *testing.T) {
 	host := newOOMHost(t)
-	host.write("usr/lib/systemd/user.conf.d/10-vendor.conf", "[Manager]\nDefaultOOMScoreAdjust=200\n")
+	host.write("default_adj", "100\n")
+	host.mustRefuse("runs with DefaultOOMScoreAdjust=100", oomUID, "16384")
+	if host.exists("etc") || host.exists("var") {
+		t.Fatal("apply wrote files over another DefaultOOMScoreAdjust")
+	}
+
+	host = newOOMHost(t)
+	host.write("default_adj_rc", "1\n")
+	host.mustRefuse("cannot look up the DefaultOOMScoreAdjust", oomUID, "16384")
+	if host.exists("etc") || host.exists("var") {
+		t.Fatal("apply wrote files after a failed lookup")
+	}
+
+	host = newOOMHost(t)
+	// A vendor file the manager does not apply (masked, or shadowed by a
+	// same-name file) no longer matters: only the effective value does.
+	host.write("usr/lib/systemd/user.conf.d/10-vendor.conf", "[Manager]\nDefaultOOMScoreAdjust=300\n")
 	host.mustRun(oomUID, "16384")
 }
