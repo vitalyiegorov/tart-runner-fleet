@@ -213,7 +213,7 @@ func fixedNow() time.Time { return time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC) 
 // starts here so a default that changes is a test that changes with it.
 func adapterFor(host *fakePodman, registry *memoryOwnership) *Adapter {
 	return &Adapter{Runner: host, Ownership: registry, Confirmation: safeConfirmations(),
-		Image: "ghcr.io/example/runner:1", Now: fixedNow}
+		Image: "ghcr.io/example/runner:1", Now: fixedNow, VectorViewSource: daemonOOMScoreAdj("200\n")}
 }
 
 func spec(name string) executor.InstanceSpec {
@@ -1386,24 +1386,52 @@ func TestTheContainerIsToldTheVectorItWasCharged(t *testing.T) {
 	}
 }
 
+// daemonOOMScoreAdj is a host whose daemon runs at the given oom_score_adj,
+// so the golden vectors do not depend on the test process's own value.
+func daemonOOMScoreAdj(value string) func(string) ([]byte, error) {
+	return func(path string) ([]byte, error) {
+		if path == selfOOMScoreAdjPath {
+			return []byte(value), nil
+		}
+		return nil, errors.New("unexpected path")
+	}
+}
+
 // TestJobStepsAreNotTheHostOOMKillersFirstChoice is issue #546. The GitHub
 // runner writes oom_score_adj 500 into every job step it starts unless
 // PIPELINE_JOB_OOMSCOREADJ says otherwise, so on a host OOM the kernel chose
-// a 230 MB node process in a CI container over a 7 GB mysqld at 0 and every
-// user service at 200. The fleet states the 200 its own unit and the container
-// already run at, which removes that penalty; a vector the fleet could not
-// size still gets it.
+// a 230 MB node process in a CI container over user services at 200. The
+// fleet states the daemon's own value, which the container already inherits:
+// that removes the runner's +300 penalty and raises nothing, so a node whose
+// unit runs at 100 gets 100, not 200. A vector the fleet could not size still
+// gets it. An unreadable value falls back to 200, never to the runner's 500.
 func TestJobStepsAreNotTheHostOOMKillersFirstChoice(t *testing.T) {
-	for _, instance := range []executor.InstanceSpec{
-		{Name: "trf-small-abc", CPU: 2, MemoryMB: 4096, Image: "ghcr.io/example/runner:1"},
-		{Name: "trf-small-abc", Image: "ghcr.io/example/runner:1"},
+	for _, test := range []struct {
+		name   string
+		source func(string) ([]byte, error)
+		want   string
+	}{
+		{"a user unit at 200", daemonOOMScoreAdj("200\n"), "200"},
+		{"a unit at 100", daemonOOMScoreAdj("100\n"), "100"},
+		{"a system service at 0", daemonOOMScoreAdj("0\n"), "0"},
+		{"unreadable", func(string) ([]byte, error) { return nil, errors.New("denied") }, "200"},
+		{"garbled", daemonOOMScoreAdj("many\n"), "200"},
+		{"out of range", daemonOOMScoreAdj("1001\n"), "200"},
 	} {
-		host := newFakePodman()
-		adapter := adapterFor(host, &memoryOwnership{records: map[string]operations.Ownership{}})
-		args := strings.Join(adapter.createArgs(instance), " ")
-		if !strings.Contains(args, "--env PIPELINE_JOB_OOMSCOREADJ=200 ") {
-			t.Fatalf("vector %d/%d: create does not set the job OOM adjustment: %s", instance.CPU, instance.MemoryMB, args)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			for _, instance := range []executor.InstanceSpec{
+				{Name: "trf-small-abc", CPU: 2, MemoryMB: 4096, Image: "ghcr.io/example/runner:1"},
+				{Name: "trf-small-abc", Image: "ghcr.io/example/runner:1"},
+			} {
+				adapter := adapterFor(newFakePodman(), &memoryOwnership{records: map[string]operations.Ownership{}})
+				adapter.VectorViewSource = test.source
+				args := strings.Join(adapter.createArgs(instance), " ")
+				if !strings.Contains(args, "--env PIPELINE_JOB_OOMSCOREADJ="+test.want+" ") {
+					t.Fatalf("vector %d/%d: create does not set the job OOM adjustment to %s: %s",
+						instance.CPU, instance.MemoryMB, test.want, args)
+				}
+			}
+		})
 	}
 }
 

@@ -303,7 +303,8 @@ type Adapter struct {
 	// narrowing entirely, which is the behaviour every node had before it and is
 	// what a backend with no writable state directory gets.
 	VectorViewDir string
-	// VectorViewSource reads the host's own `/proc` files. Empty is os.ReadFile,
+	// VectorViewSource reads the host's own `/proc` files, including the
+	// daemon's /proc/self/oom_score_adj (issue #546). Empty is os.ReadFile,
 	// which is the only value production uses; the field exists so the narrowing
 	// is testable without a host that happens to have the right number of cores.
 	VectorViewSource   func(string) ([]byte, error)
@@ -314,6 +315,9 @@ type Adapter struct {
 
 	mu      sync.Mutex
 	healthy bool
+
+	oomScoreAdjOnce sync.Once
+	oomScoreAdj     int
 }
 
 // defaultHoldCommand keeps the container alive with no runner in it. `sleep
@@ -491,9 +495,34 @@ func (a *Adapter) isOurContainer(ctx context.Context, spec executor.InstanceSpec
 	return true, nil
 }
 
-// jobOOMScoreAdj is the oom_score_adj the runner gives a job's steps; see
-// createArgs.
-const jobOOMScoreAdj = 200
+// selfOOMScoreAdjPath is the daemon's own OOM-killer adjustment. The podman
+// process it runs, conmon and every container it creates inherit it.
+const selfOOMScoreAdjPath = "/proc/self/oom_score_adj"
+
+// fallbackJobOOMScoreAdj is used when the daemon cannot read its own
+// adjustment: 200, systemd's default for a user service and what the fleet's
+// user unit runs at. Omitting the variable instead would leave steps at the
+// runner's 500, the penalty this setting exists to remove.
+const fallbackJobOOMScoreAdj = 200
+
+// jobOOMScoreAdj is the oom_score_adj the runner gives a job's steps: the
+// daemon's own, read once, so the runner's write cancels its +300 penalty and
+// raises nothing above what the container already inherited (see createArgs).
+func (a *Adapter) jobOOMScoreAdj() int {
+	a.oomScoreAdjOnce.Do(func() {
+		a.oomScoreAdj = fallbackJobOOMScoreAdj
+		raw, err := a.vectorViewSource()(selfOOMScoreAdjPath)
+		if err != nil {
+			return
+		}
+		value, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil || value < -1000 || value > 1000 {
+			return
+		}
+		a.oomScoreAdj = value
+	})
+	return a.oomScoreAdj
+}
 
 // createArgs is the whole container specification in one argument vector, which
 // is what makes this adapter auditable: everything a job's container is allowed
@@ -520,18 +549,19 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 		// which would otherwise accumulate under the hold command as PID 1.
 		"--init",
 		// The GitHub runner writes oom_score_adj 500 into every job step it
-		// starts unless this variable says otherwise, which made a job's
-		// processes the host OOM killer's first choice over every co-tenant: on
-		// ubuntu-vitalii on 2026-11-30 it killed 230 MB node processes in CI
-		// containers beside a 7 GB mysqld at 0 and user services at 200 (issue
-		// #546). 200 is what the fleet's own systemd user unit, conmon, and the
-		// container already run at, so steps inherit parity with the runner and
-		// every user service instead of a +300 penalty. Lower is not available:
-		// a rootless process can never go below the oom_score_adj a privileged
-		// parent last set (100, for user@.service), and memory.low/min on the
-		// user slice needs root. A refused write leaves the step at the 200 it
-		// inherited.
-		"--env", "PIPELINE_JOB_OOMSCOREADJ=" + strconv.Itoa(jobOOMScoreAdj),
+		// starts unless this variable says otherwise: on ubuntu-vitalii on
+		// 2026-11-30 the host OOM killer took 230 MB node processes in CI
+		// containers beside user services at 200 (issue #546). The variable
+		// states the daemon's own value, which conmon and the container already
+		// inherit (200 for a systemd user unit), so the runner's write only
+		// removes its +300 penalty relative to services at the same value. It
+		// does not protect steps from a larger process at a lower value: +200
+		// still adds a fifth of RAM plus swap to a step's score, so a small
+		// step outranks a 7 GB mysqld at 0. The swap reserve keeps new guests
+		// off such a host, and root-level protection is issue #548. Lower is
+		// not available: a rootless process can never go below the
+		// oom_score_adj a privileged parent last set (100, for user@.service).
+		"--env", "PIPELINE_JOB_OOMSCOREADJ=" + strconv.Itoa(a.jobOOMScoreAdj()),
 	}
 	args = append(args, vectorEnvironment(spec)...)
 	args = append(args, a.vectorViewMounts(spec)...)
