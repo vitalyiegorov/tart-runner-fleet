@@ -276,7 +276,7 @@ func generateTrace(seed int64, ticks int, cfg worldConfig) simTrace {
 					Repo: pick(rng, cfg.Repos), Profile: pickProfile(rng, cfg.Profiles), Event: pick(rng, workflowEvents())})
 			}
 		}
-		if fault, ok := faultThisTick(rng, tick); ok {
+		if fault, ok := faultThisTick(rng, tick, cfg); ok {
 			trace.Events = append(trace.Events, fault)
 		}
 	}
@@ -301,7 +301,9 @@ func arrivalsThisTick(rng *rand.Rand) int {
 // faultThisTick draws at most one environmental fault per tick. The mix is
 // deliberately weighted toward the failure modes that produced real incidents:
 // broker delivery anomalies, stale statistics, and drains that will not finish.
-func faultThisTick(rng *rand.Rand, tick int) (simEvent, bool) {
+// Exhausted swap is drawn only for a host with a fixed swap total: a Mac's swap
+// grows on demand, so the state cannot occur there (issue #546).
+func faultThisTick(rng *rand.Rand, tick int, cfg worldConfig) (simEvent, bool) {
 	if rng.Intn(100) >= 22 {
 		return simEvent{}, false
 	}
@@ -310,8 +312,10 @@ func faultThisTick(rng *rand.Rand, tick int) (simEvent, bool) {
 		eventSlowBoot, eventLongJob, eventOverrunJob, eventStalledRunner, eventWedgedDrain, eventUnstoppableGuest,
 		eventSilentGuest, eventSaturatedGuest, eventMisreportedPower, eventUnreadablePower,
 		eventSiblingReassign, eventSiblingSubstitute, eventSilentCancel, eventLoudCancel, eventInodeExhausted,
-		eventSwapResidue, eventSwapThrash, eventSwapColdResidue, eventSwapExhausted, eventEmptyExit,
-		eventRunnerRefused}
+		eventSwapResidue, eventSwapThrash, eventSwapColdResidue, eventEmptyExit, eventRunnerRefused}
+	if cfg.SwapTotalMB > 0 {
+		kinds = append(kinds, eventSwapExhausted)
+	}
 	kind := kinds[rng.Intn(len(kinds))]
 	return simEvent{Tick: tick, Kind: kind, Count: 1 + rng.Intn(6)}, true
 }
