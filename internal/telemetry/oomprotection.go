@@ -54,6 +54,30 @@ func readOOMPosture(metric *OOMProtectionMetric) oomPosture {
 	return posture
 }
 
+// frozen returns the metric with its target fixed at this reading, so every
+// part of one status document sees the same target.
+func (p oomPosture) frozen() *OOMProtectionMetric {
+	if p.metric == nil {
+		return nil
+	}
+	metric := *p.metric
+	required, sized := p.required, p.sized
+	metric.Target = func() (int, bool) { return required, sized }
+	return &metric
+}
+
+// etagSuffix names the target in the status ETag; empty where none applies.
+func (p oomPosture) etagSuffix() string {
+	switch {
+	case p.metric == nil || !p.metric.RunsContainerGuests:
+		return ""
+	case p.sized:
+		return "-oom" + strconv.Itoa(p.required)
+	default:
+		return "-oom?"
+	}
+}
+
 // oomProtectionResult judges the published posture for the versioned status
 // envelope. Guests are protected at or below the target. An unread value or
 // target is unknown, never protected, and -1000 is refused because it also

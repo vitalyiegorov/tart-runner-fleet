@@ -234,10 +234,12 @@ reload_user_manager() {
 }
 
 # The pin is machine-wide. Never override a DefaultOOMScoreAdjust someone else
-# set to a different value.
+# set to a different value, in any place systemd reads user.conf from.
 check_default_pin() {
 	local file line
-	for file in "$root/etc/systemd/user.conf" "$root"/etc/systemd/user.conf.d/*.conf; do
+	for file in "$root"/usr/lib/systemd/user.conf "$root"/usr/lib/systemd/user.conf.d/*.conf \
+		"$root"/usr/local/lib/systemd/user.conf.d/*.conf "$root"/run/systemd/user.conf.d/*.conf \
+		"$root"/etc/systemd/user.conf "$root"/etc/systemd/user.conf.d/*.conf; do
 		[[ -f "$file" && "$file" != "$default_dropin" ]] || continue
 		# The last line counts even without a trailing newline.
 		while IFS= read -r line || [[ -n "$line" ]]; do

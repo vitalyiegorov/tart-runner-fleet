@@ -121,7 +121,12 @@ func statusHandler(health *Health, controllerVersion, controllerMode string) htt
 			return
 		}
 		snapshot := health.Snapshot()
-		etag := fmt.Sprintf(`"%d"`, snapshot.Revision)
+		// The OOM target is read from the host on each request rather than
+		// published, so read it once here and let the ETag cover it: an
+		// unchanged revision must not answer 304 over a moved target.
+		oomPosture := readOOMPosture(snapshot.OOMProtection)
+		snapshot.OOMProtection = oomPosture.frozen()
+		etag := fmt.Sprintf(`"%d%s"`, snapshot.Revision, oomPosture.etagSuffix())
 		response.Header().Set("ETag", etag)
 		response.Header().Set("Cache-Control", "no-store")
 		if request.Header.Get("If-None-Match") == etag {

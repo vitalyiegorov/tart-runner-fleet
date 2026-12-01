@@ -17,6 +17,10 @@ func ParseOOMScoreAdj(raw []byte) (int, bool) {
 	return value, true
 }
 
+// maxGuestLimitMiB is the largest profile memory the sizing accepts, the same
+// seven-digit bound as deploy/oom-protection/oom-protection.sh.
+const maxGuestLimitMiB = 9999999
+
 // RequiredGuestOOMScoreAdj is the highest oom_score_adj at which a guest
 // process the size of its container's --memory/--memory-swap (limitMiB)
 // scores below every process at 0 or above in a global OOM (ADR 0104). It
@@ -34,7 +38,9 @@ func ParseOOMScoreAdj(raw []byte) (int, bool) {
 // limit.
 func RequiredGuestOOMScoreAdj(limitMiB int, meminfo []byte, pageSize int) (int, bool) {
 	mem, swap, ok := memAndSwapKiB(meminfo)
-	if !ok || limitMiB <= 0 || pageSize <= 0 {
+	// The script's bound: seven digits keeps limit × 1024 × 1024 far from
+	// int64 overflow.
+	if !ok || limitMiB <= 0 || limitMiB > maxGuestLimitMiB || pageSize <= 0 {
 		return 0, false
 	}
 	perUnit := (mem + swap) * 1024 / int64(pageSize) / 1000

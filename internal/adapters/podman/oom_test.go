@@ -55,6 +55,10 @@ func TestRequiredGuestOOMScoreAdjIsUnknownRatherThanGuessed(t *testing.T) {
 		"no page size":        {ubuntuVitaliiMeminfo, 16384, 0},
 		"needs -1000":         {ubuntuVitaliiMeminfo, 69058, 4096},
 		"a host under 1000 p": {"MemTotal: 1000 kB\nSwapTotal: 0 kB\n", 1, 4096},
+		// Past the script's 7-digit bound, and far enough to overflow
+		// limit × 1024 × 1024 in int64.
+		"limit over 9999999 MiB": {ubuntuVitaliiMeminfo, 10000000, 4096},
+		"limit that overflows":   {ubuntuVitaliiMeminfo, 1 << 62, 4096},
 	} {
 		if got, ok := RequiredGuestOOMScoreAdj(testCase.limit, []byte(testCase.meminfo), testCase.pageSize); ok {
 			t.Fatalf("%s: invented %d", name, got)

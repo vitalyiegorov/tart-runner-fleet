@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -40,6 +41,11 @@ type oomHost struct {
 
 func newOOMHost(t *testing.T) oomHost {
 	t.Helper()
+	// The script is for Linux hosts and takes its lock with flock(1), which
+	// macOS does not ship.
+	if runtime.GOOS != "linux" {
+		t.Skip("oom-protection.sh runs on Linux only")
+	}
 	host := oomHost{t: t, root: t.TempDir()}
 	for path, body := range map[string]string{
 		"meminfo": ubuntuVitaliiMeminfo, "systemctl": fakeSystemctl, "mainpid": "4242\n",
@@ -367,4 +373,23 @@ func TestOOMProtectionScriptFailsFastWhileAnotherRunHoldsTheLock(t *testing.T) {
 	if host.exists("etc") || host.exists("var") {
 		t.Fatal("a run wrote files without the lock")
 	}
+}
+
+// systemd reads user.conf from vendor and runtime directories too, so a
+// conflicting value there is refused like one in /etc; 200 anywhere is fine.
+func TestOOMProtectionScriptReadsEveryUserConfLocation(t *testing.T) {
+	for _, path := range []string{
+		"usr/lib/systemd/user.conf", "usr/lib/systemd/user.conf.d/10-vendor.conf",
+		"usr/local/lib/systemd/user.conf.d/10-local.conf", "run/systemd/user.conf.d/10-runtime.conf",
+	} {
+		host := newOOMHost(t)
+		host.write(path, "[Manager]\nDefaultOOMScoreAdjust=300\n")
+		host.mustRefuse(filepath.Base(path)+" already sets DefaultOOMScoreAdjust=300", oomUID, "16384")
+		if host.exists("etc") {
+			t.Fatalf("%s: apply wrote files over a conflicting vendor setting", path)
+		}
+	}
+	host := newOOMHost(t)
+	host.write("usr/lib/systemd/user.conf.d/10-vendor.conf", "[Manager]\nDefaultOOMScoreAdjust=200\n")
+	host.mustRun(oomUID, "16384")
 }
