@@ -101,8 +101,8 @@ guest process up to its container's limit (issue #548,
 It lowers the user manager's `oom_score_adj` floor and the fleet unit to a
 value sized from the node's largest Linux profile and its RAM plus swap, and
 keeps the owner's other user services at 200. Under a global OOM the kernel
-then kills the non-fleet process with the highest score (memory use plus
-`oom_score_adj` × RAM-plus-swap pages / 1000) instead of a CI job step. That
+then strongly prefers the non-fleet process with the highest score (memory use
+plus `oom_score_adj` × RAM-plus-swap pages / 1000) over a CI job step. That
 is not always the largest process: a 1 GiB user service at 200 outranks a
 7.8 GiB root service at 0. It is a preference sized from the container limit,
 not a guarantee: the score counts a guest's whole resident set, including
@@ -132,7 +132,9 @@ sudo "$SCRIPT" --unit "$UNIT" "$(id -u)" "$LIMIT"
 
 The script is idempotent and restarts nothing. It refuses a unit the user's
 manager has not loaded, and a `DefaultOOMScoreAdjust` someone else set to
-another value. It records the manager's current value, writes three
+another value. Only one run may hold the host-wide lock at a time; a second
+fails at once. Every check passes before anything changes. It records the
+manager's current value, writes three
 root-owned drop-ins, reloads systemd and gives the running user manager the
 new value. The daemon takes it at its next restart, which is the next release
 update; containers started before then keep their value until they finish.

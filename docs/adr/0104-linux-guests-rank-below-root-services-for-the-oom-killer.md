@@ -79,7 +79,9 @@ reads. On ubuntu-vitalii the competing load is root's: both `mysqld` run in
 5. **No restart.** The script reloads systemd and writes the value into the
    running user manager's `/proc/<pid>/oom_score_adj`. It opens that file
    first and only then checks that the PID is still the `systemd` in
-   `user@<uid>.service/init.scope`, so a reused PID gets nothing. A root write
+   `user@<uid>.service/init.scope`, and reads the score it records through the
+   same descriptor, so a reused PID neither supplies the recorded score nor
+   receives a value. A root write
    also moves the kernel's floor for that process and everything it starts
    afterwards, so the drop-in on `user@` only matters at the next boot. The
    fleet daemon takes the new value at its next restart, which is the next
@@ -92,11 +94,14 @@ reads. On ubuntu-vitalii the competing load is root's: both `mysqld` run in
    Undo with no record changes nothing. Otherwise it removes the drop-ins,
    writes the recorded value back and deletes the record. Processes the
    manager started while the setup was in place, the daemon among them, keep
-   the lower floor until they restart. A failed PID lookup, an unreadable
-   score or a record without a valid score stops both apply and undo before
-   anything changes. The pin and the unit drop-in are shared by every user,
-   so while one uid's record exists the script refuses to set up another uid
-   and refuses to undo for a uid whose files another still records.
+   the lower floor until they restart. Apply and undo run every check first
+   (the PID lookup, the manager's identity, a valid score, the unit's
+   `LoadState` from a lookup that succeeded) and change files only after all
+   of them pass. The pin and the unit drop-in are shared by every user, so
+   one host-wide lock (`/run/lock/unyoke-oom-protection.lock`, held for the
+   whole run, failing fast when taken) serialises runs, and while one uid's
+   record exists the script refuses to set up another uid and refuses to undo
+   for a uid whose files another still records.
 7. **`fleet doctor` reports it.** A Linux node with a podman backend publishes
    the `oom_score_adj` its daemon runs at and the value its largest profile
    needs, computed the same way from its configuration and the
@@ -108,11 +113,13 @@ reads. On ubuntu-vitalii the competing load is root's: both `mysqld` run in
 
 ## What happens to the owner's own services
 
-- Under a global OOM the kernel now kills the non-fleet process with the
-  highest score instead of a guest. That is not always the largest: a 1 GiB
-  user service at 200 scores above a 7.8 GiB root service at 0 on
-  ubuntu-vitalii. Either way it is a `mysqld` container, a dev server or a T3
-  agent, never a CI step. That is the trade issue #548 asked for. The guests'
+- Under a global OOM the kernel now strongly prefers the non-fleet process
+  with the highest score over a guest. That is not always the largest: a
+  1 GiB user service at 200 scores above a 7.8 GiB root service at 0 on
+  ubuntu-vitalii. Usually it is a `mysqld` container, a dev server or a T3
+  agent rather than a CI step, though a guest whose resident set exceeds its
+  container's limit (decision 3) can still rank first. That is the trade
+  issue #548 asked for. The guests'
   total is capped by the envelope, and admission (ADR 0103's swap reserve)
   keeps new guests off a host that has no cushion, so the fleet cannot be the
   load that leaves the owner nothing.
