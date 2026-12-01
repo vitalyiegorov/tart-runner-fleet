@@ -491,6 +491,10 @@ func (a *Adapter) isOurContainer(ctx context.Context, spec executor.InstanceSpec
 	return true, nil
 }
 
+// jobOOMScoreAdj is the oom_score_adj the runner gives a job's steps; see
+// createArgs.
+const jobOOMScoreAdj = 200
+
 // createArgs is the whole container specification in one argument vector, which
 // is what makes this adapter auditable: everything a job's container is allowed
 // to do is on this line and nowhere else.
@@ -515,6 +519,19 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 		// An init process reaps the zombies a CI job's tool-chain leaves behind,
 		// which would otherwise accumulate under the hold command as PID 1.
 		"--init",
+		// The GitHub runner writes oom_score_adj 500 into every job step it
+		// starts unless this variable says otherwise, which made a job's
+		// processes the host OOM killer's first choice over every co-tenant: on
+		// ubuntu-vitalii on 2026-11-30 it killed 230 MB node processes in CI
+		// containers beside a 7 GB mysqld at 0 and user services at 200 (issue
+		// #546). 200 is what the fleet's own systemd user unit, conmon, and the
+		// container already run at, so steps inherit parity with the runner and
+		// every user service instead of a +300 penalty. Lower is not available:
+		// a rootless process can never go below the oom_score_adj a privileged
+		// parent last set (100, for user@.service), and memory.low/min on the
+		// user slice needs root. A refused write leaves the step at the 200 it
+		// inherited.
+		"--env", "PIPELINE_JOB_OOMSCOREADJ=" + strconv.Itoa(jobOOMScoreAdj),
 	}
 	args = append(args, vectorEnvironment(spec)...)
 	args = append(args, a.vectorViewMounts(spec)...)

@@ -292,6 +292,10 @@ func TestHealthyProbesOnceAndRetriesAfterAFailure(t *testing.T) {
 const vectorEnv = "--env TRF_CPUS=2 --env TRF_MEMORY_MB=4096 --env GOMAXPROCS=2 " +
 	"--env JAVA_TOOL_OPTIONS=-XX:MaxRAM=4096m -XX:ActiveProcessorCount=2 "
 
+// jobOOMEnv is the OOM-killer adjustment the runner gives a job's steps
+// (issue #546), spelled out once for the golden vectors below.
+const jobOOMEnv = "--env PIPELINE_JOB_OOMSCOREADJ=200 "
+
 // TestCreateBuildsTheWholeContainerSpecificationInOneVector is the audit: every
 // capability a job's container has is on this line, so a grant that appears
 // without a decision record fails a test.
@@ -307,7 +311,7 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 			name: "an ordinary profile gets no device", instance: "trf-small-abc",
 			kvm: []string{"trf-android-"},
 			want: "create --name trf-small-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
-				vectorEnv +
+				jobOOMEnv + vectorEnv +
 				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
 				"ghcr.io/example/runner:1 sleep infinity",
 		},
@@ -315,7 +319,7 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 			name: "the android profile gets /dev/kvm", instance: "trf-android-abc",
 			kvm: []string{"", "trf-android-"},
 			want: "create --name trf-android-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
-				vectorEnv +
+				jobOOMEnv + vectorEnv +
 				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
 				"--device /dev/kvm ghcr.io/example/runner:1 sleep infinity",
 		},
@@ -323,7 +327,7 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 			name: "a configured hold command replaces the default", instance: "trf-small-abc",
 			hold: []string{"/usr/bin/tail", "-f", "/dev/null"},
 			want: "create --name trf-small-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
-				vectorEnv +
+				jobOOMEnv + vectorEnv +
 				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
 				"ghcr.io/example/runner:1 /usr/bin/tail -f /dev/null",
 		},
@@ -1379,6 +1383,27 @@ func TestTheContainerIsToldTheVectorItWasCharged(t *testing.T) {
 				t.Fatalf("JAVA_TOOL_OPTIONS = %q, want it to cap the processor count", java)
 			}
 		})
+	}
+}
+
+// TestJobStepsAreNotTheHostOOMKillersFirstChoice is issue #546. The GitHub
+// runner writes oom_score_adj 500 into every job step it starts unless
+// PIPELINE_JOB_OOMSCOREADJ says otherwise, so on a host OOM the kernel chose
+// a 230 MB node process in a CI container over a 7 GB mysqld at 0 and every
+// user service at 200. The fleet states the 200 its own unit and the container
+// already run at, which removes that penalty; a vector the fleet could not
+// size still gets it.
+func TestJobStepsAreNotTheHostOOMKillersFirstChoice(t *testing.T) {
+	for _, instance := range []executor.InstanceSpec{
+		{Name: "trf-small-abc", CPU: 2, MemoryMB: 4096, Image: "ghcr.io/example/runner:1"},
+		{Name: "trf-small-abc", Image: "ghcr.io/example/runner:1"},
+	} {
+		host := newFakePodman()
+		adapter := adapterFor(host, &memoryOwnership{records: map[string]operations.Ownership{}})
+		args := strings.Join(adapter.createArgs(instance), " ")
+		if !strings.Contains(args, "--env PIPELINE_JOB_OOMSCOREADJ=200 ") {
+			t.Fatalf("vector %d/%d: create does not set the job OOM adjustment: %s", instance.CPU, instance.MemoryMB, args)
+		}
 	}
 }
 
