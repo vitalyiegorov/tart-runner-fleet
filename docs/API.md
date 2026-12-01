@@ -564,9 +564,13 @@ Both objects are absent on a daemon that has not published, which
 `oomProtection` is additive (issue #548,
 [ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
 `guestOomScoreAdj` is the `oom_score_adj` the daemon runs at, which its containers
-and job steps inherit. `requiredOomScoreAdj` is the highest value that keeps a guest process the size of the
-largest Linux profile below every process at 0 or above, from the node's configuration
-and the `/proc/meminfo` read when the document is generated. Each is absent when it
+and job steps inherit. `requiredOomScoreAdj` is the highest value at which a guest process the size of the
+largest Linux profile scores below every process at 0 or above, from the node's
+configuration and the `/proc/meminfo` read when the document is generated. It sizes a
+strong preference, not a guarantee: the kernel counts a process's whole resident set,
+including file pages charged to another cgroup, so a guest can score above its
+container's limit (ADR 0104). The status ETag covers it, so a 304 never serves a stale
+target. Each is absent when it
 could not be read, never 0.
 `runsContainerGuests` is false on macOS and on a Linux node with no backend, where the
 check passes as not applicable. `oomProtectionCheck` fails while a container node's

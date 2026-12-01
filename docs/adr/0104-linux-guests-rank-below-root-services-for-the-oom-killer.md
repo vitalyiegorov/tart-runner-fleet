@@ -162,8 +162,13 @@ still be the one chosen here.
   `deploy/oom-protection/oom-protection.sh --unit <unit> <uid> <largest profile MiB>`.
   `fleet doctor` prints it with the node's own values, `--dry-run` shows the
   change, and `--undo` removes it.
-- When a larger profile is added, or the host's RAM or swap changes, the
-  doctor row fails until the script is rerun with the new size.
+- The target moves with the host. A change that makes it less negative needs
+  no action: added swap takes ubuntu-vitalii from -239 to -214, and guests
+  already at -239 still pass. A change that needs a more negative value (a
+  larger profile, or less RAM or swap) fails the doctor row until the script
+  is rerun with the new size **and** the daemon restarts at the next release
+  update; until then the daemon keeps its old value. The status ETag covers
+  the target, so a conditional poll never answers 304 over a moved one.
 - Issue #548 closes when, one week after the setup is applied,
   `journalctl -k | grep oom-kill: | grep /container` on ubuntu-vitalii shows no
   CI container kills.
