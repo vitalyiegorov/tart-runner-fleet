@@ -18,12 +18,16 @@ func ParseOOMScoreAdj(raw []byte) (int, bool) {
 }
 
 // RequiredGuestOOMScoreAdj is the highest oom_score_adj at which a guest
-// process still scores below every process at 0 or above in a global OOM
-// (ADR 0104). It mirrors the kernel's oom_badness: the score is a process's
-// pages (rss, swap, page tables) plus adj × (totalpages / 1000), with
-// totalpages RAM plus swap and the division in integer pages. A guest process
-// can hold no more than its container's --memory/--memory-swap, limitMiB. One
-// further unit is the margin for page tables and rounding.
+// process the size of its container's --memory/--memory-swap (limitMiB)
+// scores below every process at 0 or above in a global OOM (ADR 0104). It
+// mirrors the kernel's oom_badness: the score is a process's pages (rss,
+// swap, page tables) plus adj × (totalpages / 1000), with totalpages RAM plus
+// swap and the division in integer pages. One further unit is the margin for
+// page tables and rounding.
+//
+// This is a strong preference sized from the container limit, not a bound:
+// rss also counts resident file pages a guest maps but another cgroup was
+// charged for, so a guest process can score above its own limit.
 //
 // It reports false rather than guessing when an input is missing, and when the
 // answer would be -1000, which also exempts guests from their own container's

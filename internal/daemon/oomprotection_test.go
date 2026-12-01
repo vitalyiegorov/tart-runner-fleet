@@ -56,8 +56,8 @@ func TestOOMProtectionSizesTheTargetFromTheLargestProfile(t *testing.T) {
 	if !got.RunsContainerGuests || !got.Measured || got.GuestOOMScoreAdj != -100 {
 		t.Fatalf("a podman node read %#v", got)
 	}
-	if !got.Sized || got.RequiredOOMScoreAdj != -239 {
-		t.Fatalf("target %d sized=%v, want -239 from linux-4x16", got.RequiredOOMScoreAdj, got.Sized)
+	if required, sized := got.Target(); !sized || required != -239 {
+		t.Fatalf("target %d sized=%v, want -239 from linux-4x16", required, sized)
 	}
 	if !strings.HasSuffix(got.Command, "oom-protection.sh --unit tart-runner-fleet-authority.service "+
 		uidString()+" 16384") {
@@ -80,8 +80,36 @@ func TestOOMProtectionNeverInventsAValue(t *testing.T) {
 			t.Fatalf("%s adjustment read as %#v", name, got)
 		}
 	}
-	if got := oomProtection("linux", podmanNode(), "authority", host("-239", "")); got.Sized {
-		t.Fatalf("an unread meminfo produced a target: %#v", got)
+	if required, sized := oomProtection("linux", podmanNode(), "authority", host("-239", "")).Target(); sized {
+		t.Fatalf("an unread meminfo produced a target: %d", required)
+	}
+}
+
+// The target follows the host as it is when status is read, not as it was
+// when the daemon started: swap added later moves it (#550 round 2).
+func TestOOMProtectionTargetFollowsTheCurrentMeminfo(t *testing.T) {
+	meminfo := ubuntuVitaliiMeminfo
+	read := func(path string) ([]byte, error) {
+		if path == "/proc/meminfo" {
+			if meminfo == "" {
+				return nil, errors.New("denied")
+			}
+			return []byte(meminfo), nil
+		}
+		return []byte("-239\n"), nil
+	}
+	metric := oomProtection("linux", podmanNode(), "authority", read)
+	if required, _ := metric.Target(); required != -239 {
+		t.Fatalf("target %d, want -239", required)
+	}
+	// 8 GiB more swap: 77250 MiB in all needs less.
+	meminfo = "MemTotal:       62327344 kB\nSwapTotal:      16777212 kB\n"
+	if required, sized := metric.Target(); !sized || required != -214 {
+		t.Fatalf("after adding swap the target is %d sized=%v, want -214", required, sized)
+	}
+	meminfo = ""
+	if required, sized := metric.Target(); sized {
+		t.Fatalf("an unread meminfo kept a target: %d", required)
 	}
 }
 

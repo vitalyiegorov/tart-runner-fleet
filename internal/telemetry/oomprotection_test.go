@@ -15,7 +15,7 @@ const setupCommand = "sudo deploy/oom-protection/oom-protection.sh --unit tart-r
 // ubuntuVitalii is a podman node whose largest profile needs -239.
 func ubuntuVitalii(adj int) OOMProtectionMetric {
 	return OOMProtectionMetric{RunsContainerGuests: true, GuestOOMScoreAdj: adj, Measured: true,
-		RequiredOOMScoreAdj: -239, Sized: true, Command: setupCommand}
+		Target: func() (int, bool) { return -239, true }, Command: setupCommand}
 }
 
 func oomEnvelope(t *testing.T, metric *OOMProtectionMetric) (row *int, required *int, ok bool, reasons []string) {
@@ -95,7 +95,7 @@ func TestOOMProtectionFailsWhenAnInputIsUnknown(t *testing.T) {
 		t.Fatalf("an unread adjustment rendered as ok=%v row=%v %v", ok, row, reasons)
 	}
 	metric := ubuntuVitalii(-239)
-	metric.Sized = false
+	metric.Target = func() (int, bool) { return 0, false }
 	_, required, ok, reasons := oomEnvelope(t, &metric)
 	if ok || required != nil || !strings.Contains(reasons[0], "target is unknown") {
 		t.Fatalf("an unknown target rendered as ok=%v required=%v %v", ok, required, reasons)

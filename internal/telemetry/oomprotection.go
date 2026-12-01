@@ -21,10 +21,10 @@ type OOMProtectionMetric struct {
 	// only when Measured.
 	GuestOOMScoreAdj int
 	Measured         bool
-	// RequiredOOMScoreAdj is the highest value that protects the largest
-	// profile's guest on this host; meaningful only when Sized.
-	RequiredOOMScoreAdj int
-	Sized               bool
+	// Target is the highest value that protects the largest profile's guest
+	// on this host, read fresh each time status is published because the
+	// host's swap can change under a running daemon; false when unknown.
+	Target func() (int, bool)
 	// Command is the exact setup command for this node's unit and profiles.
 	Command string
 }
@@ -38,11 +38,28 @@ func (h *Health) SetOOMProtection(metric OOMProtectionMetric) {
 	h.mu.Unlock()
 }
 
+// oomPosture is one reading of the posture: the metric and its target, read
+// once so the check and the row of one status document agree.
+type oomPosture struct {
+	metric   *OOMProtectionMetric
+	required int
+	sized    bool
+}
+
+func readOOMPosture(metric *OOMProtectionMetric) oomPosture {
+	posture := oomPosture{metric: metric}
+	if metric != nil && metric.RunsContainerGuests && metric.Target != nil {
+		posture.required, posture.sized = metric.Target()
+	}
+	return posture
+}
+
 // oomProtectionResult judges the published posture for the versioned status
 // envelope. Guests are protected at or below the target. An unread value or
 // target is unknown, never protected, and -1000 is refused because it also
 // exempts guests from their own container's limit.
-func oomProtectionResult(metric *OOMProtectionMetric) HealthResult {
+func oomProtectionResult(posture oomPosture) HealthResult {
+	metric := posture.metric
 	if metric == nil || !metric.RunsContainerGuests {
 		return HealthResult{OK: true, Reasons: []string{}}
 	}
@@ -55,21 +72,21 @@ func oomProtectionResult(metric *OOMProtectionMetric) HealthResult {
 		return fail("guests run at oom_score_adj -1000, which also exempts them from their own container's memory limit: the cgroup OOM has nothing it may kill; run " +
 			metric.Command + " (ADR 0104)")
 	}
-	if !metric.Sized {
+	if !posture.sized {
 		return fail("guests run at oom_score_adj " + adj +
 			", and the target is unknown: the daemon could not size it from its largest Linux profile and /proc/meminfo (ADR 0104)")
 	}
-	if metric.GuestOOMScoreAdj <= metric.RequiredOOMScoreAdj {
+	if metric.GuestOOMScoreAdj <= posture.required {
 		return HealthResult{OK: true, Reasons: []string{}}
 	}
 	return fail("guests run at oom_score_adj " + adj + "; the largest profile on this host needs " +
-		strconv.Itoa(metric.RequiredOOMScoreAdj) + " or lower, or the host OOM killer can take a job step before a process at 0 (#546); run " +
+		strconv.Itoa(posture.required) + " or lower, or the host OOM killer can take a job step before a process at 0 (#546); run " +
 		metric.Command + ", and the daemon takes it at its next restart (ADR 0104)")
 }
 
 // oomProtectionRow projects the posture into the versioned surface.
-func oomProtectionRow(snapshot Snapshot) *adminapi.OOMProtection {
-	metric := snapshot.OOMProtection
+func oomProtectionRow(posture oomPosture) *adminapi.OOMProtection {
+	metric := posture.metric
 	if metric == nil {
 		return nil
 	}
@@ -78,8 +95,8 @@ func oomProtectionRow(snapshot Snapshot) *adminapi.OOMProtection {
 		adj := metric.GuestOOMScoreAdj
 		row.GuestOOMScoreAdj = &adj
 	}
-	if metric.Sized {
-		required := metric.RequiredOOMScoreAdj
+	if posture.sized {
+		required := posture.required
 		row.RequiredOOMScoreAdj = &required
 	}
 	return row

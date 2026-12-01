@@ -1159,8 +1159,9 @@ func guestConsole(goos string, cfg config.Config) telemetry.GuestConsoleMetric {
 // oomProtection reads the oom_score_adj a Linux container node's guests
 // inherit: the daemon's own, which conmon, every container and (through
 // PIPELINE_JOB_OOMSCOREADJ) every job step take (ADR 0103). It sizes the
-// target from the largest Linux profile and the host's RAM plus swap, never
-// from the free envelope, which shrinks as the node fills (ADR 0104). Only
+// target from the largest Linux profile and the host's RAM plus swap, read
+// again whenever status is published, never from the free envelope, which
+// shrinks as the node fills (ADR 0104). Only
 // such a node applies; a Mac's Tart guests are not processes its OOM killer
 // can pick one by one, and a Linux node with no backend runs no guests.
 func oomProtection(goos string, cfg config.Config, mode string, read func(string) ([]byte, error)) telemetry.OOMProtectionMetric {
@@ -1174,8 +1175,12 @@ func oomProtection(goos string, cfg config.Config, mode string, read func(string
 	if raw, err := read(podman.SelfOOMScoreAdjPath); err == nil {
 		metric.GuestOOMScoreAdj, metric.Measured = podman.ParseOOMScoreAdj(raw)
 	}
-	if meminfo, err := read("/proc/meminfo"); err == nil {
-		metric.RequiredOOMScoreAdj, metric.Sized = podman.RequiredGuestOOMScoreAdj(limit, meminfo, os.Getpagesize())
+	metric.Target = func() (int, bool) {
+		meminfo, err := read("/proc/meminfo")
+		if err != nil {
+			return 0, false
+		}
+		return podman.RequiredGuestOOMScoreAdj(limit, meminfo, os.Getpagesize())
 	}
 	return metric
 }
