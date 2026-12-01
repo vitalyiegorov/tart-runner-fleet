@@ -95,42 +95,56 @@ below is what protects running guests.
 #### Protecting Linux guests from the host OOM killer
 
 On a Linux node with a podman backend, a one-time root step ranks every guest
-process below all root-owned processes for the host OOM killer (issue #548,
+process below every process at `oom_score_adj` 0 or above for the host OOM
+killer (issue #548,
 [ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
-It lowers the user manager's `oom_score_adj` floor and the fleet unit to
-`-ceil(1000 × envelope / (RAM + swap))`, and keeps the owner's other user
-services at 200. Under a global OOM the kernel then kills the largest non-fleet
-process instead of a CI job step.
+It lowers the user manager's `oom_score_adj` floor and the fleet unit to a
+value sized from the node's largest Linux profile and its RAM plus swap, and
+keeps the owner's other user services at 200. Under a global OOM the kernel
+then kills the non-fleet process with the highest score (memory use plus
+`oom_score_adj` × RAM-plus-swap pages / 1000) instead of a CI job step. That
+is not always the largest process: a 1 GiB user service at 200 outranks a
+7.8 GiB root service at 0.
 
 `fleet doctor` reports it in the `oom protection` row: `guests run at
-oom_score_adj -416` when applied, a failure naming the value while it is 0 or
-above, and `not applicable` on macOS or a node with no backend.
+oom_score_adj -239 (needs -239 or lower)` when applied. It fails while the
+value is weaker than the target, is -1000, or cannot be read, and the failure
+names the exact command for the node. On macOS or a node with no backend it
+reads `not applicable`.
 
-Apply it on each Linux node, as the fleet user for the first two lines:
-
-```sh
-ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/tart-runner-fleet"
-ENVELOPE=$("$ROOT/current/fleet" status --endpoint "unix://$ROOT/state/fleetd.sock" \
-  --output json | jq .data.envelope.memoryMiB)
-SCRIPT="$REPO/deploy/oom-protection/oom-protection.sh"   # REPO: a tart-runner-fleet checkout
-"$SCRIPT" --dry-run "$(id -u)" "$ENVELOPE"       # shows every change, as any user
-sudo "$SCRIPT" "$(id -u)" "$ENVELOPE"
-```
-
-The script is idempotent and restarts nothing. It writes three root-owned
-drop-ins, reloads systemd and gives the running user manager the new value. The
-daemon takes it at its next restart: the next release update, or
-`systemctl --user restart tart-runner-fleet-authority.service` at a quiet
-moment. Containers started before then keep 200 until they finish. Rerun the
-script when the envelope or the host's RAM or swap changes. For another mode's
-unit, pass `--unit tart-runner-fleet-<mode>.service`.
-
-To undo it:
+The unit is the one the daemon runs under: `tart-runner-fleet-authority.service`,
+`-canary.service` or `-shadow.service`, or `tart-runner-fleet.service` in
+observe mode. The size is the largest `memoryMb` in `linuxProfiles` (16384 on
+ubuntu-vitalii, 8192 on omarchy). Apply it on each Linux node as the fleet
+user, from a checkout of tart-runner-fleet:
 
 ```sh
-sudo "$SCRIPT" --undo "$(id -u)"
-systemctl --user restart tart-runner-fleet-authority.service   # at a quiet moment
+UNIT=tart-runner-fleet-authority.service
+LIMIT=16384                                       # largest linuxProfiles memoryMb
+SCRIPT="$REPO/deploy/oom-protection/oom-protection.sh"
+"$SCRIPT" --dry-run --unit "$UNIT" "$(id -u)" "$LIMIT"   # shows every change
+sudo "$SCRIPT" --unit "$UNIT" "$(id -u)" "$LIMIT"
 ```
+
+The script is idempotent and restarts nothing. It refuses a unit the user's
+manager has not loaded, and a `DefaultOOMScoreAdjust` someone else set to
+another value. It records the manager's current value, writes three
+root-owned drop-ins, reloads systemd and gives the running user manager the
+new value. The daemon takes it at its next restart, which is the next release
+update; containers started before then keep their value until they finish.
+Rerun the script when a larger profile is added or the host's RAM or swap
+changes.
+
+To undo it, pass the same unit:
+
+```sh
+sudo "$SCRIPT" --unit "$UNIT" --undo "$(id -u)"
+```
+
+Undo with nothing recorded changes nothing. Otherwise it removes the drop-ins
+and gives the user manager back its recorded value. `$UNIT` returns to 200 at
+its next restart (the next release update); until then it, and anything else
+the manager started meanwhile, keeps the lower floor.
 
 To disable only the reserve, set `minFreeSwapMb` to `0`. Releases older than
 issue #546 decode `fleet.json` strictly and reject the key even at `0`, so to
