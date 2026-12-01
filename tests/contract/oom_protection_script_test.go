@@ -23,7 +23,7 @@ const fakeSystemctl = `#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >>"$dir/systemctl.log"
 case "$*" in
-*"--property MainPID"*) cat "$dir/mainpid" ;;
+*"--property MainPID"*) [ "$(cat "$dir/mainpid")" = FAIL ] && exit 1; cat "$dir/mainpid" ;;
 *"--property LoadState"*) cat "$dir/loadstate" ;;
 *"--user"*daemon-reload*) exit "$(cat "$dir/reload_rc")" ;;
 esac
@@ -237,4 +237,62 @@ func TestOOMProtectionScriptRefusesSizesItCannotProtect(t *testing.T) {
 	host.mustRefuse("needs -1000 on this host", oomUID, "69058")
 	host.mustRefuse("from 1 to 9999999", oomUID, "99999999999999999999")
 	host.mustRefuse("from 1 to 9999999", oomUID, "0")
+}
+
+// A conflicting setting on a last line with no trailing newline still counts.
+func TestOOMProtectionScriptReadsAConflictOnALastLineWithoutANewline(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("etc/systemd/user.conf.d/10-site.conf", "[Manager]\nDefaultOOMScoreAdjust=300")
+	host.mustRefuse("10-site.conf already sets DefaultOOMScoreAdjust=300", oomUID, "16384")
+}
+
+// A failed MainPID lookup is never read as a stopped manager, and a prior score
+// that cannot be read or was recorded wrong is never saved or restored.
+func TestOOMProtectionScriptNeverLosesTheRecordedScore(t *testing.T) {
+	host := newOOMHost(t)
+	host.mustRun(oomUID, "16384")
+	host.write("mainpid", "FAIL\n")
+	host.mustRefuse("cannot look up user@"+oomUID+".service's MainPID", "--undo", oomUID)
+	if !host.exists(oomState+oomUID+".state") || host.read("proc/4242/oom_score_adj") != "-239\n" {
+		t.Fatal("a failed lookup let undo drop the record or touch the manager")
+	}
+	host.mustRefuse("cannot look up", oomUID, "16384")
+
+	host.write("mainpid", "4242\n")
+	host.write(oomState+oomUID+".state", "unit=tart-runner-fleet-authority.service\nmanager_adj=\n")
+	host.mustRefuse("records manager_adj '', not a score", "--undo", oomUID)
+	if !host.exists(oomState + oomUID + ".state") {
+		t.Fatal("undo dropped a record it could not restore from")
+	}
+
+	host = newOOMHost(t)
+	if err := os.Remove(filepath.Join(host.root, "proc/4242/oom_score_adj")); err != nil {
+		t.Fatal(err)
+	}
+	host.mustRefuse("cannot read user@"+oomUID+".service's oom_score_adj", oomUID, "16384")
+	if host.exists("etc") || host.exists("var") {
+		t.Fatal("apply wrote files without a prior score to record")
+	}
+}
+
+// The pin and the unit drop-in are shared host-wide, so a second uid can
+// neither set up over the first nor undo files the first still records.
+func TestOOMProtectionScriptKeepsOneOwnerOfTheSharedDropins(t *testing.T) {
+	other := oomState + "99999.state"
+	host := newOOMHost(t)
+	host.write(other, "unit=tart-runner-fleet-authority.service\nmanager_adj=100\n")
+	host.mustRefuse("user-99999.state already records a setup", oomUID, "16384")
+	if host.exists("etc") || host.exists(oomState+oomUID+".state") {
+		t.Fatal("apply wrote files while another uid owns the setup")
+	}
+
+	host = newOOMHost(t)
+	host.mustRun(oomUID, "16384")
+	host.write(other, "unit=tart-runner-fleet-authority.service\nmanager_adj=100\n")
+	host.mustRefuse("user-99999.state still records a setup", "--undo", oomUID)
+	for path := range oomDropins {
+		if !host.exists(path) {
+			t.Fatalf("undo removed %s while another uid records it", path)
+		}
+	}
 }

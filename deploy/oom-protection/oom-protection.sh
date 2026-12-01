@@ -87,9 +87,10 @@ state_file="$root/var/lib/unyoke-oom-protection/user-$uid.state"
 
 # guest_adj mirrors the kernel's oom_badness: a process scores its pages plus
 # adj × (totalpages / 1000), totalpages being RAM plus swap and the division
-# in integer pages. A guest process holds at most its container's limit, so
-# -(ceil(limit / unit) + 1) keeps it below every process at 0 or above; the
-# extra unit is the margin for page tables. Never -1000: that would also
+# in integer pages. -(ceil(limit / unit) + 1) keeps a guest process the size
+# of its container's limit below every process at 0 or above; the extra unit
+# is the margin for page tables. It is a strong preference, not a bound: the
+# score also counts shared file pages another cgroup was charged for. Never -1000: that would also
 # exempt guests from their own container's limit. internal/adapters/podman
 # RequiredGuestOOMScoreAdj computes the same value for `fleet doctor`.
 guest_adj() {
@@ -152,11 +153,21 @@ remove_file() {
 	say "removed: $path"
 }
 
+# manager_pid prints the user manager's PID, or nothing when systemd reports
+# it stopped (MainPID 0). A lookup that fails is never read as stopped.
 manager_pid() {
 	local pid
-	pid=$("$systemctl_bin" show --property MainPID --value "user@$uid.service")
-	[[ "$pid" =~ ^[1-9][0-9]*$ ]] && echo "$pid"
-	return 0
+	pid=$("$systemctl_bin" show --property MainPID --value "user@$uid.service") ||
+		fail "cannot look up user@$uid.service's MainPID; nothing was changed"
+	[[ "$pid" =~ ^[0-9]+$ ]] || fail "user@$uid.service reported MainPID '$pid'; nothing was changed"
+	if [[ "$pid" != 0 ]]; then
+		echo "$pid"
+	fi
+}
+
+# valid_adj accepts an oom_score_adj value the kernel could hold.
+valid_adj() {
+	[[ "$1" =~ ^-?[0-9]{1,4}$ ]] && (($1 >= -1000 && $1 <= 1000))
 }
 
 # set_manager_adj gives the running user manager a value without restarting
@@ -202,7 +213,8 @@ check_default_pin() {
 	local file line
 	for file in "$root/etc/systemd/user.conf" "$root"/etc/systemd/user.conf.d/*.conf; do
 		[[ -f "$file" && "$file" != "$default_dropin" ]] || continue
-		while IFS= read -r line; do
+		# The last line counts even without a trailing newline.
+		while IFS= read -r line || [[ -n "$line" ]]; do
 			line="${line//[[:space:]]/}"
 			[[ "$line" == DefaultOOMScoreAdjust=* ]] || continue
 			[[ "${line#DefaultOOMScoreAdjust=}" == "$user_service_adj" ]] ||
@@ -214,7 +226,17 @@ check_default_pin() {
 header="# Installed by tart-runner-fleet deploy/oom-protection/oom-protection.sh
 # (issue #548, ADR 0104). Undo with: oom-protection.sh --unit $unit --undo $uid"
 
-pid=$(manager_pid)
+# The pin and the unit drop-in are shared by every user on the host, so only
+# one uid may own the setup at a time.
+other_owner() {
+	local file
+	for file in "$(dirname "$state_file")"/user-*.state; do
+		[[ -f "$file" && "$file" != "$state_file" ]] && basename "$file"
+	done
+	return 0
+}
+
+pid=$(manager_pid) || exit 1
 
 if ((undo)); then
 	if [[ ! -f "$state_file" ]]; then
@@ -225,6 +247,11 @@ if ((undo)); then
 	prior_adj=$(sed -n 's/^manager_adj=//p' "$state_file")
 	[[ "$recorded_unit" == "$unit" ]] ||
 		fail "the setup for uid $uid was installed for $recorded_unit, not $unit: pass --unit $recorded_unit"
+	valid_adj "$prior_adj" ||
+		fail "$state_file records manager_adj '$prior_adj', not a score; nothing was changed"
+	owner=$(other_owner)
+	[[ -z "$owner" ]] ||
+		fail "$owner still records a setup that shares these drop-ins; undo it first. Nothing was changed"
 	remove_file "$unit_dropin"
 	remove_file "$manager_dropin"
 	remove_file "$default_dropin"
@@ -246,13 +273,19 @@ check_default_pin
 load_state=$("$systemctl_bin" --user --machine "$user_name@" show --property LoadState --value "$unit" || true)
 [[ "$load_state" == loaded ]] ||
 	fail "$unit is not loaded for $user_name (LoadState=${load_state:-unknown}); pass the fleet's unit with --unit"
+owner=$(other_owner)
+[[ -z "$owner" ]] ||
+	fail "$owner already records a setup, and its drop-ins are shared by every user: undo it first. Nothing was changed"
 if [[ -f "$state_file" ]]; then
 	recorded_unit=$(sed -n 's/^unit=//p' "$state_file")
 	[[ "$recorded_unit" == "$unit" ]] ||
 		fail "uid $uid is already set up for $recorded_unit; undo that first with --unit $recorded_unit --undo $uid"
 else
+	prior_adj=$(cat "$root/proc/$pid/oom_score_adj" 2>/dev/null || true)
+	valid_adj "$prior_adj" ||
+		fail "cannot read user@$uid.service's oom_score_adj (pid $pid); nothing was changed"
 	write_file "$state_file" "unit=$unit
-manager_adj=$(cat "$root/proc/$pid/oom_score_adj")"
+manager_adj=$prior_adj"
 fi
 # The pin goes first, so no reload in between can lower the owner's services.
 write_file "$default_dropin" "$header
