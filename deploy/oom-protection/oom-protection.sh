@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Rank a Linux node's CI container guests below every root-owned process for
-# the host OOM killer (issue #548, ADR 0104). Run as root on each Linux node.
+# Rank a Linux node's CI container guests below every process at
+# oom_score_adj 0 or above for the host OOM killer (issue #548, ADR 0104).
+# Run as root on each Linux node.
 #
-#   oom-protection.sh [--dry-run] [--unit UNIT] UID ENVELOPE_MIB   apply
-#   oom-protection.sh [--dry-run] [--unit UNIT] --undo UID         undo
+#   oom-protection.sh [--dry-run] [--unit UNIT] UID GUEST_LIMIT_MIB   apply
+#   oom-protection.sh [--dry-run] [--unit UNIT] --undo UID            undo
 #
-# UID is the fleet user's uid. ENVELOPE_MIB is the node's guest memory
-# envelope: `.data.envelope.memoryMiB` from `fleet status --output json`.
+# UID is the fleet user's uid. GUEST_LIMIT_MIB is the memory of the node's
+# largest Linux profile (`memoryMb` in fleet.json), the most any one guest
+# process can hold; `fleet doctor` prints the exact command for its node.
+# UNIT is the fleet's user unit: tart-runner-fleet-authority.service (the
+# default), tart-runner-fleet-canary.service, tart-runner-fleet-shadow.service,
+# or tart-runner-fleet.service in observe mode. Pass the same UNIT to --undo.
+#
 # The script is idempotent. It never restarts the user's session or the
-# daemon: the fleet daemon picks the new value up at its next restart.
+# daemon: the daemon takes the new value at its next restart.
 #
-# UNYOKE_OOM_ROOT (a directory prefix) and SYSTEMCTL exist for the repository's
-# tests; production leaves both unset.
+# UNYOKE_OOM_ROOT (a directory prefix), UNYOKE_OOM_MEMINFO,
+# UNYOKE_OOM_PAGESIZE and SYSTEMCTL exist for the repository's tests;
+# production leaves them unset.
 set -euo pipefail
 
 root="${UNYOKE_OOM_ROOT:-}"
@@ -19,18 +26,23 @@ systemctl_bin="${SYSTEMCTL:-systemctl}"
 unit="tart-runner-fleet-authority.service"
 dry_run=0
 undo=0
-# The stock OOMScoreAdjust of user@.service, which undo restores live.
-stock_manager_adj=100
-# What every user service already runs at (the stock manager's 100 plus
+# What every user service already runs at (the stock user@'s 100 plus
 # systemd's +100 for an unprivileged manager). Pinned so lowering the manager
 # does not lower the owner's other services with it.
 user_service_adj=200
 dropin="50-unyoke-oom-protection.conf"
 
 usage() {
-	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 }
+
+fail() {
+	printf '%s\n' "$*" >&2
+	exit 1
+}
+
+say() { printf '%s\n' "$*"; }
 
 args=()
 while (($#)); do
@@ -42,7 +54,6 @@ while (($#)); do
 		unit="$2"
 		shift
 		;;
-	-h | --help) usage ;;
 	-*) usage ;;
 	*) args+=("$1") ;;
 	esac
@@ -55,7 +66,7 @@ else
 	[[ ${#args[@]} -eq 2 ]] || usage
 fi
 uid="${args[0]}"
-[[ "$uid" =~ ^[1-9][0-9]*$ ]] || {
+[[ "$uid" =~ ^[1-9][0-9]{0,8}$ ]] || {
 	echo "UID must be a positive integer: $uid" >&2
 	exit 2
 }
@@ -64,41 +75,40 @@ uid="${args[0]}"
 	exit 2
 }
 if ((!dry_run)) && [[ -z "$root" ]] && [[ "$(id -u)" -ne 0 ]]; then
-	echo "run as root, or pass --dry-run" >&2
-	exit 1
+	fail "run as root, or pass --dry-run"
 fi
 
+user_name=$(getent passwd "$uid" | cut -d: -f1 || true)
 manager_dropin="$root/etc/systemd/system/user@$uid.service.d/$dropin"
 default_dropin="$root/etc/systemd/user.conf.d/$dropin"
 unit_dropin="$root/etc/systemd/user/$unit.d/$dropin"
+# The live manager value before the first apply, so undo restores it.
+state_file="$root/var/lib/unyoke-oom-protection/user-$uid.state"
 
-# guest_adj is -ceil(1000 * envelope / (RAM + swap)): the kernel adds
-# oom_score_adj thousandths of RAM plus swap to a process's size, so a guest
-# process no larger than the whole envelope still scores at or below zero, and
-# below every process at 0 or above. Never -1000: that would also exempt
-# guests from their own container's memory limit, and nothing could be killed.
+# guest_adj mirrors the kernel's oom_badness: a process scores its pages plus
+# adj × (totalpages / 1000), totalpages being RAM plus swap and the division
+# in integer pages. A guest process holds at most its container's limit, so
+# -(ceil(limit / unit) + 1) keeps it below every process at 0 or above; the
+# extra unit is the margin for page tables. Never -1000: that would also
+# exempt guests from their own container's limit. internal/adapters/podman
+# RequiredGuestOOMScoreAdj computes the same value for `fleet doctor`.
 guest_adj() {
-	local envelope_mib="$1" total_kib envelope_kib adj
-	[[ "$envelope_mib" =~ ^[1-9][0-9]*$ ]] || {
-		echo "ENVELOPE_MIB must be a positive integer: $envelope_mib" >&2
+	local limit_mib="$1" page_size mem_kib swap_kib per_unit limit_pages units
+	# Seven digits bound the arithmetic far below 64-bit overflow.
+	[[ "$limit_mib" =~ ^[1-9][0-9]{0,6}$ ]] || {
+		echo "GUEST_LIMIT_MIB must be an integer from 1 to 9999999: $limit_mib" >&2
 		exit 2
 	}
-	total_kib=$(awk '$1 == "MemTotal:" || $1 == "SwapTotal:" { sum += $2 } END { print sum + 0 }' \
-		"${UNYOKE_OOM_MEMINFO:-/proc/meminfo}")
-	envelope_kib=$((envelope_mib * 1024))
-	if ((total_kib <= 0)); then
-		echo "cannot read MemTotal and SwapTotal" >&2
-		exit 1
-	fi
-	adj=$(((1000 * envelope_kib + total_kib - 1) / total_kib))
-	if ((adj >= 1000)); then
-		echo "an envelope of $envelope_mib MiB is not below this host's RAM plus swap" >&2
-		exit 1
-	fi
-	echo "-$adj"
+	page_size="${UNYOKE_OOM_PAGESIZE:-$(getconf PAGESIZE)}"
+	read -r mem_kib swap_kib < <(awk '$1 == "MemTotal:" { m = $2 } $1 == "SwapTotal:" { s = $2 }
+		END { print m + 0, s + 0 }' "${UNYOKE_OOM_MEMINFO:-/proc/meminfo}")
+	per_unit=$(((mem_kib + swap_kib) * 1024 / page_size / 1000))
+	((per_unit > 0)) || fail "cannot read MemTotal and SwapTotal"
+	limit_pages=$((limit_mib * 1024 * 1024 / page_size))
+	units=$(((limit_pages + per_unit - 1) / per_unit + 1))
+	((units < 1000)) || fail "a guest limit of $limit_mib MiB needs -1000 on this host: no value protects it"
+	echo "-$units"
 }
-
-say() { printf '%s\n' "$*"; }
 
 run() {
 	if ((dry_run)); then
@@ -142,51 +152,108 @@ remove_file() {
 	say "removed: $path"
 }
 
-# set_manager_adj gives the running user manager the value without restarting
-# it. A root write also moves the kernel's floor (oom_score_adj_min), which is
-# what lets the manager start the fleet unit below 100.
-set_manager_adj() {
-	local value="$1" pid
+manager_pid() {
+	local pid
 	pid=$("$systemctl_bin" show --property MainPID --value "user@$uid.service")
-	if [[ -z "$pid" || "$pid" == 0 ]]; then
-		say "user@$uid.service is not running: the drop-in applies when it starts"
-		return
-	fi
+	[[ "$pid" =~ ^[1-9][0-9]*$ ]] && echo "$pid"
+	return 0
+}
+
+# set_manager_adj gives the running user manager a value without restarting
+# it. A root write also moves the kernel's floor (oom_score_adj_min), which is
+# what lets the manager start the fleet unit below 100. The file is opened
+# first and the process checked after, so a PID reused in between gets
+# nothing: the descriptor still names the exited process, and the write fails.
+set_manager_adj() {
+	local value="$1" pid="$2" fd cgroup comm
 	if ((dry_run)); then
 		say "would write $value to /proc/$pid/oom_score_adj (user@$uid.service)"
 		return
 	fi
-	printf '%s\n' "$value" >"$root/proc/$pid/oom_score_adj"
+	exec {fd}>"$root/proc/$pid/oom_score_adj" || fail "cannot open /proc/$pid/oom_score_adj"
+	cgroup=$(cat "$root/proc/$pid/cgroup" 2>/dev/null || true)
+	comm=$(cat "$root/proc/$pid/comm" 2>/dev/null || true)
+	if [[ "$comm" != systemd || "$cgroup" != *"/user@$uid.service/init.scope" ]]; then
+		exec {fd}>&-
+		fail "pid $pid is no longer user@$uid.service's manager; nothing was written to it, rerun the script"
+	fi
+	printf '%s\n' "$value" >&"$fd"
+	exec {fd}>&-
 	say "user@$uid.service (pid $pid) now runs at oom_score_adj $value"
 }
 
+# reload_user_manager makes the running user manager read the drop-in. A
+# manager that is not running reads it when it starts; a reload that fails on
+# a running one is an error, because the setup is then incomplete.
 reload_user_manager() {
-	local name
-	name=$(getent passwd "$uid" | cut -d: -f1 || true)
-	if [[ -z "$name" ]]; then
-		say "no user with uid $uid: skipped the user manager reload"
+	local pid="$1"
+	if [[ -z "$pid" ]]; then
+		say "user@$uid.service is not running: it reads the drop-ins when it starts"
 		return
 	fi
-	run "$systemctl_bin" --user --machine "$name@" daemon-reload ||
-		say "could not reload $name's user manager; it reads the drop-in at its next reload"
+	[[ -n "$user_name" ]] || fail "no user with uid $uid: cannot reload its user manager"
+	run "$systemctl_bin" --user --machine "$user_name@" daemon-reload ||
+		fail "reloading $user_name's user manager failed; the setup is incomplete, rerun the script"
+}
+
+# The pin is machine-wide. Never override a DefaultOOMScoreAdjust someone else
+# set to a different value.
+check_default_pin() {
+	local file line
+	for file in "$root/etc/systemd/user.conf" "$root"/etc/systemd/user.conf.d/*.conf; do
+		[[ -f "$file" && "$file" != "$default_dropin" ]] || continue
+		while IFS= read -r line; do
+			line="${line//[[:space:]]/}"
+			[[ "$line" == DefaultOOMScoreAdjust=* ]] || continue
+			[[ "${line#DefaultOOMScoreAdjust=}" == "$user_service_adj" ]] ||
+				fail "$file already sets $line; this setup pins $user_service_adj and will not override it"
+		done <"$file"
+	done
 }
 
 header="# Installed by tart-runner-fleet deploy/oom-protection/oom-protection.sh
-# (issue #548, ADR 0104). Undo with: oom-protection.sh --undo $uid"
+# (issue #548, ADR 0104). Undo with: oom-protection.sh --unit $unit --undo $uid"
+
+pid=$(manager_pid)
 
 if ((undo)); then
+	if [[ ! -f "$state_file" ]]; then
+		say "nothing to undo: no setup is recorded for uid $uid ($state_file)"
+		exit 0
+	fi
+	recorded_unit=$(sed -n 's/^unit=//p' "$state_file")
+	prior_adj=$(sed -n 's/^manager_adj=//p' "$state_file")
+	[[ "$recorded_unit" == "$unit" ]] ||
+		fail "the setup for uid $uid was installed for $recorded_unit, not $unit: pass --unit $recorded_unit"
 	remove_file "$unit_dropin"
 	remove_file "$manager_dropin"
 	remove_file "$default_dropin"
 	run "$systemctl_bin" daemon-reload
-	set_manager_adj "$stock_manager_adj"
-	reload_user_manager
-	((dry_run)) || say "undone. The fleet daemon keeps its lower value until it restarts."
+	if [[ -n "$pid" && -n "$prior_adj" ]]; then
+		set_manager_adj "$prior_adj" "$pid"
+	fi
+	reload_user_manager "$pid"
+	remove_file "$state_file"
+	((dry_run)) || say "undone. The daemon and the processes the manager started meanwhile keep the lower floor until they restart."
 	exit 0
 fi
 
 adj=$(guest_adj "${args[1]}")
 say "guests will run at oom_score_adj $adj"
+check_default_pin
+[[ -n "$pid" ]] || fail "user@$uid.service is not running: start it (or log in) so $unit can be checked"
+[[ -n "$user_name" ]] || fail "no user with uid $uid"
+load_state=$("$systemctl_bin" --user --machine "$user_name@" show --property LoadState --value "$unit" || true)
+[[ "$load_state" == loaded ]] ||
+	fail "$unit is not loaded for $user_name (LoadState=${load_state:-unknown}); pass the fleet's unit with --unit"
+if [[ -f "$state_file" ]]; then
+	recorded_unit=$(sed -n 's/^unit=//p' "$state_file")
+	[[ "$recorded_unit" == "$unit" ]] ||
+		fail "uid $uid is already set up for $recorded_unit; undo that first with --unit $recorded_unit --undo $uid"
+else
+	write_file "$state_file" "unit=$unit
+manager_adj=$(cat "$root/proc/$pid/oom_score_adj")"
+fi
 # The pin goes first, so no reload in between can lower the owner's services.
 write_file "$default_dropin" "$header
 [Manager]
@@ -198,10 +265,10 @@ write_file "$unit_dropin" "$header
 [Service]
 OOMScoreAdjust=$adj"
 run "$systemctl_bin" daemon-reload
-set_manager_adj "$adj"
-reload_user_manager
+set_manager_adj "$adj" "$pid"
+reload_user_manager "$pid"
 if ((dry_run)); then
 	say "dry run: nothing changed."
 else
-	say "done. Restart $unit (or let the next release restart it) for guests to run at $adj."
+	say "done. $unit takes oom_score_adj $adj at its next restart (the next release update)."
 fi

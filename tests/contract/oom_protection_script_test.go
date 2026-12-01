@@ -11,119 +11,230 @@ import (
 
 // The OOM-protection setup (issue #548, ADR 0104) is a host script the owner
 // runs as root, so this drives it against a scratch root with a fake
-// systemctl: the drop-ins it writes, the value it derives from the guest
-// envelope, the live write to the user manager, idempotence and undo.
+// systemctl and a fake /proc: the drop-ins it writes, the value it derives
+// from the largest profile, the guarded live write to the user manager,
+// idempotence, undo and every refusal.
 
 const ubuntuVitaliiMeminfo = "MemTotal:       62327344 kB\nMemAvailable:   34000000 kB\nSwapTotal:       8388604 kB\n"
 
-func runOOMScript(t *testing.T, root string, args ...string) string {
-	t.Helper()
-	script, err := filepath.Abs("../../deploy/oom-protection/oom-protection.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("bash", append([]string{script}, args...)...)
-	cmd.Env = append(os.Environ(), "UNYOKE_OOM_ROOT="+root,
-		"UNYOKE_OOM_MEMINFO="+filepath.Join(root, "meminfo"), "SYSTEMCTL="+filepath.Join(root, "systemctl"))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("oom-protection.sh %v: %v\n%s", args, err, out)
-	}
-	return string(out)
+// fakeSystemctl answers from files in the scratch root: mainpid, loadstate
+// and reload_rc, and logs every call.
+const fakeSystemctl = `#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >>"$dir/systemctl.log"
+case "$*" in
+*"--property MainPID"*) cat "$dir/mainpid" ;;
+*"--property LoadState"*) cat "$dir/loadstate" ;;
+*"--user"*daemon-reload*) exit "$(cat "$dir/reload_rc")" ;;
+esac
+exit 0
+`
+
+var oomUID = strconv.Itoa(os.Getuid())
+
+type oomHost struct {
+	t    *testing.T
+	root string
 }
 
-func oomScratchRoot(t *testing.T) string {
+func newOOMHost(t *testing.T) oomHost {
 	t.Helper()
-	root := t.TempDir()
-	fake := "#!/bin/sh\necho \"$*\" >>\"$(dirname \"$0\")/systemctl.log\"\n[ \"$1\" = show ] && echo 4242\nexit 0\n"
+	host := oomHost{t: t, root: t.TempDir()}
 	for path, body := range map[string]string{
-		"meminfo": ubuntuVitaliiMeminfo, "systemctl": fake, "proc/4242/oom_score_adj": "100\n",
+		"meminfo": ubuntuVitaliiMeminfo, "systemctl": fakeSystemctl, "mainpid": "4242\n",
+		"loadstate": "loaded\n", "reload_rc": "0\n",
+		"proc/4242/oom_score_adj": "100\n", "proc/4242/comm": "systemd\n",
+		"proc/4242/cgroup": "0::/user.slice/user-" + oomUID + ".slice/user@" + oomUID + ".service/init.scope\n",
 	} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		host.write(path, body)
 	}
-	return root
+	return host
 }
 
-func readScratch(t *testing.T, root, path string) string {
-	t.Helper()
-	body, err := os.ReadFile(filepath.Join(root, path))
+func (h oomHost) write(path, body string) {
+	h.t.Helper()
+	full := filepath.Join(h.root, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(body), 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h oomHost) read(path string) string {
+	h.t.Helper()
+	body, err := os.ReadFile(filepath.Join(h.root, path))
 	if err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
 	return string(body)
 }
 
-func TestOOMProtectionScriptAppliesIdempotentlyAndUndoes(t *testing.T) {
-	root := oomScratchRoot(t)
-	uid := strconv.Itoa(os.Getuid() + 1)
-	files := map[string]string{
-		"etc/systemd/user.conf.d/50-unyoke-oom-protection.conf":                                "DefaultOOMScoreAdjust=200\n",
-		"etc/systemd/system/user@" + uid + ".service.d/50-unyoke-oom-protection.conf":          "OOMScoreAdjust=-416\n",
-		"etc/systemd/user/tart-runner-fleet-authority.service.d/50-unyoke-oom-protection.conf": "OOMScoreAdjust=-416\n",
-	}
+func (h oomHost) exists(path string) bool {
+	_, err := os.Stat(filepath.Join(h.root, path))
+	return err == nil
+}
 
-	// ubuntu-vitalii: a 28672 MiB envelope over 69058 MiB of RAM plus swap.
-	out := runOOMScript(t, root, uid, "28672")
-	if !strings.Contains(out, "oom_score_adj -416") {
+// run executes the real script and returns its output and whether it succeeded.
+func (h oomHost) run(args ...string) (string, bool) {
+	h.t.Helper()
+	script, err := filepath.Abs("../../deploy/oom-protection/oom-protection.sh")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	cmd := exec.Command("bash", append([]string{script}, args...)...)
+	cmd.Env = append(os.Environ(), "UNYOKE_OOM_ROOT="+h.root, "UNYOKE_OOM_PAGESIZE=4096",
+		"UNYOKE_OOM_MEMINFO="+filepath.Join(h.root, "meminfo"), "SYSTEMCTL="+filepath.Join(h.root, "systemctl"))
+	out, err := cmd.CombinedOutput()
+	return string(out), err == nil
+}
+
+func (h oomHost) mustRun(args ...string) string {
+	h.t.Helper()
+	out, ok := h.run(args...)
+	if !ok {
+		h.t.Fatalf("oom-protection.sh %v failed:\n%s", args, out)
+	}
+	return out
+}
+
+func (h oomHost) mustRefuse(want string, args ...string) {
+	h.t.Helper()
+	out, ok := h.run(args...)
+	if ok || !strings.Contains(out, want) {
+		h.t.Fatalf("oom-protection.sh %v: ok=%v, want a refusal naming %q:\n%s", args, ok, want, out)
+	}
+}
+
+var oomDropins = map[string]string{
+	"etc/systemd/user.conf.d/50-unyoke-oom-protection.conf":                                "DefaultOOMScoreAdjust=200\n",
+	"etc/systemd/system/user@" + oomUID + ".service.d/50-unyoke-oom-protection.conf":       "OOMScoreAdjust=-239\n",
+	"etc/systemd/user/tart-runner-fleet-authority.service.d/50-unyoke-oom-protection.conf": "OOMScoreAdjust=-239\n",
+}
+
+const oomState = "var/lib/unyoke-oom-protection/user-"
+
+func TestOOMProtectionScriptAppliesIdempotentlyAndUndoes(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("proc/4242/oom_score_adj", "150\n")
+
+	// ubuntu-vitalii's largest profile, linux-4x16, needs -239 (ADR 0104).
+	if out := host.mustRun(oomUID, "16384"); !strings.Contains(out, "oom_score_adj -239") {
 		t.Fatalf("derived the wrong adjustment:\n%s", out)
 	}
-	for path, want := range files {
-		if body := readScratch(t, root, path); !strings.HasSuffix(body, want) {
+	for path, want := range oomDropins {
+		if body := host.read(path); !strings.HasSuffix(body, want) {
 			t.Fatalf("%s = %q, want suffix %q", path, body, want)
 		}
 	}
-	if got := readScratch(t, root, "proc/4242/oom_score_adj"); got != "-416\n" {
+	if got := host.read("proc/4242/oom_score_adj"); got != "-239\n" {
 		t.Fatalf("the running user manager was given %q", got)
 	}
-	if log := readScratch(t, root, "systemctl.log"); !strings.Contains(log, "daemon-reload") ||
-		strings.Contains(log, "restart") {
+	if log := host.read("systemctl.log"); !strings.Contains(log, "daemon-reload") || strings.Contains(log, "restart") {
 		t.Fatalf("systemctl calls: %s", log)
 	}
 
-	if again := runOOMScript(t, root, uid, "28672"); strings.Count(again, "unchanged: ") != len(files) {
+	if again := host.mustRun(oomUID, "16384"); strings.Count(again, "unchanged: ") != len(oomDropins) {
 		t.Fatalf("a second run rewrote a drop-in:\n%s", again)
 	}
+	host.mustRefuse("pass --unit tart-runner-fleet-authority.service", "--unit", "tart-runner-fleet.service", "--undo", oomUID)
 
-	runOOMScript(t, root, "--undo", uid)
-	for path := range files {
-		if _, err := os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
-			t.Fatalf("undo left %s: %v", path, err)
+	host.mustRun("--undo", oomUID)
+	for path := range oomDropins {
+		if host.exists(path) {
+			t.Fatalf("undo left %s", path)
 		}
 	}
-	if got := readScratch(t, root, "proc/4242/oom_score_adj"); got != "100\n" {
-		t.Fatalf("undo gave the user manager %q, want the stock 100", got)
+	if host.exists(oomState + oomUID + ".state") {
+		t.Fatal("undo left its state file")
+	}
+	// The value the manager ran at before the first apply, not a stock guess.
+	if got := host.read("proc/4242/oom_score_adj"); got != "150\n" {
+		t.Fatalf("undo gave the user manager %q, want the saved 150", got)
+	}
+}
+
+func TestOOMProtectionScriptUndoWithoutASetupChangesNothing(t *testing.T) {
+	host := newOOMHost(t)
+	if out := host.mustRun("--undo", oomUID); !strings.Contains(out, "nothing to undo") {
+		t.Fatalf("undo without a setup:\n%s", out)
+	}
+	if got := host.read("proc/4242/oom_score_adj"); got != "100\n" {
+		t.Fatalf("undo without a setup wrote %q", got)
+	}
+	if log := host.read("systemctl.log"); strings.Contains(log, "daemon-reload") {
+		t.Fatalf("undo without a setup reloaded: %s", log)
 	}
 }
 
 func TestOOMProtectionScriptDryRunChangesNothing(t *testing.T) {
-	root := oomScratchRoot(t)
-	out := runOOMScript(t, root, "--dry-run", "1000", "28672")
+	host := newOOMHost(t)
+	out := host.mustRun("--dry-run", oomUID, "16384")
 	if !strings.Contains(out, "would write: ") || !strings.Contains(out, "dry run: nothing changed") {
 		t.Fatalf("dry run output:\n%s", out)
 	}
-	if _, err := os.Stat(filepath.Join(root, "etc")); !os.IsNotExist(err) {
-		t.Fatalf("dry run wrote under etc: %v", err)
+	if host.exists("etc") || host.exists("var") {
+		t.Fatal("dry run wrote files")
 	}
-	if got := readScratch(t, root, "proc/4242/oom_score_adj"); got != "100\n" {
+	if got := host.read("proc/4242/oom_score_adj"); got != "100\n" {
 		t.Fatalf("dry run wrote the manager's value: %q", got)
 	}
 }
 
-// An envelope as large as RAM plus swap would need -1000, which also exempts
-// guests from their own container's limit, so the script refuses it.
-func TestOOMProtectionScriptRefusesAnEnvelopeThatNeedsMinus1000(t *testing.T) {
-	root := oomScratchRoot(t)
-	script, _ := filepath.Abs("../../deploy/oom-protection/oom-protection.sh")
-	cmd := exec.Command("bash", script, "1000", "69058")
-	cmd.Env = append(os.Environ(), "UNYOKE_OOM_ROOT="+root, "UNYOKE_OOM_MEMINFO="+filepath.Join(root, "meminfo"),
-		"SYSTEMCTL="+filepath.Join(root, "systemctl"))
-	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "not below this host's RAM plus swap") {
-		t.Fatalf("an envelope the size of the host was accepted: %v\n%s", err, out)
+// A PID that no longer belongs to the user manager gets nothing written.
+func TestOOMProtectionScriptRefusesAReusedPID(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("proc/4242/comm", "bash\n")
+	host.mustRefuse("no longer user@"+oomUID+".service's manager", oomUID, "16384")
+	if strings.Contains(host.read("proc/4242/oom_score_adj"), "-239") {
+		t.Fatal("a reused PID was given the value")
 	}
+	host = newOOMHost(t)
+	host.write("proc/4242/cgroup", "0::/system.slice/sshd.service\n")
+	host.mustRefuse("no longer user@", oomUID, "16384")
+}
+
+func TestOOMProtectionScriptRefusesAUnitThatIsNotLoaded(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("loadstate", "not-found\n")
+	host.mustRefuse("tart-runner-fleet-observe.service is not loaded", "--unit", "tart-runner-fleet-observe.service", oomUID, "16384")
+	if host.exists("etc") {
+		t.Fatal("drop-ins were written for a unit that is not loaded")
+	}
+}
+
+// The DefaultOOMScoreAdjust pin is machine-wide, so a different value someone
+// else set is never overridden; the same value is fine.
+func TestOOMProtectionScriptNeverOverridesAnotherDefaultOOMScoreAdjust(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("etc/systemd/user.conf.d/10-site.conf", "[Manager]\nDefaultOOMScoreAdjust = 300\n")
+	host.mustRefuse("10-site.conf already sets DefaultOOMScoreAdjust=300", oomUID, "16384")
+	host.write("etc/systemd/user.conf.d/10-site.conf", "[Manager]\n#DefaultOOMScoreAdjust=300\nDefaultOOMScoreAdjust=200\n")
+	host.mustRun(oomUID, "16384")
+}
+
+// A user manager that is running and fails to reload leaves the setup
+// incomplete, which must not read as done; one that is not running reads the
+// drop-ins when it starts.
+func TestOOMProtectionScriptFailsWhenTheUserManagerCannotReload(t *testing.T) {
+	host := newOOMHost(t)
+	host.write("reload_rc", "1\n")
+	host.mustRefuse("the setup is incomplete", oomUID, "16384")
+
+	host = newOOMHost(t)
+	host.mustRun(oomUID, "16384")
+	host.write("mainpid", "0\n")
+	host.write("reload_rc", "1\n")
+	if out := host.mustRun("--undo", oomUID); !strings.Contains(out, "is not running") {
+		t.Fatalf("undo with the manager stopped:\n%s", out)
+	}
+	host.mustRefuse("is not running", oomUID, "16384")
+}
+
+func TestOOMProtectionScriptRefusesSizesItCannotProtect(t *testing.T) {
+	host := newOOMHost(t)
+	host.mustRefuse("needs -1000 on this host", oomUID, "69058")
+	host.mustRefuse("from 1 to 9999999", oomUID, "99999999999999999999")
+	host.mustRefuse("from 1 to 9999999", oomUID, "0")
 }
