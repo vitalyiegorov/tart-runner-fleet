@@ -89,8 +89,68 @@ Every Linux guest is also created with `PIPELINE_JOB_OOMSCOREADJ` set to the
 daemon's own `oom_score_adj` (200 for the user unit; 200 if it cannot be read),
 so the runner no longer puts job steps 300 above the services beside them. That
 is parity, not protection: +200 still counts as a fifth of RAM plus swap, so a
-small step outranks a large process at 0 such as `mysqld`. Root-level memory
-protection for running guests is issue #548.
+small step outranks a large process at 0 such as `mysqld`. The root-level step
+below is what protects running guests.
+
+#### Protecting Linux guests from the host OOM killer
+
+On a Linux node with a podman backend, a one-time root step makes the host OOM
+killer strongly prefer every process at `oom_score_adj` 0 or above over a
+guest process up to its container's limit (issue #548,
+[ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
+It lowers the user manager's `oom_score_adj` floor and the fleet unit to a
+value sized from the node's largest Linux profile and its RAM plus swap, and
+keeps the owner's other user services at 200. Under a global OOM the kernel
+then strongly prefers the non-fleet process with the highest score (memory use
+plus `oom_score_adj` × RAM-plus-swap pages / 1000) over a CI job step. That
+is not always the largest process: a 1 GiB user service at 200 outranks a
+7.8 GiB root service at 0. It is a preference sized from the container limit,
+not a guarantee: the score counts a guest's whole resident set, including
+shared file pages another cgroup was charged for.
+
+`fleet doctor` reports it in the `oom protection` row: `guests run at
+oom_score_adj -239 (needs -239 or lower)` when applied. The target is read
+from the host's current RAM and swap each time status is published. The row
+fails while the value is weaker than the target or is -1000, and then names
+the exact command for the node; it also fails when the value or the target
+cannot be read. On macOS or a node with no backend it
+reads `not applicable`.
+
+The unit is the one the daemon runs under: `tart-runner-fleet-authority.service`,
+`-canary.service` or `-shadow.service`, or `tart-runner-fleet.service` in
+observe mode. The size is the largest `memoryMb` in `linuxProfiles` (16384 on
+ubuntu-vitalii, 8192 on omarchy). Apply it on each Linux node as the fleet
+user, from a checkout of tart-runner-fleet:
+
+```sh
+UNIT=tart-runner-fleet-authority.service
+LIMIT=16384                                       # largest linuxProfiles memoryMb
+SCRIPT="$REPO/deploy/oom-protection/oom-protection.sh"
+"$SCRIPT" --dry-run --unit "$UNIT" "$(id -u)" "$LIMIT"   # shows every change
+sudo "$SCRIPT" --unit "$UNIT" "$(id -u)" "$LIMIT"
+```
+
+The script is idempotent and restarts nothing. It refuses a unit the user's
+manager has not loaded, and a user manager that runs with a
+`DefaultOOMScoreAdjust` other than 200. Only one run may hold the host-wide lock at a time; a second
+fails at once. Every check passes before anything changes. It records the
+manager's current value, writes three
+root-owned drop-ins, reloads systemd and gives the running user manager the
+new value. The daemon takes it at its next restart, which is the next release
+update; containers started before then keep their value until they finish.
+Rerun the script when a larger profile is added or the host's RAM or swap
+changes.
+
+To undo it, pass the same unit:
+
+```sh
+sudo "$SCRIPT" --unit "$UNIT" --undo "$(id -u)"
+```
+
+Undo with nothing recorded changes nothing. Otherwise it removes the drop-ins
+and gives the user manager back its recorded value. `$UNIT` returns to 200 at
+its next restart (the next release update); until then it, and anything else
+the manager started meanwhile, keeps the lower floor.
 
 To disable only the reserve, set `minFreeSwapMb` to `0`. Releases older than
 issue #546 decode `fleet.json` strictly and reject the key even at `0`, so to

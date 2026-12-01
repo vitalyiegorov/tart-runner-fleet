@@ -1355,6 +1355,18 @@ func cloneBudget(seconds *int) *int {
 // call node-b a Tart Linux host.
 func (c Config) ExecutesLinux() bool { return len(c.Linux.Profiles) > 0 }
 
+// LargestLinuxProfileMiB is the most memory any one Linux guest may hold: the
+// container limit of the largest profile, and so the bound on any single guest
+// process the host OOM killer could weigh (ADR 0104). Zero when the node
+// declares no Linux profile.
+func (c Config) LargestLinuxProfileMiB() int {
+	largest := 0
+	for _, profile := range c.Linux.Profiles {
+		largest = max(largest, profile.normalized().Resources.MemoryMiB)
+	}
+	return largest
+}
+
 func (c Config) Validate() error {
 	if err := c.GitHub.validateOrphanRequeue(); err != nil {
 		return err

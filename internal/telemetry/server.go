@@ -121,7 +121,12 @@ func statusHandler(health *Health, controllerVersion, controllerMode string) htt
 			return
 		}
 		snapshot := health.Snapshot()
-		etag := fmt.Sprintf(`"%d"`, snapshot.Revision)
+		// The OOM target is read from the host on each request rather than
+		// published, so read it once here and let the ETag cover it: an
+		// unchanged revision must not answer 304 over a moved target.
+		oomPosture := readOOMPosture(snapshot.OOMProtection)
+		snapshot.OOMProtection = oomPosture.frozen()
+		etag := fmt.Sprintf(`"%d%s"`, snapshot.Revision, oomPosture.etagSuffix())
 		response.Header().Set("ETag", etag)
 		response.Header().Set("Cache-Control", "no-store")
 		if request.Header.Get("If-None-Match") == etag {
@@ -282,6 +287,9 @@ func statusEnvelope(snapshot Snapshot, controllerVersion, controllerMode string,
 	parkedCheck := adminapi.Check{OK: parked.OK, Reasons: nonNilStrings(parked.Reasons)}
 	admissionCheck := adminapi.Check{OK: admission.OK, Reasons: nonNilStrings(admission.Reasons)}
 	updateDrainCheck := adminapi.Check{OK: drain.OK, Reasons: nonNilStrings(drain.Reasons)}
+	oomPosture := readOOMPosture(snapshot.OOMProtection)
+	oom := oomProtectionResult(oomPosture)
+	oomProtectionCheck := adminapi.Check{OK: oom.OK, Reasons: nonNilStrings(oom.Reasons)}
 	emptyExits := emptyExitResult(snapshot.EmptyExitBackoffs)
 	emptyExitCheck := adminapi.Check{OK: emptyExits.OK, Reasons: nonNilStrings(emptyExits.Reasons)}
 	return adminapi.StatusEnvelope{APIVersion: adminapi.APIVersion, Kind: "Status", GeneratedAt: snapshot.Now,
@@ -308,6 +316,7 @@ func statusEnvelope(snapshot Snapshot, controllerVersion, controllerMode string,
 			SessionYield: sessionYieldRow(snapshot), SessionYieldCheck: &sessionYieldCheck,
 			Membership: membershipRow(snapshot), MembershipCheck: &membershipCheck,
 			UpdateDrain: updateDrainRow(snapshot), UpdateDrainCheck: &updateDrainCheck,
+			OOMProtection: oomProtectionRow(oomPosture), OOMProtectionCheck: &oomProtectionCheck,
 			EmptyExitBackoffs: emptyExitRows(snapshot), EmptyExitCheck: &emptyExitCheck,
 			ImageSignals: imageSignalRows(snapshot),
 			Queues:       queues, ScopeQueues: scopeQueues, Instances: instances, Observations: observations,

@@ -1390,7 +1390,7 @@ func TestTheContainerIsToldTheVectorItWasCharged(t *testing.T) {
 // so the golden vectors do not depend on the test process's own value.
 func daemonOOMScoreAdj(value string) func(string) ([]byte, error) {
 	return func(path string) ([]byte, error) {
-		if path == selfOOMScoreAdjPath {
+		if path == SelfOOMScoreAdjPath {
 			return []byte(value), nil
 		}
 		return nil, errors.New("unexpected path")

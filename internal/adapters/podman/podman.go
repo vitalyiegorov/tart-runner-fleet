@@ -495,9 +495,9 @@ func (a *Adapter) isOurContainer(ctx context.Context, spec executor.InstanceSpec
 	return true, nil
 }
 
-// selfOOMScoreAdjPath is the daemon's own OOM-killer adjustment. The podman
+// SelfOOMScoreAdjPath is the daemon's own OOM-killer adjustment. The podman
 // process it runs, conmon and every container it creates inherit it.
-const selfOOMScoreAdjPath = "/proc/self/oom_score_adj"
+const SelfOOMScoreAdjPath = "/proc/self/oom_score_adj"
 
 // fallbackJobOOMScoreAdj is used when the daemon cannot read its own
 // adjustment: 200, systemd's default for a user service and what the fleet's
@@ -511,15 +511,13 @@ const fallbackJobOOMScoreAdj = 200
 func (a *Adapter) jobOOMScoreAdj() int {
 	a.oomScoreAdjOnce.Do(func() {
 		a.oomScoreAdj = fallbackJobOOMScoreAdj
-		raw, err := a.vectorViewSource()(selfOOMScoreAdjPath)
+		raw, err := a.vectorViewSource()(SelfOOMScoreAdjPath)
 		if err != nil {
 			return
 		}
-		value, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if err != nil || value < -1000 || value > 1000 {
-			return
+		if value, ok := ParseOOMScoreAdj(raw); ok {
+			a.oomScoreAdj = value
 		}
-		a.oomScoreAdj = value
 	})
 	return a.oomScoreAdj
 }
@@ -558,9 +556,10 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 		// does not protect steps from a larger process at a lower value: +200
 		// still adds a fifth of RAM plus swap to a step's score, so a small
 		// step outranks a 7 GB mysqld at 0. The swap reserve keeps new guests
-		// off such a host, and root-level protection is issue #548. Lower is
-		// not available: a rootless process can never go below the
-		// oom_score_adj a privileged parent last set (100, for user@.service).
+		// off such a host. A rootless process can never go below the
+		// oom_score_adj a privileged parent last set (100, for user@.service);
+		// ADR 0104's root-level setup lowers that floor and the daemon with it,
+		// and this line then carries the lower value to the steps.
 		"--env", "PIPELINE_JOB_OOMSCOREADJ=" + strconv.Itoa(a.jobOOMScoreAdj()),
 	}
 	args = append(args, vectorEnvironment(spec)...)

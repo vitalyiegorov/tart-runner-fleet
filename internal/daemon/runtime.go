@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/podman"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/sqlite"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adminapi"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
@@ -821,6 +822,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	// serial sink was off on every node; publishing the posture once here is what
 	// makes the lapse a doctor finding instead of an operator's memory.
 	health.SetGuestConsole(guestConsole(runtime.GOOS, cfg))
+	// Whether the host OOM killer ranks container guests below root-owned
+	// processes is set by hand on each Linux host (ADR 0104), so it is a doctor
+	// finding rather than an operator's memory too.
+	health.SetOOMProtection(oomProtection(runtime.GOOS, cfg, string(opts.Mode), os.ReadFile))
 	coordinator := app.DemandCoordinator{Store: store, Now: d.now, StatisticsMaxAge: 2 * time.Minute,
 		StrictJobRouting: opts.Mode != reconcile.Canary, OnSequenceReset: reporter.reportSequenceReset,
 		Priority: cfg.Priority.Policy()}
@@ -1149,6 +1154,35 @@ func imageTools(cfg config.Config) []telemetry.ImageToolsMetric {
 func guestConsole(goos string, cfg config.Config) telemetry.GuestConsoleMetric {
 	return telemetry.GuestConsoleMetric{BootsLinuxGuests: goos == "darwin" && cfg.ExecutesLinux(),
 		SerialLogConfigured: cfg.Linux.SerialLogDirectory != ""}
+}
+
+// oomProtection reads the oom_score_adj a Linux container node's guests
+// inherit: the daemon's own, which conmon, every container and (through
+// PIPELINE_JOB_OOMSCOREADJ) every job step take (ADR 0103). It sizes the
+// target from the largest Linux profile and the host's RAM plus swap, read
+// again whenever status is published, never from the free envelope, which
+// shrinks as the node fills (ADR 0104). Only
+// such a node applies; a Mac's Tart guests are not processes its OOM killer
+// can pick one by one, and a Linux node with no backend runs no guests.
+func oomProtection(goos string, cfg config.Config, mode string, read func(string) ([]byte, error)) telemetry.OOMProtectionMetric {
+	metric := telemetry.OOMProtectionMetric{RunsContainerGuests: goos == "linux" && cfg.Executor.Backend == config.ExecutorPodman}
+	if !metric.RunsContainerGuests {
+		return metric
+	}
+	limit := cfg.LargestLinuxProfileMiB()
+	metric.Command = fmt.Sprintf("sudo deploy/oom-protection/oom-protection.sh --unit %s %d %d",
+		autoupdate.SystemdUnitName(mode), os.Getuid(), limit)
+	if raw, err := read(podman.SelfOOMScoreAdjPath); err == nil {
+		metric.GuestOOMScoreAdj, metric.Measured = podman.ParseOOMScoreAdj(raw)
+	}
+	metric.Target = func() (int, bool) {
+		meminfo, err := read("/proc/meminfo")
+		if err != nil {
+			return 0, false
+		}
+		return podman.RequiredGuestOOMScoreAdj(limit, meminfo, os.Getpagesize())
+	}
+	return metric
 }
 
 // nodePolicy is this node's declaration of the load-bearing configuration it
