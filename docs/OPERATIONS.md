@@ -94,9 +94,9 @@ below is what protects running guests.
 
 #### Protecting Linux guests from the host OOM killer
 
-On a Linux node with a podman backend, a one-time root step ranks every guest
-process below every process at `oom_score_adj` 0 or above for the host OOM
-killer (issue #548,
+On a Linux node with a podman backend, a one-time root step makes the host OOM
+killer strongly prefer every process at `oom_score_adj` 0 or above over a
+guest process up to its container's limit (issue #548,
 [ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
 It lowers the user manager's `oom_score_adj` floor and the fleet unit to a
 value sized from the node's largest Linux profile and its RAM plus swap, and
@@ -104,12 +104,16 @@ keeps the owner's other user services at 200. Under a global OOM the kernel
 then kills the non-fleet process with the highest score (memory use plus
 `oom_score_adj` × RAM-plus-swap pages / 1000) instead of a CI job step. That
 is not always the largest process: a 1 GiB user service at 200 outranks a
-7.8 GiB root service at 0.
+7.8 GiB root service at 0. It is a preference sized from the container limit,
+not a guarantee: the score counts a guest's whole resident set, including
+shared file pages another cgroup was charged for.
 
 `fleet doctor` reports it in the `oom protection` row: `guests run at
-oom_score_adj -239 (needs -239 or lower)` when applied. It fails while the
-value is weaker than the target, is -1000, or cannot be read, and the failure
-names the exact command for the node. On macOS or a node with no backend it
+oom_score_adj -239 (needs -239 or lower)` when applied. The target is read
+from the host's current RAM and swap each time status is published. The row
+fails while the value is weaker than the target or is -1000, and then names
+the exact command for the node; it also fails when the value or the target
+cannot be read. On macOS or a node with no backend it
 reads `not applicable`.
 
 The unit is the one the daemon runs under: `tart-runner-fleet-authority.service`,

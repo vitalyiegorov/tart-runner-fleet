@@ -55,16 +55,20 @@ reads. On ubuntu-vitalii the competing load is root's: both `mysqld` run in
    No fleet code changes how it launches anything.
 2. **The value is sized from the largest Linux profile:**
    `-(ceil(limit pages / (totalpages / 1000)) + 1)`, in integer pages as the
-   kernel computes it. A guest process holds at most its container's
-   `--memory`/`--memory-swap`, which is its profile's memory, so at that value
-   its score stays below zero; the extra unit (about 0.1% of RAM plus swap) is
-   the margin for page tables and rounding. That is -239 on ubuntu-vitalii
+   kernel computes it. A guest process's charged memory is capped by its
+   container's `--memory`/`--memory-swap`, which is its profile's memory, so
+   at that value a process of that size scores below zero; the extra unit
+   (about 0.1% of RAM plus swap) is the margin for page tables and rounding. That is -239 on ubuntu-vitalii
    (16384 MiB) and -100 on omarchy (8192 MiB). It is not sized from the
    published `envelope`, which is the free capacity of one tick and shrinks as
    the node fills. The script refuses a size that would need -1000.
-3. **The guarantee:** in a global OOM, every guest process ranks below every
-   process at `oom_score_adj` 0 or above. It does not rank guests below
-   processes that run lower; journald, for example, runs at -250.
+3. **A strong preference, not a guarantee.** In a global OOM a guest process
+   up to its container's limit ranks below every process at `oom_score_adj` 0
+   or above. The container limit does not strictly bound the score: the
+   kernel counts a process's whole resident set, including file pages it maps
+   that another cgroup was charged for, so a guest mapping a large shared file
+   can score above its limit. The value does not rank guests below processes
+   that run lower either; journald, for example, runs at -250.
 4. **Every other user service stays at 200.** systemd starts an unprivileged
    manager's services at the manager's value plus 100, so lowering the manager
    alone would lower all of them. A machine-wide drop-in in
@@ -88,13 +92,18 @@ reads. On ubuntu-vitalii the competing load is root's: both `mysqld` run in
    Undo with no record changes nothing. Otherwise it removes the drop-ins,
    writes the recorded value back and deletes the record. Processes the
    manager started while the setup was in place, the daemon among them, keep
-   the lower floor until they restart.
+   the lower floor until they restart. A failed PID lookup, an unreadable
+   score or a record without a valid score stops both apply and undo before
+   anything changes. The pin and the unit drop-in are shared by every user,
+   so while one uid's record exists the script refuses to set up another uid
+   and refuses to undo for a uid whose files another still records.
 7. **`fleet doctor` reports it.** A Linux node with a podman backend publishes
    the `oom_score_adj` its daemon runs at and the value its largest profile
-   needs, computed the same way from its configuration and `/proc/meminfo`
-   (`oomProtection` in `fleet.v1`). The `oom protection` row fails while the
-   value is weaker than the target, is -1000, or either is unknown, and names
-   the exact command to run. On macOS, and on a Linux node with no backend,
+   needs, computed the same way from its configuration and the
+   `/proc/meminfo` read each time status is published (`oomProtection` in
+   `fleet.v1`). The `oom protection` row fails while the value is weaker than
+   the target or is -1000, naming the exact command to run, and fails when
+   either is unknown. On macOS, and on a Linux node with no backend,
    the row passes as not applicable.
 
 ## What happens to the owner's own services

@@ -564,12 +564,13 @@ Both objects are absent on a daemon that has not published, which
 `oomProtection` is additive (issue #548,
 [ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
 `guestOomScoreAdj` is the `oom_score_adj` the daemon runs at, which its containers
-and job steps inherit. `requiredOomScoreAdj` is the highest value that keeps the largest
-Linux profile's guest below every process at 0 or above, from the node's configuration
-and `/proc/meminfo`. Each is absent when it could not be read, never 0.
+and job steps inherit. `requiredOomScoreAdj` is the highest value that keeps a guest process the size of the
+largest Linux profile below every process at 0 or above, from the node's configuration
+and the `/proc/meminfo` read when the document is generated. Each is absent when it
+could not be read, never 0.
 `runsContainerGuests` is false on macOS and on a Linux node with no backend, where the
 check passes as not applicable. `oomProtectionCheck` fails while a container node's
-value is above the target, is -1000, or either is unknown, and names the setup command;
+value is above the target, is -1000 (both name the setup command), or either is unknown;
 no health or readiness check does. Both are absent on a daemon that has not published,
 which `EffectiveOOMProtectionCheck()` exists for.
 
