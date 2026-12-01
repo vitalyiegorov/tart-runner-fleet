@@ -62,6 +62,9 @@ func TestSwapReserveBoundaries(t *testing.T) {
 		// A swap smaller than the floor has no reserve to keep: the floor would
 		// close the node for as long as it holds a single page.
 		{"swap smaller than the floor", func(_ *Guardrails, s *HostSnapshot) { s.SwapTotalMB, s.SwapUsedMB = 512, 512 }, true},
+		// A swap exactly the size of the floor is a reserve the host can fall
+		// below: only a smaller one is exempt.
+		{"swap equal to the floor", func(_ *Guardrails, s *HostSnapshot) { s.SwapTotalMB, s.SwapUsedMB = 1024, 1024 }, false},
 		{"floor unset", func(g *Guardrails, _ *HostSnapshot) { g.MinFreeSwapMB = 0 }, true},
 	}
 	for _, test := range tests {

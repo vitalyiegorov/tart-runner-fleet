@@ -224,7 +224,7 @@ func (g Guardrails) memoryStalled(snapshot HostSnapshot) bool {
 // as the swap ceiling is (ADR 0102). A host with no fixed swap total, or with
 // less swap than the floor, has no reserve to keep.
 func (g Guardrails) swapExhausted(snapshot HostSnapshot) bool {
-	if g.MinFreeSwapMB <= 0 || snapshot.SwapTotalMB <= g.MinFreeSwapMB {
+	if g.MinFreeSwapMB <= 0 || snapshot.SwapTotalMB < g.MinFreeSwapMB {
 		return false
 	}
 	return snapshot.SwapTotalMB-snapshot.SwapUsedMB < g.MinFreeSwapMB && g.memoryStalled(snapshot)
