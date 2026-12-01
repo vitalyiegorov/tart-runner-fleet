@@ -423,7 +423,7 @@ func hostObservation(snapshot executor.HostSnapshot, capacity domain.Resources, 
 	}
 	pressure := domain.HostPressure{AvailableMemoryMB: snapshot.AvailableMemoryMB, FreeDiskGB: snapshot.FreeDiskGB,
 		FreeInodes: snapshot.FreeInodes, TotalInodes: snapshot.TotalInodes,
-		SwapUsedMB: snapshot.SwapUsedMB, SwapOuts: snapshot.SwapOuts,
+		SwapUsedMB: snapshot.SwapUsedMB, SwapTotalMB: snapshot.SwapTotalMB, SwapOuts: snapshot.SwapOuts,
 		SwapOutRatePerSecond: snapshot.SwapOutRatePerSecond, SwapOutRateObserved: snapshot.SwapOutRateObserved,
 		MemoryStallPercent: snapshot.MemoryStallPercent, MemoryStallObserved: snapshot.MemoryStallObserved,
 		CPUIdlePercent: snapshot.CPUidlePercent,

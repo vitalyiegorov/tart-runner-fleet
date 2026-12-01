@@ -109,7 +109,7 @@ func TestPolicyProjectsEveryDecidingSetting(t *testing.T) {
 		policy.HostPressureFloors.MaxSwapUsedMiB != 2048 || policy.HostPressureFloors.MinAvailableMemoryMiB != 1024 ||
 		policy.HostPressureFloors.MinCPUIdlePercent != 5 || policy.HostPressureFloors.MinFreeInodePercent != 5 ||
 		policy.HostPressureFloors.SwapOutPagesPerSecond != 10 || policy.HostPressureFloors.MemoryStallPercent != 10 ||
-		policy.HostPressureFloors.SwapOutHardPagesPerSecond != 1000 {
+		policy.HostPressureFloors.SwapOutHardPagesPerSecond != 1000 || policy.HostPressureFloors.MinFreeSwapMiB != 1024 {
 		t.Errorf("host pressure floors = %+v", policy.HostPressureFloors)
 	}
 	if !policy.ElasticHostEnvelope || !policy.PressureMemoryAccounting || !policy.CanonicalJobInventory {

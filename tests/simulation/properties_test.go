@@ -126,6 +126,13 @@ const (
 	// kernel's background trickle from closing the gate must still close it on
 	// a thrashing host. Like (u) it reads the world's fault state.
 	findingSwapAdmission findingKind = "swap_admission"
+	// findingSwapReserveAdmission is property (x): no spawn is planned against
+	// a host whose swap is exhausted while its tasks stall on memory. It is
+	// issue #546's oracle: on 2026-11-30 ubuntu-vitalii's swap was full, the
+	// swap-out rate (v) reads was zero for want of anywhere to page to, and the
+	// global OOM killer took processes in seven admitted CI containers. Like
+	// (u) and (v) it reads the world's fault state.
+	findingSwapReserveAdmission findingKind = "swap_reserve_admission"
 	// findingLaunchHold is property (w): a demand over the empty-exit bound does not
 	// launch inside its hold (ADR 0094). It counts empty exits from the world rather than from the durable
 	// rows the fleet counts, so a query that lost rows would be caught, not agreed with.
@@ -348,6 +355,9 @@ func defaultCheckers(cfg worldConfig) []checker {
 		// (v) sits with (u) for the same reason: a host already paging out has
 		// no memory to give a new guest, whatever the envelope says.
 		swapAdmissionChecker(cfg),
+		// (x) sits with (v): a host with no swap left has no memory to give a
+		// new guest either, and it is the case (v)'s rate cannot see.
+		swapReserveAdmissionChecker(cfg),
 		// (t) sits with (g) because it is conservation one step earlier: (g)
 		// bounds what the node commits, (t) bounds what it invites GitHub to place
 		// on it, and an invitation it cannot honour is a job stranded here while a
@@ -969,6 +979,21 @@ func swapAdmissionChecker(cfg worldConfig) checker {
 		}
 		return []finding{{Kind: findingSwapAdmission, Tick: observation.Tick,
 			Detail: fmt.Sprintf("planned %d spawn(s) onto a host paging out over its swap ceiling (admission %q)",
+				len(observation.spawns()), observation.Host.Pressure.AdmissionReason)}}
+	}
+}
+
+// swapReserveAdmissionChecker is property (x). A world whose guards set no swap
+// reserve, or whose host has less swap than the reserve, is not judged: it
+// asked for no such guarantee.
+func swapReserveAdmissionChecker(cfg worldConfig) checker {
+	return func(w *world, observation tickObservation) []finding {
+		if cfg.Guards.MinFreeSwapMB <= 0 || cfg.SwapTotalMB < cfg.Guards.MinFreeSwapMB || w.swapExhausted == 0 ||
+			w.swapThrash > 0 || len(observation.spawns()) == 0 {
+			return nil
+		}
+		return []finding{{Kind: findingSwapReserveAdmission, Tick: observation.Tick,
+			Detail: fmt.Sprintf("planned %d spawn(s) onto a host with no swap left and its tasks stalled (admission %q)",
 				len(observation.spawns()), observation.Host.Pressure.AdmissionReason)}}
 	}
 }

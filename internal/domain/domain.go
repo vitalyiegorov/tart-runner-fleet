@@ -541,7 +541,11 @@ type HostPressure struct {
 	AvailableMemoryMB int64
 	FreeDiskGB        int64
 	SwapUsedMB        int64
-	SwapOuts          int64
+	// SwapTotalMB is the host's configured swap, so the swap reserve's refusal
+	// can say how much is left (issue #546). Zero is a host with no fixed swap
+	// total, to which the reserve does not apply.
+	SwapTotalMB int64
+	SwapOuts    int64
 	// SwapOutRatePerSecond and SwapOutRateObserved are the signal the swap
 	// guardrail decides on. ADR 0018 demoted SwapUsedMB from a gate to a
 	// necessary-but-insufficient condition, because macOS does not eagerly

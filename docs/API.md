@@ -152,6 +152,14 @@ kernel without PSI), on which the level and the rate decide alone; it never
 means a quiet host. Both fields are additive. The same two facts are exported
 as `fleet_host_memory_stall_percent` and `fleet_host_memory_stall_observed`.
 
+`hostPressure.swapTotalMiB` is the host's configured swap (issue #546,
+[ADR 0103](adr/0103-admission-keeps-a-swap-reserve.md)), so
+`swapTotalMiB - swapUsedMiB` is the free swap the `swap reserve` decides on.
+`0` is a host with no fixed swap total (no swap configured, or macOS, which
+grows swap on demand), to which the reserve does not apply. The field is
+additive, and a daemon older than it also reports 0. The same fact is exported
+as `fleet_host_swap_total_mib`.
+
 `scopeQueues[].tiers` is the priority-tier breakdown of one scope's queue: the
 tier each waiting demand was classified into, its depth, and its oldest enqueue
 time, ordered highest tier first. `default` is the tier every unmatched demand
@@ -453,6 +461,10 @@ filesystem that `freeDiskGiB` measures. A refusal for lack of inodes reads
 floor 5%)`. A `totalInodes` of 0 means the filesystem has no fixed inode limit
 (btrfs). The inode floor does not apply to it, and no inode margin is rendered.
 It is not an unread value. A daemon older than this field also reports 0.
+
+A `swap reserve` refusal reads `node is admitting no work: swap reserve (swap 0
+MiB free, floor 1024)`. No swap margin is rendered for a host whose
+`swapTotalMiB` is 0 or below the `minFreeSwapMb` floor.
 
 The field is additive and absent on daemons that predate it, and absence is
 reported as passing — a daemon that cannot say whether it is admitting has not

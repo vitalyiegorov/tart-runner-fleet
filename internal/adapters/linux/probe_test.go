@@ -113,8 +113,8 @@ func TestFirstObservationReportsTheWholeMachine(t *testing.T) {
 	if snapshot.AvailableMemoryMB != 27804 || snapshot.PhysicalMemoryMB != 32103 {
 		t.Errorf("memory available=%d physical=%d", snapshot.AvailableMemoryMB, snapshot.PhysicalMemoryMB)
 	}
-	if snapshot.SwapUsedMB != 512 || snapshot.SwapOuts != 4096 {
-		t.Errorf("swap used=%d pageOuts=%d", snapshot.SwapUsedMB, snapshot.SwapOuts)
+	if snapshot.SwapUsedMB != 512 || snapshot.SwapTotalMB != 2048 || snapshot.SwapOuts != 4096 {
+		t.Errorf("swap used=%d total=%d pageOuts=%d", snapshot.SwapUsedMB, snapshot.SwapTotalMB, snapshot.SwapOuts)
 	}
 	if snapshot.FreeDiskGB != 772 {
 		t.Errorf("free disk = %d GB", snapshot.FreeDiskGB)
@@ -289,6 +289,21 @@ func TestParseMemInfoRejectsUnusableContent(t *testing.T) {
 		if _, err := parseMemInfo(body); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+// TestParseMemInfoNeverOverstatesFreeSwap is issue #546's rounding edge: with
+// SwapTotal 2048.5 MiB and SwapFree 1023.6 MiB, rounding used and total
+// separately reported 1024 MiB free, exactly the reserve, on a host with less.
+// Free swap is total minus used, so it must be SwapFree rounded down.
+func TestParseMemInfoNeverOverstatesFreeSwap(t *testing.T) {
+	facts, err := parseMemInfo("MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\n" +
+		"SwapTotal: 2097664 kB\nSwapFree: 1048166 kB\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if facts.swapTotalMB != 2048 || facts.swapTotalMB-facts.swapUsedMB != 1023 {
+		t.Fatalf("swap total=%d used=%d, want total 2048 and 1023 free", facts.swapTotalMB, facts.swapUsedMB)
 	}
 }
 

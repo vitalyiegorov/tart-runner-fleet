@@ -80,6 +80,11 @@ const (
 	// swap full far above the ceiling, the kernel rotating cold pages out at 50
 	// a second, and memory stall (PSI some avg10) at 0.54%. It is not pressure.
 	eventSwapColdResidue eventKind = "swap_cold_residue"
+	// eventSwapExhausted is ubuntu-vitalii on 2026-11-30 (issue #546): swap
+	// full to the last page, the swap-out rate zero because nothing is left to
+	// page out to, and memory stall at 39.76%. The global OOM killer took
+	// processes in seven admitted CI containers. It is pressure.
+	eventSwapExhausted   eventKind = "swap_exhausted"
 	eventTartUnavailable eventKind = "tart_unavailable"
 	eventSlowBoot        eventKind = "slow_boot"
 	// eventWedgedBootstrap is the 2026-10-11 Mac Studio incident (ADR 0067): the
@@ -271,7 +276,7 @@ func generateTrace(seed int64, ticks int, cfg worldConfig) simTrace {
 					Repo: pick(rng, cfg.Repos), Profile: pickProfile(rng, cfg.Profiles), Event: pick(rng, workflowEvents())})
 			}
 		}
-		if fault, ok := faultThisTick(rng, tick); ok {
+		if fault, ok := faultThisTick(rng, tick, cfg); ok {
 			trace.Events = append(trace.Events, fault)
 		}
 	}
@@ -296,7 +301,9 @@ func arrivalsThisTick(rng *rand.Rand) int {
 // faultThisTick draws at most one environmental fault per tick. The mix is
 // deliberately weighted toward the failure modes that produced real incidents:
 // broker delivery anomalies, stale statistics, and drains that will not finish.
-func faultThisTick(rng *rand.Rand, tick int) (simEvent, bool) {
+// Exhausted swap is drawn only for a host with a fixed swap total: a Mac's swap
+// grows on demand, so the state cannot occur there (issue #546).
+func faultThisTick(rng *rand.Rand, tick int, cfg worldConfig) (simEvent, bool) {
 	if rng.Intn(100) >= 22 {
 		return simEvent{}, false
 	}
@@ -306,6 +313,9 @@ func faultThisTick(rng *rand.Rand, tick int) (simEvent, bool) {
 		eventSilentGuest, eventSaturatedGuest, eventMisreportedPower, eventUnreadablePower,
 		eventSiblingReassign, eventSiblingSubstitute, eventSilentCancel, eventLoudCancel, eventInodeExhausted,
 		eventSwapResidue, eventSwapThrash, eventSwapColdResidue, eventEmptyExit, eventRunnerRefused}
+	if cfg.SwapTotalMB > 0 {
+		kinds = append(kinds, eventSwapExhausted)
+	}
 	kind := kinds[rng.Intn(len(kinds))]
 	return simEvent{Tick: tick, Kind: kind, Count: 1 + rng.Intn(6)}, true
 }
@@ -376,6 +386,8 @@ func (w *world) applyTraceEvent(event simEvent) {
 		w.swapThrash = event.Count
 	case eventSwapColdResidue:
 		w.swapColdResidue = event.Count
+	case eventSwapExhausted:
+		w.swapExhausted = event.Count
 	case eventTartUnavailable:
 		w.tartUnavailable = event.Count
 	case eventSlowBoot:

@@ -55,7 +55,8 @@ canonical observe candidate may safely run beside the incumbent.
 
 Host admission uses two layers. Exact profile vectors enforce CPU, memory, and
 slot envelopes first. A fresh host probe then preserves `minFreeDiskGb`,
-`minFreeInodePercent` and `minAvailableMemoryMb`, treats swap as pressured only when swap used exceeds
+`minFreeInodePercent` and `minAvailableMemoryMb`, keeps `minFreeSwapMb` of swap free while tasks
+are stalled on memory (the `swap reserve`), treats swap as pressured only when swap used exceeds
 `maxSwapUsedMb` **and** the host is paging out at or above `swapOutPagesPerSecond` **and**, on a host
 that reports one and below `swapOutHardPagesPerSecond`, memory stall is at or above `memoryStallPercent`,
 and treats CPU as
@@ -70,7 +71,31 @@ the bounded `fleet_host_*` metrics; do not infer pressure from queue age alone.
 | `minFreeInodePercent` | 5 | `inode reserve` | free inodes fall below that percentage of the filesystem's total; not applicable when the filesystem has no fixed inode limit |
 | `minAvailableMemoryMb` | 1024 | `memory reserve` | available memory minus the request falls below the floor |
 | `maxSwapUsedMb` / `swapOutPagesPerSecond` / `swapOutHardPagesPerSecond` / `memoryStallPercent` | 2048 / 10 / 1000 / 10 | `swap pressure` | swap used exceeds the ceiling **and** either the swap-out rate is at or above the hard rate, or it is at or above the threshold (or unmeasured) **and** the memory stall (Linux PSI `some avg10`) is at or above its threshold or is not reported |
+| `minFreeSwapMb` | 1024 | `swap reserve` | free swap (total minus used) falls below the floor **and** the memory stall is at or above `memoryStallPercent` or is not reported; not applicable when the host reports no fixed swap total or has less swap than the floor; `0` turns it off (see the rollback note below) |
 | `maxLoadAverage` / `minCpuIdlePercent` | 9 / 5 | `cpu pressure` | load exceeds the ceiling **and** idle CPU is below the floor |
+
+A host whose swap is full cannot page out, so the swap-out rate reads zero
+exactly when its last cushion is gone and `swap pressure` stays open. On
+2026-11-30 ubuntu-vitalii admitted guests that way and the global OOM killer
+took processes in seven CI containers (issue #546,
+[ADR 0103](adr/0103-admission-keeps-a-swap-reserve.md)). `swap reserve` closes
+that case; the stall keeps issue #480's cold residue open. Linux never drains
+swap on its own, so a host whose swap stays full re-closes with `swap reserve`
+whenever the stall crosses `memoryStallPercent`. To give it its cushion back,
+run `swapoff -a && swapon -a` as root (only with enough available memory to hold
+what swap holds), or reboot it.
+
+Every Linux guest is also created with `PIPELINE_JOB_OOMSCOREADJ` set to the
+daemon's own `oom_score_adj` (200 for the user unit; 200 if it cannot be read),
+so the runner no longer puts job steps 300 above the services beside them. That
+is parity, not protection: +200 still counts as a fifth of RAM plus swap, so a
+small step outranks a large process at 0 such as `mysqld`. Root-level memory
+protection for running guests is issue #548.
+
+To disable only the reserve, set `minFreeSwapMb` to `0`. Releases older than
+issue #546 decode `fleet.json` strictly and reject the key even at `0`, so to
+roll back to one, remove the `minFreeSwapMb` key first, then deploy the older
+binary; that also reverts the `PIPELINE_JOB_OOMSCOREADJ` code.
 
 Free bytes do not show whether a file can be created. On 2026-10-25,
 ubuntu-vitalii had 29 GiB free and no inode left. It kept admitting guests, and
@@ -149,8 +174,11 @@ which is the first tick after a restart.
 A host that reports no stall — macOS, or a Linux kernel without PSI (no
 `/proc/pressure/memory`, or booted with `psi=0`) — keeps the level-and-rate
 rule above unchanged; its status line shows no stall and the closure log reads
-`memoryStall=unobserved`. The stall never closes the gate on its own: under the
-ceiling, or below the paging threshold, admission is allowed whatever it reads.
+`memoryStall=unobserved`. The stall never closes the `swap pressure` guard on
+its own: under the ceiling, or below the paging threshold, that guard allows
+admission whatever the stall reads. The separate `swap reserve` can still refuse
+in those cases, when free swap is below `minFreeSwapMb` and the stall
+corroborates it.
 To switch the stall off for measured rates on one node, set
 `swapOutHardPagesPerSecond` equal to `swapOutPagesPerSecond`. A low
 `memoryStallPercent` only narrows the unmeasured-rate exemption: a host reading
@@ -306,7 +334,7 @@ so a job queued while every node is full is assigned somewhere and waits there
 rather than in no set at all
 ([ADR 0082](adr/0082-a-bound-scale-set-keeps-a-standing-offer-of-one.md), issue
 #422). A node whose own guardrails refuse admission (`memory reserve`,
-`swap pressure`, `cpu pressure`, `disk reserve` or `inode reserve` in the status
+`swap pressure`, `swap reserve`, `cpu pressure`, `disk reserve` or `inode reserve` in the status
 `admissionReason`) keeps no free slot and advertises only what it holds, so the
 job goes to a sibling whose matching set advertises room
 ([ADR 0084](adr/0084-a-gated-node-keeps-no-standing-offer.md), issue #428). It

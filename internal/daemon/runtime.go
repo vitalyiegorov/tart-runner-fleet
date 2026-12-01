@@ -591,6 +591,7 @@ func newDependencies(goos string) dependencies {
 				Guards: executor.Guardrails{MinFreeDiskGB: int64(cfg.Guards.MinFreeDiskGiB),
 					MinFreeInodePercent:  cfg.Guards.MinFreeInodePercent,
 					MinAvailableMemoryMB: int64(cfg.Guards.MinAvailableMemoryMiB), MaxSwapUsedMB: int64(cfg.Guards.MaxSwapUsedMiB),
+					MinFreeSwapMB:             int64(cfg.Guards.MinFreeSwapMiB),
 					SwapOutPagesPerSecond:     cfg.Guards.SwapOutPagesPerSecond,
 					SwapOutHardPagesPerSecond: cfg.Guards.SwapOutHardPagesPerSecond,
 					MemoryStallPercent:        cfg.Guards.MemoryStallPercent,
@@ -3006,7 +3007,8 @@ func (e engineTicker) recordMetrics(result app.TickResult) {
 	}
 	if pressure.AdmissionReason != "" {
 		_ = e.health.SetHostPressure(telemetry.HostPressureMetric{AvailableMemoryMiB: pressure.AvailableMemoryMB,
-			FreeDiskGiB: pressure.FreeDiskGB, SwapUsedMiB: pressure.SwapUsedMB, SwapOuts: pressure.SwapOuts,
+			FreeDiskGiB: pressure.FreeDiskGB, SwapUsedMiB: pressure.SwapUsedMB, SwapTotalMiB: pressure.SwapTotalMB,
+			SwapOuts:   pressure.SwapOuts,
 			FreeInodes: pressure.FreeInodes, TotalInodes: pressure.TotalInodes,
 			SwapOutRatePerSecond: pressure.SwapOutRatePerSecond, SwapOutRateObserved: pressure.SwapOutRateObserved,
 			MemoryStallPercent: pressure.MemoryStallPercent, MemoryStallObserved: pressure.MemoryStallObserved,
@@ -3148,6 +3150,7 @@ func admissionFloors(cfg config.Config) telemetry.AdmissionFloors {
 		MinFreeInodePercent:   cfg.Guards.MinFreeInodePercent,
 		MinAvailableMemoryMiB: cfg.Guards.MinAvailableMemoryMiB,
 		MaxSwapUsedMiB:        cfg.Guards.MaxSwapUsedMiB,
+		MinFreeSwapMiB:        cfg.Guards.MinFreeSwapMiB,
 		MaxLoadAverage:        cfg.Guards.MaxLoadAverage,
 		MinCPUIdlePercent:     cfg.Guards.MinCPUIdlePercent,
 	}

@@ -39,9 +39,15 @@ type HostSnapshot struct {
 	// a filesystem with no fixed inode limit — btrfs allocates them on demand
 	// and reports none — for which the inode floor does not apply. It is never
 	// an unread value: a probe that cannot read inodes degrades the observation.
-	FreeInodes     int64
-	TotalInodes    int64
-	SwapUsedMB     int64
+	FreeInodes  int64
+	TotalInodes int64
+	SwapUsedMB  int64
+	// SwapTotalMB is the host's configured swap, so SwapTotalMB-SwapUsedMB is
+	// what is left of it (issue #546). Zero is a host with no fixed swap total
+	// -- none configured, or macOS, which grows swap on demand -- for which the
+	// swap reserve does not apply. It is never an unread value: a probe that
+	// cannot read it degrades the observation.
+	SwapTotalMB    int64
 	SwapOuts       int64
 	CPUidlePercent float64
 	LoadAverage    float64
@@ -94,6 +100,9 @@ type Guardrails struct {
 	MinFreeInodePercent  float64
 	MinAvailableMemoryMB int64
 	MaxSwapUsedMB        int64
+	// MinFreeSwapMB is the swap that must stay free while the host's tasks
+	// are waiting on memory (issue #546). Zero is an unset floor.
+	MinFreeSwapMB int64
 	// SwapOutPagesPerSecond is the swap-out rate at or above which a host over
 	// its swap ceiling is paging out. Zero is DefaultSwapOutPagesPerSecond.
 	SwapOutPagesPerSecond float64
@@ -184,7 +193,14 @@ func (g Guardrails) pagingCorroborated(snapshot HostSnapshot) bool {
 	if hard <= 0 {
 		hard = DefaultSwapOutHardPagesPerSecond
 	}
-	if !snapshot.MemoryStallObserved || (snapshot.SwapOutRateObserved && snapshot.SwapOutRatePerSecond >= hard) {
+	return (snapshot.SwapOutRateObserved && snapshot.SwapOutRatePerSecond >= hard) || g.memoryStalled(snapshot)
+}
+
+// memoryStalled reports whether the host's tasks are waiting on memory. An
+// unobserved stall counts as stalled, so a host that does not report one keeps
+// the rule it had before the stall existed and fails closed.
+func (g Guardrails) memoryStalled(snapshot HostSnapshot) bool {
+	if !snapshot.MemoryStallObserved {
 		return true
 	}
 	threshold := g.MemoryStallPercent
@@ -192,6 +208,26 @@ func (g Guardrails) pagingCorroborated(snapshot HostSnapshot) bool {
 		threshold = DefaultMemoryStallPercent
 	}
 	return snapshot.MemoryStallPercent >= threshold
+}
+
+// swapExhausted reports whether the host is out of swap while its tasks wait on
+// memory (issue #546). The swap-pressure gate cannot see this: it decides on
+// the page-out rate, and a host whose swap is full has nothing left to page out
+// to, so the rate falls to zero exactly when the last cushion is gone. On
+// ubuntu-vitalii on 2026-11-30 swap stood at 8191 of 8191 MiB, the rate read
+// zero, PSI read full avg10=39.76, and the global OOM killer took processes in
+// seven admitted CI containers.
+//
+// Free swap alone is not pressure: issue #480's cold residue also filled swap
+// to the last page on a host whose tasks were not waiting on memory, and the
+// kernel never drains it. So the reserve is corroborated by the stall exactly
+// as the swap ceiling is (ADR 0102). A host with no fixed swap total, or with
+// less swap than the floor, has no reserve to keep.
+func (g Guardrails) swapExhausted(snapshot HostSnapshot) bool {
+	if g.MinFreeSwapMB <= 0 || snapshot.SwapTotalMB < g.MinFreeSwapMB {
+		return false
+	}
+	return snapshot.SwapTotalMB-snapshot.SwapUsedMB < g.MinFreeSwapMB && g.memoryStalled(snapshot)
 }
 
 // inodesBelowFloor reports whether the filesystem's free inodes are under the
@@ -223,6 +259,9 @@ func (g Guardrails) Evaluate(snapshot HostSnapshot, request AdmissionRequest) Ad
 	if g.MaxSwapUsedMB > 0 && snapshot.SwapUsedMB > g.MaxSwapUsedMB && g.activelyPagingOut(snapshot) &&
 		g.pagingCorroborated(snapshot) {
 		return AdmissionDecision{Reason: "swap pressure"}
+	}
+	if g.swapExhausted(snapshot) {
+		return AdmissionDecision{Reason: "swap reserve"}
 	}
 	if g.MaxLoadAverage > 0 && snapshot.LoadAverage > g.MaxLoadAverage && snapshot.CPUidlePercent < g.MinCPUidlePercent {
 		return AdmissionDecision{Reason: "cpu pressure"}

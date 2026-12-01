@@ -209,3 +209,55 @@ func TestInodeReserveIsAPublishableReasonAndCountsAreValidated(t *testing.T) {
 		}
 	}
 }
+
+// TestSwapReserveIsAPublishableReason is issue #546: a refusal the guard can
+// return must be one health accepts, or the last published pressure, which may
+// read "capacity available", would stand for a node that is admitting nothing.
+// It is measured like every other floor: what is left of the swap against the
+// reserve, not whichever other floor happens to be nearest.
+func TestSwapReserveIsAPublishableReason(t *testing.T) {
+	refused := HostPressureMetric{AvailableMemoryMiB: 11_600, FreeDiskGiB: 400, SwapUsedMiB: 8191, SwapTotalMiB: 8191,
+		AdmissionReason: "swap reserve"}
+	health, _ := newTestHealth(t)
+	if err := health.SetHostPressure(refused); err != nil {
+		t.Fatalf("swap reserve refused: %v", err)
+	}
+	floors := AdmissionFloors{MinFreeDiskGiB: 20, MinAvailableMemoryMiB: 1024, MaxSwapUsedMiB: 1024, MinFreeSwapMiB: 1024}
+	detail := strings.Join(admissionResult(Snapshot{HostPressure: refused, AdmissionFloors: floors}).Reasons, " ")
+	if detail != "node is admitting no work: swap reserve (swap 0 MiB free, floor 1024)" {
+		t.Fatalf("a swap-reserve refusal must be measured against its own floor: %q", detail)
+	}
+	// A host with no fixed swap total, or less swap than the floor, has no
+	// reserve to be near.
+	for _, total := range []int64{0, 512} {
+		admitting := refused
+		admitting.SwapUsedMiB, admitting.SwapTotalMiB = total, total
+		admitting.AdmissionAllowed, admitting.AdmissionReason = true, "capacity available"
+		margin := admissionMargin(admitting, AdmissionFloors{MinFreeSwapMiB: 1024, MinAvailableMemoryMiB: 1024})
+		if strings.Contains(margin, "swap") {
+			t.Fatalf("swap total %d rendered a reserve margin: %q", total, margin)
+		}
+	}
+	if err := health.SetHostPressure(HostPressureMetric{SwapTotalMiB: -1, AdmissionReason: "swap reserve"}); err == nil {
+		t.Fatal("a negative swap total was accepted")
+	}
+}
+
+// TestMetricsPublishTheSwapTotal: the free swap the reserve decides on is
+// reproducible from the metrics and from the status document.
+func TestMetricsPublishTheSwapTotal(t *testing.T) {
+	metric := issue480PressureMetric()
+	metric.SwapTotalMiB = 8191
+	if rendered := swapRateMetrics(t, metric); !strings.Contains(rendered, "fleet_host_swap_total_mib 8191\n") {
+		t.Fatalf("metrics missing the swap total:\n%s", rendered)
+	}
+	health, _ := newTestHealth(t)
+	if err := health.SetHostPressure(metric); err != nil {
+		t.Fatal(err)
+	}
+	ok := HealthResult{OK: true}
+	status := statusEnvelope(health.Snapshot(), "v", "authority", ok, ok, ok, ok, ok, ok, ok, ok, ok).Data.HostPressure
+	if status.SwapTotalMiB != 8191 {
+		t.Fatalf("status host pressure lost the swap total: %+v", status)
+	}
+}

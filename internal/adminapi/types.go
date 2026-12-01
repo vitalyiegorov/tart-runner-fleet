@@ -196,9 +196,14 @@ type HostPressure struct {
 	// FreeInodes and TotalInodes are additive fleet.v1 fields (issue #423): free
 	// bytes cannot show a filesystem out of inodes. TotalInodes 0 is a
 	// filesystem with no fixed inode limit (btrfs), not an unread value.
-	FreeInodes           int64   `json:"freeInodes"`
-	TotalInodes          int64   `json:"totalInodes"`
-	SwapUsedMiB          int64   `json:"swapUsedMiB"`
+	FreeInodes  int64 `json:"freeInodes"`
+	TotalInodes int64 `json:"totalInodes"`
+	SwapUsedMiB int64 `json:"swapUsedMiB"`
+	// SwapTotalMiB is an additive fleet.v1 field (issue #546, ADR 0103): the
+	// host's configured swap, so swapTotalMiB-swapUsedMiB is the free swap the
+	// swap reserve decides on. 0 is a host with no fixed swap total (macOS
+	// grows swap on demand), to which the reserve does not apply.
+	SwapTotalMiB         int64   `json:"swapTotalMiB"`
 	SwapOuts             int64   `json:"swapOuts"`
 	SwapOutRatePerSecond float64 `json:"swapOutRatePerSecond"`
 	SwapOutRateObserved  bool    `json:"swapOutRateObserved"`

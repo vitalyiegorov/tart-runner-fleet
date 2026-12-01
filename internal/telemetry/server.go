@@ -316,7 +316,8 @@ func statusEnvelope(snapshot Snapshot, controllerVersion, controllerMode string,
 				DeadLetters: deadLetters(snapshot.DeadLetters)},
 			HostPressure: adminapi.HostPressure{AvailableMemoryMiB: snapshot.HostPressure.AvailableMemoryMiB,
 				FreeDiskGiB: snapshot.HostPressure.FreeDiskGiB, SwapUsedMiB: snapshot.HostPressure.SwapUsedMiB,
-				FreeInodes: snapshot.HostPressure.FreeInodes, TotalInodes: snapshot.HostPressure.TotalInodes,
+				SwapTotalMiB: snapshot.HostPressure.SwapTotalMiB,
+				FreeInodes:   snapshot.HostPressure.FreeInodes, TotalInodes: snapshot.HostPressure.TotalInodes,
 				SwapOuts:             snapshot.HostPressure.SwapOuts,
 				SwapOutRatePerSecond: snapshot.HostPressure.SwapOutRatePerSecond,
 				SwapOutRateObserved:  snapshot.HostPressure.SwapOutRateObserved,
@@ -840,6 +841,9 @@ func renderMetrics(snapshot Snapshot) string {
 	fmt.Fprintf(&output, "fleet_host_total_inodes %d\n", snapshot.HostPressure.TotalInodes)
 	writeHelpType("fleet_host_swap_used_mib", "Host swap currently used in MiB.", "gauge")
 	fmt.Fprintf(&output, "fleet_host_swap_used_mib %d\n", snapshot.HostPressure.SwapUsedMiB)
+	writeHelpType("fleet_host_swap_total_mib",
+		"Host configured swap in MiB; 0 means the host has no fixed swap total, so the swap reserve does not apply.", "gauge")
+	fmt.Fprintf(&output, "fleet_host_swap_total_mib %d\n", snapshot.HostPressure.SwapTotalMiB)
 	writeHelpType("fleet_host_swapouts_total", "Cumulative host swap-out page count.", "counter")
 	fmt.Fprintf(&output, "fleet_host_swapouts_total %d\n", snapshot.HostPressure.SwapOuts)
 	writeHelpType("fleet_host_swapout_rate_pages_per_second",

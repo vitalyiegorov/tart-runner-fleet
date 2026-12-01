@@ -274,6 +274,13 @@ type Guards struct {
 	MinFreeInodePercent   float64
 	MinAvailableMemoryMiB int
 	MaxSwapUsedMiB        int
+	// MinFreeSwapMiB is the swap that must stay free while the host's tasks are
+	// waiting on memory. A host whose swap is exhausted cannot page out, so the
+	// swap-out rate MaxSwapUsedMiB decides on reads zero exactly when the last
+	// cushion is gone; on 2026-11-30 the global OOM killer took processes in
+	// seven admitted CI containers on such a host (issue #546). Zero turns the
+	// reserve off.
+	MinFreeSwapMiB int
 	// SwapOutPagesPerSecond is the swap-out rate at or above which a host over
 	// MaxSwapUsedMiB is paging out. Any page at all closed the gate on a node
 	// with 23 GB available on 2026-10-28 (issue #451, ADR 0089).
@@ -310,8 +317,11 @@ const (
 	defaultMinAvailableMemoryMiB = 1024
 	defaultMinFreeInodePercent   = 5
 	defaultMaxSwapUsedMiB        = 2048
-	defaultMaxLoadAverage        = 9
-	defaultMinCPUIdlePercent     = 5
+	// defaultMinFreeSwapMiB matches defaultMinAvailableMemoryMiB: the same
+	// gibibyte of cushion, kept in swap rather than in memory.
+	defaultMinFreeSwapMiB    = 1024
+	defaultMaxLoadAverage    = 9
+	defaultMinCPUIdlePercent = 5
 )
 
 // SessionRecovery bounds how long one GitHub Actions Scale Set broker session
@@ -696,6 +706,10 @@ type wireConfig struct {
 	MinFreeInodePercent   float64 `json:"minFreeInodePercent,omitempty"`
 	MinAvailableMemoryMiB int     `json:"minAvailableMemoryMb,omitempty"`
 	MaxSwapUsedMiB        int     `json:"maxSwapUsedMb,omitempty"`
+	// MinFreeSwapMiB is omitted while it holds the shipped default, so a
+	// rewritten file stays decodable by a release older than issue #546. It is a
+	// pointer because a stated 0 turns the reserve off.
+	MinFreeSwapMiB *int `json:"minFreeSwapMb,omitempty"`
 	// SwapOutPagesPerSecond is omitted while it holds the shipped default, so a
 	// rewritten file stays decodable by a release older than issue #451.
 	SwapOutPagesPerSecond *float64 `json:"swapOutPagesPerSecond,omitempty"`
@@ -935,6 +949,10 @@ func Encode(w io.Writer, cfg Config) error {
 	if cfg.Guards.MinFreeInodePercent != defaultMinFreeInodePercent {
 		wire.MinFreeInodePercent = cfg.Guards.MinFreeInodePercent
 	}
+	if cfg.Guards.MinFreeSwapMiB != defaultMinFreeSwapMiB {
+		reserve := cfg.Guards.MinFreeSwapMiB
+		wire.MinFreeSwapMiB = &reserve
+	}
 	if cfg.Guards.SwapOutPagesPerSecond != executor.DefaultSwapOutPagesPerSecond {
 		threshold := cfg.Guards.SwapOutPagesPerSecond
 		wire.SwapOutPagesPerSecond = &threshold
@@ -1091,6 +1109,7 @@ func normalizeGuards(w wireConfig) Guards {
 	guards := Guards{MinFreeDiskGiB: w.MinFreeDiskGiB, MinFreeInodePercent: w.MinFreeInodePercent,
 		MinAvailableMemoryMiB: w.MinAvailableMemoryMiB,
 		MaxSwapUsedMiB:        w.MaxSwapUsedMiB, SwapOutPagesPerSecond: executor.DefaultSwapOutPagesPerSecond,
+		MinFreeSwapMiB:            defaultMinFreeSwapMiB,
 		SwapOutHardPagesPerSecond: executor.DefaultSwapOutHardPagesPerSecond,
 		MemoryStallPercent:        executor.DefaultMemoryStallPercent,
 		MaxLoadAverage:            w.MaxLoadAverage, MinCPUIdlePercent: w.MinCPUIdlePercent,
@@ -1107,6 +1126,9 @@ func normalizeGuards(w wireConfig) Guards {
 	}
 	if w.MemoryStallPercent != nil {
 		guards.MemoryStallPercent = *w.MemoryStallPercent
+	}
+	if w.MinFreeSwapMiB != nil {
+		guards.MinFreeSwapMiB = *w.MinFreeSwapMiB
 	}
 	if guards.MinAvailableMemoryMiB == 0 {
 		guards.MinAvailableMemoryMiB = defaultMinAvailableMemoryMiB
@@ -1251,6 +1273,7 @@ func Default() Config {
 		Guards: Guards{MinFreeDiskGiB: 60, MinFreeInodePercent: defaultMinFreeInodePercent,
 			MinAvailableMemoryMiB: defaultMinAvailableMemoryMiB,
 			MaxSwapUsedMiB:        defaultMaxSwapUsedMiB, SwapOutPagesPerSecond: executor.DefaultSwapOutPagesPerSecond,
+			MinFreeSwapMiB:            defaultMinFreeSwapMiB,
 			SwapOutHardPagesPerSecond: executor.DefaultSwapOutHardPagesPerSecond,
 			MemoryStallPercent:        executor.DefaultMemoryStallPercent,
 			MaxLoadAverage:            defaultMaxLoadAverage,
@@ -1430,7 +1453,8 @@ func (c Config) Validate() error {
 	if policy != MacOSAdmissionShared && policy != MacOSAdmissionExclusive {
 		return fmt.Errorf("invalid macOS admission policy %q", c.MacOS.AdmissionPolicy)
 	}
-	if c.Guards.MinAvailableMemoryMiB < 0 || c.Guards.MaxSwapUsedMiB < 0 || c.Guards.MaxLoadAverage < 0 ||
+	if c.Guards.MinAvailableMemoryMiB < 0 || c.Guards.MaxSwapUsedMiB < 0 || c.Guards.MinFreeSwapMiB < 0 ||
+		c.Guards.MaxLoadAverage < 0 ||
 		math.IsNaN(c.Guards.MaxLoadAverage) || math.IsInf(c.Guards.MaxLoadAverage, 0) ||
 		c.Guards.MinCPUIdlePercent < 0 || c.Guards.MinCPUIdlePercent > 100 ||
 		math.IsNaN(c.Guards.MinCPUIdlePercent) || math.IsInf(c.Guards.MinCPUIdlePercent, 0) ||

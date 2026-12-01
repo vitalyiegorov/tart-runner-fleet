@@ -201,4 +201,19 @@ func TestGeneratedTraceExercisesTheWholeWorld(t *testing.T) {
 			t.Fatalf("the generator never produced %s across 40 seeds", kind)
 		}
 	}
+	// Exhausted swap needs a fixed swap total (issue #546): the Mac world never
+	// draws it, and a Linux world does.
+	if seen[eventSwapExhausted] != 0 {
+		t.Fatalf("the generator produced %s %d times for a host with no swap total",
+			eventSwapExhausted, seen[eventSwapExhausted])
+	}
+	linux := containerNodeWorld()
+	for seed := int64(1); seed <= 40; seed++ {
+		for _, event := range generateTrace(seed, 200, linux).Events {
+			if event.Kind == eventSwapExhausted {
+				return
+			}
+		}
+	}
+	t.Fatalf("the generator never produced %s for a Linux host across 40 seeds", eventSwapExhausted)
 }

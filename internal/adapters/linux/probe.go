@@ -154,6 +154,7 @@ func (p *Probe) Snapshot(ctx context.Context) executor.HostSnapshot {
 		FreeInodes:           inodes.free,
 		TotalInodes:          inodes.total,
 		SwapUsedMB:           memory.swapUsedMB,
+		SwapTotalMB:          memory.swapTotalMB,
 		SwapOuts:             pageOuts,
 		SwapOutRatePerSecond: rate,
 		SwapOutRateObserved:  rateObserved,
@@ -252,7 +253,7 @@ func (p *Probe) memoryStall() (float64, bool) {
 }
 
 type memoryFacts struct {
-	availableMB, totalMB, swapUsedMB int64
+	availableMB, totalMB, swapUsedMB, swapTotalMB int64
 }
 
 func (p *Probe) memory() (memoryFacts, error) {
@@ -367,14 +368,18 @@ func parseMemInfo(body string) (memoryFacts, error) {
 			return memoryFacts{}, fmt.Errorf("meminfo field %s is missing", name)
 		}
 	}
-	swapUsed := fields["SwapTotal"] - fields["SwapFree"]
-	if swapUsed < 0 {
+	if fields["SwapFree"] > fields["SwapTotal"] {
 		return memoryFacts{}, errors.New("meminfo reports more free swap than total swap")
 	}
+	// Used swap is derived from the two rounded figures, so total minus used is
+	// the whole MiB of SwapFree and never overstates the swap reserve by the
+	// fraction both roundings dropped (issue #546).
+	swapTotalMB := fields["SwapTotal"] / kibibytesPerMB
 	return memoryFacts{
 		availableMB: fields["MemAvailable"] / kibibytesPerMB,
 		totalMB:     fields["MemTotal"] / kibibytesPerMB,
-		swapUsedMB:  swapUsed / kibibytesPerMB,
+		swapUsedMB:  swapTotalMB - fields["SwapFree"]/kibibytesPerMB,
+		swapTotalMB: swapTotalMB,
 	}, nil
 }
 
