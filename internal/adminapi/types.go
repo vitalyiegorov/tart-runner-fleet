@@ -611,12 +611,14 @@ type MembershipBinding struct {
 }
 
 // OOMProtection is the oom_score_adj a Linux node's container guests inherit
-// from the daemon. RunsContainerGuests is false on a node with no such guest
-// (macOS, or a Linux node with no backend), where nothing applies.
-// GuestOOMScoreAdj is absent when the daemon could not read its own value.
+// from the daemon, and the value they need. RunsContainerGuests is false on a
+// node with no such guest (macOS, or a Linux node with no backend), where
+// nothing applies. GuestOOMScoreAdj is absent when the daemon could not read
+// its own value, and RequiredOOMScoreAdj when the target is unknown.
 type OOMProtection struct {
 	RunsContainerGuests bool `json:"runsContainerGuests"`
 	GuestOOMScoreAdj    *int `json:"guestOomScoreAdj,omitempty"`
+	RequiredOOMScoreAdj *int `json:"requiredOomScoreAdj,omitempty"`
 }
 
 // UpdateDrain reports whether this node is draining toward a pending

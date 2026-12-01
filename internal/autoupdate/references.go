@@ -110,7 +110,7 @@ func (h *SystemdHost) ReferencedReleases(ctx context.Context) ([]string, error) 
 		return nil, err
 	}
 	for _, mode := range []string{"observe", "shadow", "canary", "authority"} {
-		units = append(units, systemdUnitName(mode))
+		units = append(units, SystemdUnitName(mode))
 	}
 	units = append(units, systemdUpdaterUnit)
 	slices.Sort(units)

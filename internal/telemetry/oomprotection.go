@@ -7,9 +7,10 @@ import (
 )
 
 // OOMProtectionMetric is this node's published answer to one question: does
-// the host OOM killer rank its container guests below every root-owned
-// process? Guests, conmon and job steps all inherit the daemon's own
-// oom_score_adj (ADR 0103), so that one value answers it. On ubuntu-vitalii on
+// the host OOM killer rank its container guests below every process at
+// oom_score_adj 0 or above? Guests, conmon and job steps all inherit the
+// daemon's own value (ADR 0103), so that one value answers it, against a
+// target sized from the largest Linux profile (ADR 0104). On ubuntu-vitalii on
 // 2026-11-30 the answer was no: steps at 200 died before a 7.8 GB mysqld at 0
 // (issues #546, #548).
 type OOMProtectionMetric struct {
@@ -20,6 +21,12 @@ type OOMProtectionMetric struct {
 	// only when Measured.
 	GuestOOMScoreAdj int
 	Measured         bool
+	// RequiredOOMScoreAdj is the highest value that protects the largest
+	// profile's guest on this host; meaningful only when Sized.
+	RequiredOOMScoreAdj int
+	Sized               bool
+	// Command is the exact setup command for this node's unit and profiles.
+	Command string
 }
 
 // SetOOMProtection publishes the node's OOM posture. The adjustment is fixed
@@ -31,33 +38,33 @@ func (h *Health) SetOOMProtection(metric OOMProtectionMetric) {
 	h.mu.Unlock()
 }
 
-// OOMProtection judges the published posture.
-func (h *Health) OOMProtection() HealthResult {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return oomProtectionResult(h.oomProtection)
-}
-
-// oomProtectionResult is the judgement itself, shared by the health check and
-// the versioned status envelope so the two can never disagree. Guests are
-// protected when they run below 0, the value root-owned services run at: the
-// setup sizes the value so a guest's largest process still scores below zero
-// (ADR 0104). An unread value is unknown, never protected.
+// oomProtectionResult judges the published posture for the versioned status
+// envelope. Guests are protected at or below the target. An unread value or
+// target is unknown, never protected, and -1000 is refused because it also
+// exempts guests from their own container's limit.
 func oomProtectionResult(metric *OOMProtectionMetric) HealthResult {
 	if metric == nil || !metric.RunsContainerGuests {
 		return HealthResult{OK: true, Reasons: []string{}}
 	}
+	fail := func(reason string) HealthResult { return HealthResult{OK: false, Reasons: []string{reason}} }
 	if !metric.Measured {
-		return HealthResult{OK: false, Reasons: []string{
-			"the daemon could not read its own oom_score_adj, so whether container guests are protected from the host OOM killer is unknown (ADR 0104)"}}
+		return fail("the daemon could not read its own oom_score_adj, so whether container guests are protected from the host OOM killer is unknown (ADR 0104)")
 	}
-	if metric.GuestOOMScoreAdj < 0 {
+	adj := strconv.Itoa(metric.GuestOOMScoreAdj)
+	if metric.GuestOOMScoreAdj == -1000 {
+		return fail("guests run at oom_score_adj -1000, which also exempts them from their own container's memory limit: the cgroup OOM has nothing it may kill; run " +
+			metric.Command + " (ADR 0104)")
+	}
+	if !metric.Sized {
+		return fail("guests run at oom_score_adj " + adj +
+			", and the target is unknown: the daemon could not size it from its largest Linux profile and /proc/meminfo (ADR 0104)")
+	}
+	if metric.GuestOOMScoreAdj <= metric.RequiredOOMScoreAdj {
 		return HealthResult{OK: true, Reasons: []string{}}
 	}
-	return HealthResult{OK: false, Reasons: []string{
-		"guests run at oom_score_adj " + strconv.Itoa(metric.GuestOOMScoreAdj) +
-			", not below the 0 of root-owned services: the host OOM killer can take a job step before a larger non-fleet process (#546); " +
-			"run deploy/oom-protection/oom-protection.sh as root, then restart the daemon (ADR 0104)"}}
+	return fail("guests run at oom_score_adj " + adj + "; the largest profile on this host needs " +
+		strconv.Itoa(metric.RequiredOOMScoreAdj) + " or lower, or the host OOM killer can take a job step before a process at 0 (#546); run " +
+		metric.Command + ", and the daemon takes it at its next restart (ADR 0104)")
 }
 
 // oomProtectionRow projects the posture into the versioned surface.
@@ -70,6 +77,10 @@ func oomProtectionRow(snapshot Snapshot) *adminapi.OOMProtection {
 	if metric.Measured {
 		adj := metric.GuestOOMScoreAdj
 		row.GuestOOMScoreAdj = &adj
+	}
+	if metric.Sized {
+		required := metric.RequiredOOMScoreAdj
+		row.RequiredOOMScoreAdj = &required
 	}
 	return row
 }

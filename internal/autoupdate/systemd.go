@@ -83,7 +83,7 @@ func (h *SystemdHost) Prepare(ctx context.Context, current, candidate Generation
 	if err := ensureQuiescent(ctx, h.command, current); err != nil {
 		return err
 	}
-	unit := systemdUnitName(candidate.Mode)
+	unit := SystemdUnitName(candidate.Mode)
 	rendered, err := h.renderUnit(candidate, unit)
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func (h *SystemdHost) Activate(ctx context.Context, candidate Generation) error 
 	if err != nil {
 		return err
 	}
-	unit := systemdUnitName(candidate.Mode)
+	unit := SystemdUnitName(candidate.Mode)
 	if err := atomicWrite(filepath.Join(h.unitsDir, unit), body, 0o600); err != nil {
 		return err
 	}
@@ -188,14 +188,14 @@ func (h *SystemdHost) Rollback(ctx context.Context, current Generation) error {
 		if readErr != nil {
 			return readErr
 		}
-		if err := atomicWrite(filepath.Join(h.unitsDir, systemdUnitName(journal.Candidate.Mode)), backup, 0o600); err != nil {
+		if err := atomicWrite(filepath.Join(h.unitsDir, SystemdUnitName(journal.Candidate.Mode)), backup, 0o600); err != nil {
 			return err
 		}
 	}
 	if err := h.systemctl(ctx, "daemon-reload"); err != nil {
 		return err
 	}
-	if err := h.systemctl(ctx, "restart", systemdUnitName(current.Mode)); err != nil {
+	if err := h.systemctl(ctx, "restart", SystemdUnitName(current.Mode)); err != nil {
 		return err
 	}
 	if !journal.HadTimer {
@@ -239,7 +239,7 @@ func (h *SystemdHost) Adopt(ctx context.Context, candidate Generation) error {
 	if err := h.Validate(ctx, candidate); err != nil {
 		return err
 	}
-	canonical, err := os.ReadFile(filepath.Join(h.unitsDir, systemdUnitName(candidate.Mode))) // #nosec G304 -- mode-enumerated unit path.
+	canonical, err := os.ReadFile(filepath.Join(h.unitsDir, SystemdUnitName(candidate.Mode))) // #nosec G304 -- mode-enumerated unit path.
 	if err != nil || !namesUnitArgument(string(canonical), candidate.ReleaseDir+"/fleet") ||
 		!namesUnitArgument(string(canonical), "--mode="+candidate.Mode) {
 		return ErrInvalidGeneration
@@ -346,9 +346,9 @@ func (h *SystemdHost) renderUnit(candidate Generation, name string) ([]byte, err
 	return []byte(rendered), nil
 }
 
-// systemdUnitName is the unit a mode is supervised by. Observe keeps the plain
+// SystemdUnitName is the unit a mode is supervised by. Observe keeps the plain
 // name because it is the mode a node installs first.
-func systemdUnitName(mode string) string {
+func SystemdUnitName(mode string) string {
 	if mode == "observe" {
 		return systemdObserveUnit
 	}

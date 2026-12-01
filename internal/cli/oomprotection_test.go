@@ -21,12 +21,13 @@ func TestDoctorFailsWhenContainerGuestsAreNotProtectedFromTheHostOOMKiller(t *te
 }
 
 func TestDoctorPassesAndStatesTheGuestsAdjustment(t *testing.T) {
-	adj := -416
+	adj, required := -239, -239
 	status := healthyStatus()
-	status.Data.OOMProtection = &adminapi.OOMProtection{RunsContainerGuests: true, GuestOOMScoreAdj: &adj}
+	status.Data.OOMProtection = &adminapi.OOMProtection{RunsContainerGuests: true, GuestOOMScoreAdj: &adj,
+		RequiredOOMScoreAdj: &required}
 	status.Data.OOMProtectionCheck = &adminapi.Check{OK: true}
 	assertDoctorPasses(t, status, "oom protection")
-	if got := oomProtectionDetail(status.Data, adminapi.Check{OK: true}); got != "guests run at oom_score_adj -416" {
+	if got := oomProtectionDetail(status.Data, adminapi.Check{OK: true}); got != "guests run at oom_score_adj -239 (needs -239 or lower)" {
 		t.Fatalf("protected node rendered as %q", got)
 	}
 }

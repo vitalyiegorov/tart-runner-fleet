@@ -272,7 +272,7 @@ func TestSystemdHostRendersTheModeUnitAndTheCandidateConfiguration(t *testing.T)
 	if err != nil || string(backup) != systemdInstalledUnit(current) {
 		t.Fatalf("backup=%q err=%v", backup, err)
 	}
-	if unit := systemdUnitName("observe"); unit != systemdObserveUnit {
+	if unit := SystemdUnitName("observe"); unit != systemdObserveUnit {
 		t.Fatalf("observe unit=%q", unit)
 	}
 }

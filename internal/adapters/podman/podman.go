@@ -495,9 +495,9 @@ func (a *Adapter) isOurContainer(ctx context.Context, spec executor.InstanceSpec
 	return true, nil
 }
 
-// selfOOMScoreAdjPath is the daemon's own OOM-killer adjustment. The podman
+// SelfOOMScoreAdjPath is the daemon's own OOM-killer adjustment. The podman
 // process it runs, conmon and every container it creates inherit it.
-const selfOOMScoreAdjPath = "/proc/self/oom_score_adj"
+const SelfOOMScoreAdjPath = "/proc/self/oom_score_adj"
 
 // fallbackJobOOMScoreAdj is used when the daemon cannot read its own
 // adjustment: 200, systemd's default for a user service and what the fleet's
@@ -511,15 +511,13 @@ const fallbackJobOOMScoreAdj = 200
 func (a *Adapter) jobOOMScoreAdj() int {
 	a.oomScoreAdjOnce.Do(func() {
 		a.oomScoreAdj = fallbackJobOOMScoreAdj
-		raw, err := a.vectorViewSource()(selfOOMScoreAdjPath)
+		raw, err := a.vectorViewSource()(SelfOOMScoreAdjPath)
 		if err != nil {
 			return
 		}
-		value, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if err != nil || value < -1000 || value > 1000 {
-			return
+		if value, ok := ParseOOMScoreAdj(raw); ok {
+			a.oomScoreAdj = value
 		}
-		a.oomScoreAdj = value
 	})
 	return a.oomScoreAdj
 }

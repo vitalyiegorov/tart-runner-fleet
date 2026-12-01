@@ -1131,7 +1131,10 @@ func oomProtectionDetail(status adminapi.Status, check adminapi.Check) string {
 	if !posture.RunsContainerGuests || posture.GuestOOMScoreAdj == nil {
 		return "not applicable: this node runs no Linux container guests"
 	}
-	return fmt.Sprintf("guests run at oom_score_adj %d", *posture.GuestOOMScoreAdj)
+	if posture.RequiredOOMScoreAdj == nil {
+		return fmt.Sprintf("guests run at oom_score_adj %d", *posture.GuestOOMScoreAdj)
+	}
+	return fmt.Sprintf("guests run at oom_score_adj %d (needs %d or lower)", *posture.GuestOOMScoreAdj, *posture.RequiredOOMScoreAdj)
 }
 
 func reservationDetail(status adminapi.Status, check adminapi.Check) string {
