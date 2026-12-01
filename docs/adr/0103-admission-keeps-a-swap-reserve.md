@@ -1,4 +1,4 @@
-# ADR 0103: Admission keeps a swap reserve, and job steps lose their OOM penalty
+# ADR 0103: Admission keeps a swap reserve, and job steps lose the runner's OOM penalty
 
 ## Status
 
@@ -48,11 +48,26 @@ Two facts made the fleet's guests the victims:
 3. **A host with no fixed swap total, or less swap than the floor, has no
    reserve.** macOS grows swap on demand and reports no fixed total; a host
    with 512 MiB of swap would otherwise be closed whenever it held a page.
-4. **Job steps run at `oom_score_adj` 200.** Every container is created with
-   `PIPELINE_JOB_OOMSCOREADJ=200`, so steps keep the value they inherit instead
-   of a +300 penalty, and are ranked by size like every other user service.
+4. **Job steps run at the daemon's own `oom_score_adj`.** Every container is
+   created with `PIPELINE_JOB_OOMSCOREADJ` set to the daemon's
+   `/proc/self/oom_score_adj`, read once: the value conmon and the container
+   already inherit (200 for the fleet's systemd user unit). The runner's write
+   then only cancels its +300 penalty, and never raises steps above the
+   services the daemon runs beside, as a fixed 200 would on a node whose unit
+   runs at 100. If the daemon cannot read its value, it states 200, never
+   omitting the variable, which would leave steps at the runner's 500.
 
-## Why 200 and not lower, or a cgroup protection
+   This is parity, not protection. The kernel scores a process by its size
+   plus `oom_score_adj` thousandths of RAM plus swap, so on ubuntu-vitalii
+   (about 69 GB of both) the +200 alone counts as about 13.8 GB: a 230 MB step
+   at 200 still outranks a 7.8 GB `mysqld` at 0. What it buys is that steps
+   are ranked by size against user services at the same value, instead of
+   ahead of all of them. The swap reserve keeps new guests off a host that has
+   reached that state, and protecting running guests from root-owned load
+   needs root-level memory protection (issue
+   [#548](https://github.com/vitalyiegorov/tart-runner-fleet/issues/548)).
+
+## Why the inherited value and not lower, or a cgroup protection
 
 - A process can lower its `oom_score_adj` only down to the value a privileged
   process last set (`oom_score_adj_min`). For a rootless fleet that is 100, from
@@ -67,8 +82,9 @@ Two facts made the fleet's guests the victims:
   arrives once the host is already thrashing. The reserve refuses new guests
   earlier, and the adjustment stops ranking running ones first.
 
-A refused write (a host where the inherited value is below 200 but its floor
-is not) is logged by the runner and leaves the step at its inherited value.
+Writing the inherited value is always permitted, so the runner's write does
+not fail. A write that is refused anyway is logged by the runner and leaves the
+step at its inherited value.
 
 ## Consequences
 
@@ -82,8 +98,17 @@ is not) is logged by the runner and leaves the step at its inherited value.
   reproducible from the status document and the metrics.
 - A running guest is still exposed to growth from non-fleet load. The reserve
   only stops the fleet adding to a host that has no cushion left.
+- Linux never drains swap on its own. A host whose swap is already full keeps
+  it full after the pressure passes, so the reserve closes the gate again
+  every time the stall crosses `memoryStallPercent`, and reopens when it falls.
+  To give such a host its cushion back, run `swapoff -a && swapon -a` (as root,
+  only with enough available memory to hold what swap holds), or reboot it.
 
 ## Rollback
 
-Set the top-level `minFreeSwapMb` to `0` in `fleet.json`. The OOM adjustment needs a
-code revert.
+To disable only the reserve, set the top-level `minFreeSwapMb` to `0` in
+`fleet.json`. That does not make the file readable by an older binary: releases
+that predate this change decode `fleet.json` strictly and reject the key even
+at `0`. To return to such a binary, remove the `minFreeSwapMb` key first, then
+deploy it. The OOM adjustment has no setting: undoing it means reverting the
+`PIPELINE_JOB_OOMSCOREADJ` code.
