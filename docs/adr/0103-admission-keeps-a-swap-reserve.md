@@ -65,7 +65,8 @@ Two facts made the fleet's guests the victims:
    ahead of all of them. The swap reserve keeps new guests off a host that has
    reached that state, and protecting running guests from root-owned load
    needs root-level memory protection (issue
-   [#548](https://github.com/vitalyiegorov/tart-runner-fleet/issues/548)).
+   [#548](https://github.com/vitalyiegorov/tart-runner-fleet/issues/548),
+   [ADR 0104](0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
 
 ## Why the inherited value and not lower, or a cgroup protection
 

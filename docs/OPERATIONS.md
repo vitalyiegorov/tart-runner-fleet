@@ -89,8 +89,48 @@ Every Linux guest is also created with `PIPELINE_JOB_OOMSCOREADJ` set to the
 daemon's own `oom_score_adj` (200 for the user unit; 200 if it cannot be read),
 so the runner no longer puts job steps 300 above the services beside them. That
 is parity, not protection: +200 still counts as a fifth of RAM plus swap, so a
-small step outranks a large process at 0 such as `mysqld`. Root-level memory
-protection for running guests is issue #548.
+small step outranks a large process at 0 such as `mysqld`. The root-level step
+below is what protects running guests.
+
+#### Protecting Linux guests from the host OOM killer
+
+On a Linux node with a podman backend, a one-time root step ranks every guest
+process below all root-owned processes for the host OOM killer (issue #548,
+[ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
+It lowers the user manager's `oom_score_adj` floor and the fleet unit to
+`-ceil(1000 × envelope / (RAM + swap))`, and keeps the owner's other user
+services at 200. Under a global OOM the kernel then kills the largest non-fleet
+process instead of a CI job step.
+
+`fleet doctor` reports it in the `oom protection` row: `guests run at
+oom_score_adj -416` when applied, a failure naming the value while it is 0 or
+above, and `not applicable` on macOS or a node with no backend.
+
+Apply it on each Linux node, as the fleet user for the first two lines:
+
+```sh
+ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/tart-runner-fleet"
+ENVELOPE=$("$ROOT/current/fleet" status --endpoint "unix://$ROOT/state/fleetd.sock" \
+  --output json | jq .data.envelope.memoryMiB)
+SCRIPT="$REPO/deploy/oom-protection/oom-protection.sh"   # REPO: a tart-runner-fleet checkout
+"$SCRIPT" --dry-run "$(id -u)" "$ENVELOPE"       # shows every change, as any user
+sudo "$SCRIPT" "$(id -u)" "$ENVELOPE"
+```
+
+The script is idempotent and restarts nothing. It writes three root-owned
+drop-ins, reloads systemd and gives the running user manager the new value. The
+daemon takes it at its next restart: the next release update, or
+`systemctl --user restart tart-runner-fleet-authority.service` at a quiet
+moment. Containers started before then keep 200 until they finish. Rerun the
+script when the envelope or the host's RAM or swap changes. For another mode's
+unit, pass `--unit tart-runner-fleet-<mode>.service`.
+
+To undo it:
+
+```sh
+sudo "$SCRIPT" --undo "$(id -u)"
+systemctl --user restart tart-runner-fleet-authority.service   # at a quiet moment
+```
 
 To disable only the reserve, set `minFreeSwapMb` to `0`. Releases older than
 issue #546 decode `fleet.json` strictly and reject the key even at `0`, so to

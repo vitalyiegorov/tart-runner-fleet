@@ -558,9 +558,10 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 		// does not protect steps from a larger process at a lower value: +200
 		// still adds a fifth of RAM plus swap to a step's score, so a small
 		// step outranks a 7 GB mysqld at 0. The swap reserve keeps new guests
-		// off such a host, and root-level protection is issue #548. Lower is
-		// not available: a rootless process can never go below the
-		// oom_score_adj a privileged parent last set (100, for user@.service).
+		// off such a host. A rootless process can never go below the
+		// oom_score_adj a privileged parent last set (100, for user@.service);
+		// ADR 0104's root-level setup lowers that floor and the daemon with it,
+		// and this line then carries the lower value to the steps.
 		"--env", "PIPELINE_JOB_OOMSCOREADJ=" + strconv.Itoa(a.jobOOMScoreAdj()),
 	}
 	args = append(args, vectorEnvironment(spec)...)

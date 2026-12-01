@@ -554,6 +554,22 @@ health or readiness check does, because guests going direct is working as design
 Both objects are absent on a daemon that has not published, which
 `EffectiveCacheGateCheck()` exists for.
 
+### OOM protection
+
+```json
+"oomProtection": {"runsContainerGuests": true, "guestOomScoreAdj": -416},
+"oomProtectionCheck": {"ok": true, "reasons": []}
+```
+
+`oomProtection` is additive (issue #548,
+[ADR 0104](adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md)).
+`guestOomScoreAdj` is the `oom_score_adj` the daemon runs at, which its containers
+and job steps inherit. It is absent when the daemon could not read it, never 0.
+`runsContainerGuests` is false on macOS and on a Linux node with no backend, where the
+check passes as not applicable. `oomProtectionCheck` fails while a container node's
+value is 0 or above, or unread; no health or readiness check does. Both are absent on
+a daemon that has not published, which `EffectiveOOMProtectionCheck()` exists for.
+
 ## Guarded mutation
 
 ```
