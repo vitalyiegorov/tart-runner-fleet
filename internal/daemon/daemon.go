@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adminapi"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
@@ -87,6 +88,13 @@ func execute(ctx context.Context, args []string, _ io.Writer, stderr io.Writer, 
 	if err := run(ctx, opts); err != nil {
 		fmt.Fprintf(stderr, "fleet daemon failed: %v\n", err)
 		return 1
+	}
+	// A signal-driven stop exits 0, and Restart=on-failure rightly leaves the
+	// node down, so record the cause (the signal, via NotifyContext) and time
+	// here: otherwise a stray SIGTERM leaves no trace in this log (#553).
+	if ctx.Err() != nil {
+		fmt.Fprintf(stderr, "time=%s level=WARN msg=\"fleet daemon stopped\" cause=%q\n",
+			time.Now().Format(time.RFC3339Nano), context.Cause(ctx).Error())
 	}
 	return 0
 }

@@ -68,3 +68,37 @@ func TestExecuteThreadsInjectedVersion(t *testing.T) {
 		t.Fatalf("version=%q", received.Version)
 	}
 }
+
+// TestExecuteLogsSignalStop pins that a signal-driven stop leaves one line in
+// the daemon's own log naming the cause. Without it a stray SIGTERM exits 0
+// silently and Restart=on-failure keeps the node down with nothing to explain
+// why (#553).
+func TestExecuteLogsSignalStop(t *testing.T) {
+	original := run
+	t.Cleanup(func() { run = original })
+	ctx, cancel := context.WithCancelCause(context.Background())
+	run = func(ctx context.Context, _ options) error {
+		cancel(errors.New("terminated signal received"))
+		<-ctx.Done()
+		return nil
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Execute(ctx, []string{"run"}, &stdout, &stderr, "dev"); code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+	if got := stderr.String(); !strings.Contains(got, "fleet daemon stopped") || !strings.Contains(got, "terminated signal received") {
+		t.Fatalf("stderr=%q", got)
+	}
+}
+
+// TestExecuteQuietOnUncancelledReturn keeps a normal return free of the stop
+// line, so the line only ever means "a signal ended this run".
+func TestExecuteQuietOnUncancelledReturn(t *testing.T) {
+	original := run
+	t.Cleanup(func() { run = original })
+	run = func(context.Context, options) error { return nil }
+	var stdout, stderr bytes.Buffer
+	if code := Execute(context.Background(), []string{"run"}, &stdout, &stderr, "dev"); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
