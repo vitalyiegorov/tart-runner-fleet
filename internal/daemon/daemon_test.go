@@ -102,3 +102,21 @@ func TestExecuteQuietOnUncancelledReturn(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
 }
+
+// TestExecuteLogsSignalStopBeforeShutdownFailure keeps the cause when the
+// signalled run then fails to shut down cleanly.
+func TestExecuteLogsSignalStopBeforeShutdownFailure(t *testing.T) {
+	original := run
+	t.Cleanup(func() { run = original })
+	ctx, cancel := context.WithCancelCause(context.Background())
+	run = func(context.Context, options) error {
+		cancel(errors.New("terminated signal received"))
+		return errors.New("cleanup timed out")
+	}
+	var stdout, stderr bytes.Buffer
+	code := Execute(ctx, []string{"run"}, &stdout, &stderr, "dev")
+	got := stderr.String()
+	if code != 1 || !strings.Contains(got, "terminated signal received") || !strings.Contains(got, "fleet daemon failed: cleanup timed out") {
+		t.Fatalf("code=%d stderr=%q", code, got)
+	}
+}
