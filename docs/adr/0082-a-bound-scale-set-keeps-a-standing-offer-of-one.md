@@ -26,9 +26,12 @@ GitHub broke the tie onto the full node, where the job waited 20-55 minutes.
 `ScaleSetHeadroom.NodeFit` carries how many of the set's vector the node's
 residual can start now (`scheduler.ProfileHeadroom`). An ungated, unstranded set
 with `NodeFit >= 2` advertises
-`min(configured, max(held + fit, placed + 1 + min(1, fit)))`; every other set
-keeps `min(configured, max(held + fit, placed + 1))`, so a node with one slot
-left or none advertises exactly what it did before.
+`min(configured, max(held + fit, placed + 1 + min(1, fit)))`; every other
+ungated, unstranded set keeps `min(configured, max(held + fit, placed + 1))`, so
+a node with one slot left or none advertises exactly what it did before. Gated
+and stranded sets keep their existing rules and get neither the standing offer
+nor the bid: a gated set advertises what it holds, a stranded set what it holds
+plus its share.
 
 The bid is bounded on purpose, an accepted owner trade-off. The first version
 advertised `placed + max(1, nodeFit)`, the node's whole residual on every set,
