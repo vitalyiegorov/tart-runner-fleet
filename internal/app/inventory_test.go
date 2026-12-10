@@ -406,3 +406,20 @@ func TestUnavailableBackendNeverProvesProvisioningAbsence(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionInventoryObserveHost(t *testing.T) {
+	if got := (ProductionInventory{}).ObserveHost(context.Background()); got.State != domain.ObservationUnavailable {
+		t.Fatalf("missing host probe = %#v, want unavailable", got)
+	}
+	now := time.Now().UTC()
+	lowDisk := healthySnapshot(now)
+	lowDisk.FreeDiskGB = 14
+	inv := ProductionInventory{
+		Host:   fakeHost{lowDisk},
+		Guards: executor.Guardrails{MinFreeDiskGB: 25, MinAvailableMemoryMB: 2048},
+	}
+	got := inv.ObserveHost(context.Background())
+	if !got.Usable() || got.Value.Pressure.AdmissionAllowed || got.Value.Pressure.AdmissionReason == "" {
+		t.Fatalf("low-disk ObserveHost = %#v, want usable refusal", got)
+	}
+}

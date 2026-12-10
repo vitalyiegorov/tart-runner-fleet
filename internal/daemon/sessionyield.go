@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
@@ -77,7 +78,9 @@ type sessionYieldFacts struct {
 type sessionYieldState struct {
 	policy sessionYieldPolicy
 	// yielded is the node's own admission that it is not currently serving.
-	yielded bool
+	// Atomic because ingester goroutines read it while the scheduler loop
+	// updates it on each tick.
+	yielded atomic.Bool
 	// refusal is the hysteresis: it begins on the first refused tick and ends
 	// only after HealthyFor of continuous admission. It is the same episode the
 	// residual advertisement holds its gate through (app.RefusalEpisode).
@@ -100,7 +103,7 @@ func newSessionYieldState(policy sessionYieldPolicy) *sessionYieldState {
 // admitting. A refusal is dated from its first refused tick, so a gate that
 // flaps does not restart it (issue #436).
 func (s *sessionYieldState) since() time.Time {
-	if s.yielded {
+	if s.yielded.Load() {
 		return s.withdrawnAt
 	}
 	if start := s.refusal.Since(); !start.IsZero() {
@@ -109,11 +112,27 @@ func (s *sessionYieldState) since() time.Time {
 	return s.healthySince
 }
 
+// StartWithdrawn enters the withdrawn posture at process startup, before any
+// scale-set session is opened (issue #555). A node restarting while already
+// idle and refused by its own host guardrails skips opening sessions only to
+// hold them for another BlockedFor window, and opens its refusal episode from
+// at so it rejoins only after HealthyFor of continuous admission.
+func (s *sessionYieldState) StartWithdrawn(at time.Time) {
+	if s == nil || !s.policy.Enabled {
+		return
+	}
+	s.yielded.Store(true)
+	s.withdrawnAt = at
+	s.healthySince = time.Time{}
+	s.idleSince = time.Time{}
+	s.refusal.Observe(at, true)
+}
+
 // Yielded reports whether this node has withdrawn its sessions. It exists so the
 // condition can be published: a node that has stopped taking work must never be
 // indistinguishable from a healthy idle one, which was the unreadable half of
 // issue #292.
-func (s *sessionYieldState) Yielded() bool { return s != nil && s.yielded }
+func (s *sessionYieldState) Yielded() bool { return s != nil && s.yielded.Load() }
 
 // Observe folds one tick into the state machine and returns the action the
 // daemon owes GitHub. It is total: every input produces a decision, and the same
@@ -125,8 +144,12 @@ func (s *sessionYieldState) Observe(facts sessionYieldFacts) sessionYieldAction 
 	if !s.policy.Enabled {
 		// Disabling the policy while withdrawn must not strand the node outside
 		// the fleet: it rejoins on the next tick and stays.
-		if s.yielded {
-			*s = *newSessionYieldState(s.policy)
+		if s.yielded.Load() {
+			s.yielded.Store(false)
+			s.refusal = app.RefusalEpisode{Reopen: s.policy.HealthyFor}
+			s.idleSince = time.Time{}
+			s.withdrawnAt = time.Time{}
+			s.healthySince = time.Time{}
 			return sessionYieldRejoin
 		}
 		return sessionYieldNone
@@ -137,14 +160,14 @@ func (s *sessionYieldState) Observe(facts sessionYieldFacts) sessionYieldAction 
 		if s.healthySince.IsZero() {
 			s.healthySince = facts.At
 		}
-		if s.yielded {
-			s.yielded = false
+		if s.yielded.Load() {
+			s.yielded.Store(false)
 			return sessionYieldRejoin
 		}
 		return sessionYieldNone
 	}
 	s.healthySince = time.Time{}
-	if s.yielded {
+	if s.yielded.Load() {
 		return sessionYieldNone
 	}
 	// Work in flight is not idleness. Hold the sessions and restart the clock,
@@ -160,7 +183,7 @@ func (s *sessionYieldState) Observe(facts sessionYieldFacts) sessionYieldAction 
 	// node is already admitting again; withdrawing there would close sessions
 	// the next tick reopens.
 	if !busy && !facts.AdmissionAllowed && facts.At.Sub(s.idleSince) >= s.policy.BlockedFor {
-		s.yielded = true
+		s.yielded.Store(true)
 		s.withdrawnAt = facts.At
 		return sessionYieldWithdraw
 	}
