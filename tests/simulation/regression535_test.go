@@ -405,6 +405,70 @@ func TestIssue535MixedMiniWithMaestroDoesNotStealFromIdleUbuntu(t *testing.T) {
 	}
 }
 
+// TestIssue535IdleBurstSplitsAcrossIdleNodes guards ADR 0076 and 0082: a node's
+// residual is offered at most once more in total, never once per set. Idle
+// Node A fits four large jobs and idle Node B fits two; three shared-label
+// scopes each have one set per node and two jobs arrive per scope in one burst
+// before either node ticks again. If every set advertised the node's whole
+// NodeFit, each of A's sets would show more free room than B's and all six
+// jobs would bind to A, leaving two waiting while B sits idle. The bounded bid
+// must put at most four on A (its room), so B takes the rest and every job
+// starts within three minutes of arriving, under either tie-break.
+func TestIssue535IdleBurstSplitsAcrossIdleNodes(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []struct {
+		name        string
+		alternating bool
+	}{{"lower-id-ties", false}, {"alternating-ties", true}} {
+		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
+			nodeA := multiScopeLinuxNode("idle-four", 0, 16, 32_768, 4)
+			nodeB := multiScopeLinuxNode("idle-two", 100, 8, 16_384, 2)
+			fleet := newMultiNodeFleet(t, []worldConfig{nodeA, nodeB}, 60, mode.alternating)
+			defer fleet.close()
+
+			// One tick publishes each node's headroom; both stay idle.
+			fleet.step(t, 1)
+			for _, n := range fleet.nodes {
+				if got := len(n.world.observations[len(n.world.observations)-1].Instances); got != 0 {
+					t.Fatalf("setup: node %s has %d live instances, want idle", n.name, got)
+				}
+			}
+
+			// Six jobs, two per scope, arrive between ticks 1 and 2.
+			for _, repo := range []string{"a/repo", "b/repo", "c/repo", "a/repo", "b/repo", "c/repo"} {
+				if fleet.arrive(repo, "large", "pull_request", 0) == nil {
+					t.Fatalf("job for %s went unassigned", repo)
+				}
+			}
+			for tick := 2; tick <= 40; tick++ {
+				fleet.step(t, tick)
+			}
+
+			onNode := make([]int, len(fleet.nodes))
+			var worst time.Duration
+			for _, rec := range fleet.arrivals {
+				onNode[rec.nodeIndex]++
+				if rec.job.startedAt.IsZero() {
+					t.Fatalf("job on node %d never started: %+v", rec.nodeIndex, rec.job)
+				}
+				worst = max(worst, rec.job.startedAt.Sub(rec.job.queuedAt))
+			}
+			t.Logf("#535 idle burst (%s): onA=%d onB=%d worst queue-to-start=%s", mode.name, onNode[0], onNode[1], worst)
+
+			if len(fleet.arrivals) != 6 {
+				t.Fatalf("tracked %d arrivals, want 6", len(fleet.arrivals))
+			}
+			if onNode[0] > 4 || onNode[1] < 2 {
+				t.Fatalf("jobs split A=%d B=%d: more than A's 4 slots were bound to A while idle B had room for 2", onNode[0], onNode[1])
+			}
+			if worst > 3*time.Minute {
+				t.Fatalf("worst queue-to-start = %s, want <= 3m: a job waited behind a node with no room", worst)
+			}
+		})
+	}
+}
+
 // TestMultiNodeDispatchLatencyBenchmark measures queue-to-start latency across
 // multi-seed bursty workloads on a two-node shared-label fleet whenever a
 // fitting sibling has free capacity, under both lower-ID and alternating ties.
