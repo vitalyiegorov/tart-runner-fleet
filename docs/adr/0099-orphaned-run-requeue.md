@@ -124,10 +124,16 @@ When an all-gated outage outlasts the orphan threshold (15m), cancelling and
 rerunning a run while the local node's bindings are still gated (including
 during ADR 0096's reopen window), macOS-stranded, or withdrawn re-orphans the
 new attempt into zero capacity, consuming the two-attempt lifetime cap and
-permanently stranding the run once `run_attempt >= 3`. Recovery and
-`cancelled_not_rerun` resumes therefore require at least one matching local
-binding to be actively offering (`!yielded`, `!suspended`, and observed
-`!Gated && !Stranded`), reporting `awaiting open gate` otherwise.
+permanently stranding the run once `run_attempt >= 3`. Cancelling a queued
+orphan therefore requires at least one matching local binding to be actively
+offering (`!yielded`, `!suspended`, and observed `!Gated && !Stranded`),
+reporting `awaiting open gate` otherwise.
+
+A `cancelled_not_rerun` resume is not gated. The run is already cancelled, so it
+is no longer queued and no node's recovery sees it as an orphan, and the ledger
+that remembers it belongs to this node alone (ADR 0034). Holding it behind this
+node's gate could strand it for as long as the node stays gated while a sibling
+has room for the new attempt, and nothing else would ever rerun it.
 
 When a threshold-aged queued job has no local vouched demand and the node is
 offering, but audited assignment coverage is absent or stale (for example after

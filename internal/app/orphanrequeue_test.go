@@ -533,8 +533,10 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 	job := restJob(42, 78*time.Minute)
 	snapshot := fakeQueueSnapshot{at: now, jobs: []githubscaleset.WorkflowJob{job}}
 
-	// Closed gate blocks both candidate recovery and cancelled_not_rerun resumes,
-	// and does not request out-of-cycle audits while gated.
+	// A run this node already cancelled and failed to rerun is resumed even
+	// while the node is gated: it is no longer queued, the ledger that remembers
+	// it is this node's alone (ADR 0034), and no other node will rerun it. The
+	// new attempt goes to whichever node advertises room.
 	ledger := &requeueMemory{records: []operations.OrphanRequeue{
 		{Scope: binding.Scope, Repository: "owner/repo", RunID: 99, RunAttempt: 1, At: now.Add(-time.Hour), Outcome: "cancelled_not_rerun"},
 	}}
@@ -554,6 +556,18 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if api.calls != 1 || audits != 0 || strings.Contains(strings.Join(findings, " "), "awaiting open gate") {
+		t.Fatalf("gated node did not resume the run it cancelled: calls=%d audits=%d findings=%v", api.calls, audits, findings)
+	}
+
+	// A closed gate still blocks cancelling a queued orphan, and requests no
+	// out-of-cycle audit while gated.
+	ledger.records = nil
+	api.calls = 0
+	findings, err = r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if api.calls != 0 || audits != 0 || !strings.Contains(strings.Join(findings, " "), "awaiting open gate") {
 		t.Fatalf("gated reconcile: calls=%d audits=%d findings=%v", api.calls, audits, findings)
 	}
@@ -568,12 +582,8 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 
 	// Open gate with missing audit wakes auditor and surfaces audit request errors.
 	offering = true
-	if !r.repoOffering([]Binding{binding}, "owner/repo") {
-		t.Fatal("offering binding did not report repo offering")
-	}
 	// A foreign scope row in AuditedAssignments does not satisfy local coverage.
 	c.AuditedAssignments = []ScaleSetAssignment{{Scope: "other-scope", ID: 99, Fresh: true}}
-	ledger.records = nil
 	if findings, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute); err != nil || audits != 1 || !strings.Contains(strings.Join(findings, " "), "awaiting fresh audit") {
 		t.Fatalf("missing audit while open: err=%v audits=%d findings=%v", err, audits, findings)
 	}
@@ -587,8 +597,5 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 	other.Profile.ID = "different"
 	if r.jobOffering([]Binding{binding, other}, job) {
 		t.Fatal("ambiguous bindings reported offering")
-	}
-	if r.repoOffering([]Binding{{Targets: []string{"other/repo"}}}, "owner/repo") {
-		t.Fatal("unrelated target reported repo offering")
 	}
 }

@@ -22,7 +22,9 @@ type OrphanRequeueAPI interface {
 type OrphanRecovery struct {
 	RequestAudit func(context.Context) error
 	// CanOffer reports whether a local binding currently has an open session and
-	// open admission gate to accept a rerun (issue #520). Nil assumes offering.
+	// open admission gate (issue #520). A queued orphan is cancelled only while
+	// one of its matching bindings can offer; a run this node already cancelled
+	// is resumed regardless, because nothing else will. Nil assumes offering.
 	CanOffer    func(Binding) bool
 	AuditMaxAge time.Duration
 	Config      config.OrphanRequeue
@@ -54,16 +56,17 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		}
 	}
 	if r.Config.Mode == "act" {
+		// A run this node cancelled and failed to rerun is resumed whatever the
+		// local gate says. It is no longer queued, so no node's recovery sees it
+		// as an orphan, and this ledger is node-local (ADR 0034): waiting for this
+		// node's gate could strand it for good while a sibling has room for the
+		// new attempt.
 		for _, record := range history {
 			if record.Outcome != "cancelled_not_rerun" || c.now().Sub(record.At) < r.Config.Cooldown() {
 				continue
 			}
 			parts := strings.SplitN(record.Repository, "/", 2)
 			if len(parts) != 2 || record.RunAttempt <= 0 {
-				continue
-			}
-			if !r.repoOffering(bindings, record.Repository) {
-				findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: awaiting open gate", record.Repository, record.RunID))
 				continue
 			}
 			record.RetryAt = c.now()
@@ -160,18 +163,6 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		}
 	}
 	return findings, nil
-}
-
-func (r OrphanRecovery) repoOffering(bindings []Binding, repo string) bool {
-	if r.CanOffer == nil {
-		return true
-	}
-	for _, binding := range bindings {
-		if binding.accepts(repo) && r.CanOffer(binding) {
-			return true
-		}
-	}
-	return false
 }
 
 func (r OrphanRecovery) jobOffering(bindings []Binding, job githubscaleset.WorkflowJob) bool {
