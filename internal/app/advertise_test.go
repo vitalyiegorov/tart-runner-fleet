@@ -54,6 +54,14 @@ func TestAdvertisedCapacityOnlyLowersAndNeverBelowWhatIsHeld(t *testing.T) {
 		{"a stranded set still keeps work already assigned", 4, ScaleSetHeadroom{Held: 1, Stranded: true}, true, 1},
 		{"a stranded busy set keeps what it holds", 4, ScaleSetHeadroom{Held: 2, Placed: 2, Stranded: true}, true, 2},
 		{"a stranded set configured at zero stays at zero", 0, ScaleSetHeadroom{Held: 1, Stranded: true}, true, 0},
+		// Issue #535: when a node's residual can immediately start >= 2 instances
+		// of the set's profile, advertising Placed+NodeFit strictly outbids a
+		// slot-full node's standing offer of one on GitHub's broker.
+		{"an idle multi-slot node outbids a full node's standing offer", 4, ScaleSetHeadroom{NodeFit: 3}, true, 3},
+		{"a busy spacious node advertises Placed plus NodeFit", 6, ScaleSetHeadroom{Held: 1, Placed: 1, NodeFit: 2}, true, 3},
+		{"NodeFit stays clamped to configured capacity", 2, ScaleSetHeadroom{NodeFit: 6}, true, 2},
+		{"a gated set suppresses NodeFit", 4, ScaleSetHeadroom{Held: 1, Placed: 1, NodeFit: 3, Gated: true}, true, 1},
+		{"a stranded set suppresses NodeFit", 4, ScaleSetHeadroom{Held: 1, Placed: 1, NodeFit: 3, Stranded: true}, true, 1},
 	}
 	for _, tc := range cases {
 		if got := AdvertisedCapacity(tc.configured, tc.headroom, tc.known); got != tc.want {
@@ -156,6 +164,9 @@ func TestScaleSetHeadroomSharesOneResidualAcrossTheNodesSets(t *testing.T) {
 	offered := 0
 	for _, row := range rows {
 		offered += row.Fit
+		if row.NodeFit != 4 {
+			t.Fatalf("each small set on an idle 4-slot node reports NodeFit=4, got %+v", row)
+		}
 	}
 	if offered != 4 {
 		t.Fatalf("the sets are offered %d beyond what they hold in total, want the residual of 4 once: %+v", offered, rows)

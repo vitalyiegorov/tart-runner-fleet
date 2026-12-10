@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/scheduler"
 )
@@ -26,6 +27,13 @@ type ScaleSetHeadroom struct {
 	// scheduler.PartitionHeadroom. The shares of every set on the node add up to
 	// what the residual can start once, never once per set.
 	Fit int
+	// NodeFit is how many more instances of this set's profile the node's
+	// current residual envelope can start immediately, from
+	// scheduler.ProfileHeadroom. When NodeFit >= 2, a set with no work waiting
+	// advertises above a full node's standing offer of one so GitHub's broker
+	// places incoming work on idle siblings instead of breaking ties onto a
+	// slot-full node (issue #535).
+	NodeFit int
 	// Placed is the part of Held that already has a guest on this node. Held
 	// beyond it is work waiting for one, which is what the standing offer of
 	// one (issue #422) may never exceed.
@@ -86,7 +94,7 @@ func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) i
 	if !headroom.Gated {
 		offered += max(0, headroom.Fit)
 		if !headroom.Stranded {
-			offered = max(offered, max(0, headroom.Placed)+1)
+			offered = max(offered, max(0, headroom.Placed)+max(1, headroom.NodeFit))
 		}
 	}
 	return max(0, min(configured, offered))
@@ -259,12 +267,20 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 	if !ok {
 		return nil
 	}
+	profileFits := map[domain.ProfileID]int{}
 	sized := rows[:0]
 	for index, row := range rows {
 		if shares[index] == scheduler.Unsized {
 			continue
 		}
+		profile := claims[index].Profile
+		nodeFit, cached := profileFits[profile]
+		if !cached {
+			nodeFit, _ = scheduler.ProfileHeadroom(in, profile)
+			profileFits[profile] = nodeFit
+		}
 		row.Fit = shares[index]
+		row.NodeFit = nodeFit
 		sized = append(sized, row)
 	}
 	return sized

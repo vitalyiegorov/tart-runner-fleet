@@ -17,6 +17,19 @@ Amended 2026-10-28 by [ADR 0085](0085-a-standing-offer-waits-only-for-linux-work
 start on the node once the node's own Linux work has drained. macOS guests and
 queued macOS work stay charged.
 
+Amended by [issue #535](https://github.com/vitalyiegorov/tart-runner-fleet/issues/535):
+when a node serves many scale sets across scopes and profiles, `PartitionHeadroom`
+divides its free slots one at a time so even an idle multi-slot node has `Fit <= 1`
+on every set, tying with a slot-full node's standing offer of `Placed + 1`
+(`free = 1`) on GitHub's broker. `ScaleSetHeadroom.NodeFit` carries the node's
+immediate residual capacity for the set's profile (`scheduler.ProfileHeadroom`),
+and an ungated, unstranded set advertises
+`min(configured, max(held + fit, placed + max(1, nodeFit)))`. A slot-full node
+(`nodeFit = 0`) and a single-slot-left node (`nodeFit = 1`, preserving ADR 0076 /
+#397) still offer `free = 1`; an idle or spacious node (`nodeFit >= 2`) strictly
+outbids them so GitHub routes incoming work away from full nodes. `PartitionHeadroom`
+and ADR 0084/0085/0096 gating remain unchanged.
+
 ## Context
 
 Since ADR 0073 each scale set advertises `min(configured, held + fit)`. A node
