@@ -1732,9 +1732,11 @@ type boundIngester struct {
 	// caused on purpose — which is how a deliberate withdrawal would come to
 	// look like the broker outage it is not.
 	yield *sessionYieldState
-	// ready closes once the first scheduler tick has observed host pressure and
-	// seeded ResidualAdvertisement, so poll #1 never advertises blind configured
-	// capacity before guardrails are known (issue #555). Nil polls immediately.
+	// ready closes once the first scheduler tick has been attempted, so poll #1
+	// advertises the residual tick 1 measured, guardrails included (issue #555).
+	// A failed tick 1 leaves the advertisement without a view, and poll #1 falls
+	// back to the configured capacity rather than wait on ticks that may keep
+	// failing. Nil polls immediately.
 	ready <-chan struct{}
 }
 
@@ -2852,8 +2854,9 @@ type engineTicker struct {
 	// gate dates and logs each admission-gate edge (issue #436). Nil logs
 	// nothing and publishes no start time.
 	gate *admissionGate
-	// ready closes once after the first tick updates advertiser and yieldState,
-	// releasing boundIngester polls with observed headroom (issue #555).
+	// ready closes once after the first tick is attempted, whether or not it
+	// produced headroom, releasing boundIngester polls (issue #555). A failed
+	// first tick leaves poll 1 on the configured capacity.
 	ready     chan struct{}
 	readyOnce *sync.Once
 }

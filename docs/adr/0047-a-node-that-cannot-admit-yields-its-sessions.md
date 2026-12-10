@@ -46,8 +46,11 @@ starts withdrawn instead of opening sessions and holding them for a fresh
 its refusal episode immediately and rejoins only after
 `sessionYieldHealthyForSeconds` of continuous admission. Nodes that do open
 sessions at startup (healthy or busy with live work per #432) hold their first
-broker poll until tick 1 observes host guardrails and seeds
-`ResidualAdvertisement`, so poll 1 never advertises blind configured capacity.
+broker poll until tick 1 has been attempted, so poll 1 advertises the residual
+tick 1 measured, guardrails included. If tick 1 failed or could not plan, the
+advertisement has no view yet and poll 1 falls back to the configured capacity,
+as every poll did before this amendment: waiting for a successful tick instead
+could hold ingestion closed indefinitely on a node whose ticks keep failing.
 
 ## Context
 
