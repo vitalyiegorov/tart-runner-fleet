@@ -117,3 +117,21 @@ new knob; deterministic HTTP, ledger, coordinator and daemon tests plus the
 all-gated broker simulation exercise the safety and recovery paths. These are
 fleet defects, not simulation oracle or world-model defects. Observe/shadow
 authority limits and fleet.v1 fields remain unchanged.
+
+## Issue #520 follow-up: open-gate recovery guard and missing-audit wake
+
+When an all-gated outage outlasts the orphan threshold (15m), cancelling and
+rerunning a run while the local node's bindings are still gated (including
+during ADR 0096's reopen window), macOS-stranded, or withdrawn re-orphans the
+new attempt into zero capacity, consuming the two-attempt lifetime cap and
+permanently stranding the run once `run_attempt >= 3`. Recovery and
+`cancelled_not_rerun` resumes therefore require at least one matching local
+binding to be actively offering (`!yielded`, `!suspended`, and observed
+`!Gated && !Stranded`), reporting `awaiting open gate` otherwise.
+
+When a threshold-aged queued job has no local vouched demand and the node is
+offering, but audited assignment coverage is absent or stale (for example after
+a failed periodic audit), recovery still signals the existing rate-limited
+out-of-cycle audit wake instead of waiting for the next periodic cadence.
+Default `mode: off`, `actions: write` permission requirements, and ADR 0034's
+node boundary remain unchanged.

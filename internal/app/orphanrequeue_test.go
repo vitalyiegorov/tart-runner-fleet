@@ -525,3 +525,70 @@ func TestIssue526DynamicDoesNotStarvePush(t *testing.T) {
 		t.Fatalf("claimed runs=%v", api.runs)
 	}
 }
+
+func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T) {
+	ctx := context.Background()
+	now := restShareEpoch
+	binding := sharedLabelBinding(1)
+	job := restJob(42, 78*time.Minute)
+	snapshot := fakeQueueSnapshot{at: now, jobs: []githubscaleset.WorkflowJob{job}}
+
+	// Closed gate blocks both candidate recovery and cancelled_not_rerun resumes,
+	// and does not request out-of-cycle audits while gated.
+	ledger := &requeueMemory{records: []operations.OrphanRequeue{
+		{Scope: binding.Scope, Repository: "owner/repo", RunID: 99, RunAttempt: 1, At: now.Add(-time.Hour), Outcome: "cancelled_not_rerun"},
+	}}
+	api := &requeueAPI{}
+	audits := 0
+	offering := false
+	r := OrphanRecovery{
+		Config:       config.OrphanRequeue{Mode: "act"},
+		Store:        ledger,
+		API:          api,
+		CanOffer:     func(Binding) bool { return offering },
+		RequestAudit: func(context.Context) error { audits++; return nil },
+	}
+	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now },
+		AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: 1, Fresh: true}}}
+	findings, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api.calls != 0 || audits != 0 || !strings.Contains(strings.Join(findings, " "), "awaiting open gate") {
+		t.Fatalf("gated reconcile: calls=%d audits=%d findings=%v", api.calls, audits, findings)
+	}
+	// Missing audit while gated must not wake auditor either.
+	c.AuditedAssignments = nil
+	if _, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 0 {
+		t.Fatalf("woke auditor while gated: audits=%d", audits)
+	}
+
+	// Open gate with missing audit wakes auditor and surfaces audit request errors.
+	offering = true
+	if !r.repoOffering([]Binding{binding}, "owner/repo") {
+		t.Fatal("offering binding did not report repo offering")
+	}
+	// A foreign scope row in AuditedAssignments does not satisfy local coverage.
+	c.AuditedAssignments = []ScaleSetAssignment{{Scope: "other-scope", ID: 99, Fresh: true}}
+	ledger.records = nil
+	if findings, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute); err != nil || audits != 1 || !strings.Contains(strings.Join(findings, " "), "awaiting fresh audit") {
+		t.Fatalf("missing audit while open: err=%v audits=%d findings=%v", err, audits, findings)
+	}
+	r.RequestAudit = func(context.Context) error { return context.Canceled }
+	if _, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute); err == nil {
+		t.Fatal("missing audit request error was ignored")
+	}
+
+	// Ambiguous bindings in jobOffering fail closed.
+	other := sharedLabelBinding(2)
+	other.Profile.ID = "different"
+	if r.jobOffering([]Binding{binding, other}, job) {
+		t.Fatal("ambiguous bindings reported offering")
+	}
+	if r.repoOffering([]Binding{{Targets: []string{"other/repo"}}}, "owner/repo") {
+		t.Fatal("unrelated target reported repo offering")
+	}
+}

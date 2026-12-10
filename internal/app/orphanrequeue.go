@@ -21,10 +21,13 @@ type OrphanRequeueAPI interface {
 }
 type OrphanRecovery struct {
 	RequestAudit func(context.Context) error
-	AuditMaxAge  time.Duration
-	Config       config.OrphanRequeue
-	Store        OrphanRequeueStore
-	API          OrphanRequeueAPI
+	// CanOffer reports whether a local binding currently has an open session and
+	// open admission gate to accept a rerun (issue #520). Nil assumes offering.
+	CanOffer    func(Binding) bool
+	AuditMaxAge time.Duration
+	Config      config.OrphanRequeue
+	Store       OrphanRequeueStore
+	API         OrphanRequeueAPI
 }
 
 func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bindings []Binding, snapshot GitHubQueueSnapshot, slo time.Duration) ([]string, error) {
@@ -59,6 +62,10 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			if len(parts) != 2 || record.RunAttempt <= 0 {
 				continue
 			}
+			if !r.repoOffering(bindings, record.Repository) {
+				findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: awaiting open gate", record.Repository, record.RunID))
+				continue
+			}
 			record.RetryAt = c.now()
 			claimed, err := r.Store.ClaimOrphanRequeue(ctx, record, r.Config.Cooldown(), r.Config.Limit())
 			if err != nil {
@@ -81,13 +88,17 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			return findings, actionErr
 		}
 	}
-	candidates, err := c.orphanCandidates(ctx, bindings, snapshot, r.Config.Threshold(slo))
+	candidates, needAudit, err := c.classifyOrphans(ctx, bindings, snapshot, r.Config.Threshold(slo))
 	if err != nil {
 		return findings, err
 	}
 	auditRequested := false
 	for _, job := range candidates {
 		repo := job.Repository.Owner + "/" + job.Repository.Name
+		if !r.jobOffering(bindings, job) {
+			findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: awaiting open gate", repo, job.RunID))
+			continue
+		}
 		rows := append([]ScaleSetAssignment(nil), c.AuditedAssignments...)
 		for i := range rows {
 			rows[i].Fresh = rows[i].Fresh && recoveryAuditFresh(rows[i].ObservedAt, c.now(), job.CreatedAt.Add(r.Config.Threshold(slo)), r.AuditMaxAge)
@@ -135,7 +146,48 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		// Re-enter through a fresh inventory and audit before another mutation.
 		break
 	}
+	for _, job := range needAudit {
+		if !r.jobOffering(bindings, job) {
+			continue
+		}
+		repo := job.Repository.Owner + "/" + job.Repository.Name
+		findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: awaiting fresh audit", repo, job.RunID))
+		if !auditRequested && r.RequestAudit != nil {
+			auditRequested = true
+			if err := r.RequestAudit(ctx); err != nil {
+				return findings, err
+			}
+		}
+	}
 	return findings, nil
+}
+
+func (r OrphanRecovery) repoOffering(bindings []Binding, repo string) bool {
+	if r.CanOffer == nil {
+		return true
+	}
+	for _, binding := range bindings {
+		if binding.accepts(repo) && r.CanOffer(binding) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r OrphanRecovery) jobOffering(bindings []Binding, job githubscaleset.WorkflowJob) bool {
+	if r.CanOffer == nil {
+		return true
+	}
+	matched, err := matchingBindings(bindings, job)
+	if err != nil {
+		return false
+	}
+	for _, binding := range matched {
+		if r.CanOffer(*binding) {
+			return true
+		}
+	}
+	return false
 }
 
 // Rank over every queued job in the run, including separate routing labels.

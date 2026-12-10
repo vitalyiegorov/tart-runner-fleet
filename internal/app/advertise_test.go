@@ -260,6 +260,27 @@ func TestResidualAdvertisementKeepsTheLastReadyView(t *testing.T) {
 	if absent.Capacity(18, 2) != 2 {
 		t.Fatal("no advertisement advertises the configured capacity")
 	}
+	if !absent.Offering(18) {
+		t.Fatal("nil advertisement must report offering")
+	}
+	var fresh ResidualAdvertisement
+	if fresh.Offering(18) {
+		t.Fatal("unobserved advertisement must not report offering")
+	}
+	fresh.Observe(TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}, Headroom: []ScaleSetHeadroom{
+		{StoreKey: 1, Gated: true},
+	}}, nil)
+	if fresh.Offering(1) {
+		t.Fatal("gated scale set must not report offering")
+	}
+	fresh.Observe(TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}, Headroom: []ScaleSetHeadroom{
+		{StoreKey: 2, Stranded: true},
+		{StoreKey: 3},
+	}}, nil)
+	if fresh.Offering(2) || !fresh.Offering(3) || fresh.Offering(99) {
+		t.Fatalf("Offering(stranded=%v open=%v unknown=%v), want false true false",
+			fresh.Offering(2), fresh.Offering(3), fresh.Offering(99))
+	}
 }
 
 // TestResidualAdvertisementHoldsTheGateThroughBriefOpenings is issue #483's

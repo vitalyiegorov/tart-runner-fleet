@@ -997,7 +997,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					if !ledgerOK || !apiOK {
 						return errors.New("orphan recovery requires durable store and REST action adapter")
 					}
-					recovery = &app.OrphanRecovery{Config: cfg.GitHub.OrphanRequeue, Store: ledger, API: api}
+					recovery = &app.OrphanRecovery{Config: cfg.GitHub.OrphanRequeue, Store: ledger, API: api,
+						CanOffer: func(binding app.Binding) bool {
+							return bindingCanOffer(yieldState, memberSources, advertiser, binding)
+						}}
 					if recoveryAuditor != nil {
 						recovery.RequestAudit = recoveryAuditor.RequestFresh
 					}
@@ -2270,6 +2273,20 @@ func membershipMode(mode reconcile.Mode, cfg config.Config) membership.Mode {
 // by ADR 0063's membership ladder, or in the instant between ADR 0047's
 // decision and its publication -- so it is reported as yielded rather than
 // polled into a failure this node caused itself.
+// bindingCanOffer reports whether this node currently holds an open session and
+// open admission gate for binding, so orphan recovery does not cancel and rerun
+// a job into zero capacity during an ongoing outage (issue #520).
+func bindingCanOffer(yieldState *sessionYieldState, memberSources map[membership.Key]yieldableSource,
+	advertiser *app.ResidualAdvertisement, binding app.Binding) bool {
+	if yieldState.Yielded() {
+		return false
+	}
+	if source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]; source != nil && source.Suspended() {
+		return false
+	}
+	return advertiser.Offering(binding.StoreKey)
+}
+
 func sourceSuspended(source app.MessageSource) bool {
 	suspendable, ok := source.(interface{ Suspended() bool })
 	return ok && suspendable.Suspended()

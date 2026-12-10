@@ -204,6 +204,20 @@ func (a *ResidualAdvertisement) Capacity(storeKey int64, configured int) int {
 	return AdvertisedCapacity(configured, row, known)
 }
 
+// Offering reports whether the latest observed tick leaves this scale set open
+// to accept new work (neither host-gated nor macOS-stranded). Before the first
+// ready tick it returns false so orphan recovery waits for observed host health
+// instead of requeuing into a closed gate (issue #520).
+func (a *ResidualAdvertisement) Offering(storeKey int64) bool {
+	if a == nil {
+		return true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	row, known := a.headroom[storeKey]
+	return known && !row.Gated && !row.Stranded
+}
+
 // scaleSetHeadroom computes every binding's headroom from the inputs this tick
 // planned on. waiting is every plannable demand across the node, before the
 // statistics trickle; held is each binding's own share of it, and undelivered
