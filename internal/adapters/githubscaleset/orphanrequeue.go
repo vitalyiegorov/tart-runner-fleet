@@ -14,10 +14,13 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 )
 
+var errOrphanOfferClosed = errors.New("orphan recovery offer closed")
+
 // RequeueOrphan deliberately bypasses inventory ETags. All pages and the run
-// attempt are checked immediately before cancel. GitHub offers no atomic
-// cancel-if-no-running-jobs API; this residual race is documented in ADR 0099.
-func (o *Observer) RequeueOrphan(ctx context.Context, job WorkflowJob, excluded func(string, []string) bool, act bool) (outcome string, err error) {
+// attempt are checked before the local offer is rechecked and cancel is sent.
+// The lack of an atomic cancel-if-no-running-jobs API leaves the residual
+// race documented in ADR 0099.
+func (o *Observer) RequeueOrphan(ctx context.Context, job WorkflowJob, excluded func(string, []string) bool, canCancel func() bool, act bool) (outcome string, err error) {
 	defer func() {
 		var api *APIError
 		if errors.As(err, &api) && api.Kind == NotFound {
@@ -146,8 +149,13 @@ func (o *Observer) RequeueOrphan(ctx context.Context, job WorkflowJob, excluded 
 	if !act {
 		return "would_requeue", nil
 	}
-	status, err := fresh.orphanPost(finalCtx, base+"/cancel")
+	status, err := fresh.orphanPost(finalCtx, base+"/cancel", func() bool {
+		return canCancel != nil && canCancel()
+	})
 	if err != nil {
+		if errors.Is(err, errOrphanOfferClosed) {
+			return "held", nil
+		}
 		var api *APIError
 		if errors.As(err, &api) && api.Status >= 400 && api.Status < 500 {
 			return "", err
@@ -197,7 +205,7 @@ func (o *Observer) pollOrphan(pollCtx context.Context, base string, job Workflow
 			if run.Conclusion != "cancelled" {
 				return "noop", nil
 			}
-			status, e := o.orphanPost(pollCtx, base+"/rerun-failed-jobs")
+			status, e := o.orphanPost(pollCtx, base+"/rerun-failed-jobs", nil)
 			if e != nil {
 				return outcome, e
 			}
@@ -218,7 +226,7 @@ func (o *Observer) pollOrphan(pollCtx context.Context, base string, job Workflow
 		}
 	}
 }
-func (o *Observer) orphanPost(ctx context.Context, path string) (int, error) {
+func (o *Observer) orphanPost(ctx context.Context, path string, canPost func() bool) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	token, err := o.tokens.Token(ctx)
@@ -230,6 +238,9 @@ func (o *Observer) orphanPost(ctx context.Context, path string) (int, error) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if canPost != nil && !canPost() {
+		return 0, errOrphanOfferClosed
+	}
 	response, err := o.http.Do(req)
 	if err != nil {
 		return 0, err

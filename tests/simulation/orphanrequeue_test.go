@@ -2,6 +2,7 @@ package simulation_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,15 +18,18 @@ type orphanBrokerRecovery struct {
 	denied bool
 }
 
-func (b *orphanBrokerRecovery) RequeueOrphan(_ context.Context, _ githubscaleset.WorkflowJob, excluded func(string, []string) bool, act bool) (string, error) {
+func (b *orphanBrokerRecovery) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, excluded func(string, []string) bool, canCancel func() bool, act bool) (string, error) {
 	if b.denied {
 		return "permission_denied", nil
 	}
-	if excluded("build", []string{"large"}) {
+	if !job.ResumeOrphan && excluded("build", []string{"large"}) {
 		return "held", nil
 	}
 	if !act {
 		return "would_requeue", nil
+	}
+	if !job.ResumeOrphan && !canCancel() {
+		return "held", nil
 	}
 	b.calls++
 	if b.world.arrive("a/repo", "large", "push") == nil {
@@ -186,5 +190,203 @@ func TestOrphanDeniedResumePausesScopeThenReoffersWithoutInventory(t *testing.T)
 				t.Fatalf("scope not paused: %v %v", ok, err)
 			}
 		}
+	}
+}
+
+// Issue #520: when an all-gated outage outlasts the orphan threshold (15m),
+// cancelling and rerunning while the local node is still gated (or inside ADR
+// 0096's reopen window) re-orphans attempt 2 and attempt 3 into zero capacity.
+// Once the node reopens, run_attempt >= 3 / lifetime cap permanently strands
+// the job even with orphanRequeue.mode=act.
+func TestIssue520OrphanRecoveryWaitsForOpenGateInsteadOfStranding(t *testing.T) {
+	cfg := gatedWorld()
+	cfg.SiblingsFull = true
+	cfg.AdmissionReopen = 2 * time.Minute
+	trace := simTrace{
+		Seed:   5203,
+		Ticks:  140,
+		Config: cfg.Name,
+		Events: []simEvent{
+			{Tick: 1, Kind: eventHostTenant, Count: gatedTenant},
+			{Tick: 4, Kind: eventArrive, Repo: "a/repo", Profile: "large", Event: "push"},
+			{Tick: 100, Kind: eventHostTenant}, // reopens at 50m; AdmissionReopen completes at 52m
+		},
+	}
+	w := newWorld(t, cfg, trace)
+	defer w.close()
+	var binding app.Binding
+	var bindingIndex int
+	for i, b := range cfg.Bindings {
+		if b.Profile.ID == "large" {
+			binding = b
+			bindingIndex = i
+		}
+	}
+	// Track the single unassigned REST job as GitHub sees it across reruns.
+	orphanJob := githubscaleset.WorkflowJob{
+		ID: 5203, RunID: 5203, RunAttempt: 1,
+		Repository: githubscaleset.Repository{Owner: "a", Name: "repo"},
+		Name:       "large", Status: "queued", Labels: binding.ScaleSetLabels,
+		CreatedAt: simEpoch.Add(4 * simTick), QueueTimeExact: true,
+	}
+	var wastedReruns, totalReruns int
+	broker := &orphanAttemptBroker{
+		world: w,
+		onRerun: func(job githubscaleset.WorkflowJob) (string, error) {
+			if job.RunAttempt >= 3 {
+				return "noop", nil
+			}
+			totalReruns++
+			if w.arrive("a/repo", "large", "push") == nil {
+				// GitHub created the next attempt, but every node still advertised 0,
+				// so the new attempt is immediately orphaned again.
+				wastedReruns++
+				orphanJob.RunAttempt++
+				orphanJob.ID++
+				orphanJob.CreatedAt = w.now
+				return "rerun", nil
+			}
+			// Assigned to the open node!
+			orphanJob.Status = "in_progress"
+			return "rerun", nil
+		},
+	}
+	var lastPollCapacity int
+	recovery := app.OrphanRecovery{
+		Config:      config.OrphanRequeue{Mode: "act"},
+		CanOffer:    func(b app.Binding) bool { return w.advertisement.Offering(b.StoreKey, lastPollCapacity) },
+		AuditMaxAge: 2 * time.Minute,
+		Store:       w.store,
+		API:         broker,
+	}
+
+	for w.tick = 1; w.tick <= w.trace.Ticks; w.tick++ {
+		lastPollCapacity = w.advertisedCapacity(bindingIndex)
+		w.now = simEpoch.Add(time.Duration(w.tick) * simTick)
+		w.applyTraceEvents()
+		w.advancePhysics()
+		w.produceMessages()
+		w.deliverMessages()
+		w.deliverSnapshots()
+		observation := w.reconcile()
+		w.executeOperations()
+		w.observations = append(w.observations, observation)
+		if w.check(observation) {
+			t.Fatal(w.findings)
+		}
+		if w.tick%simSnapshotEvery == 0 && orphanJob.Status == "queued" {
+			snapshot := simSnapshotView{snapshot: &simSnapshot{at: w.now, jobs: []githubscaleset.WorkflowJob{orphanJob}}}
+			coordinator := app.DemandCoordinator{
+				Store: w.store,
+				Now:   func() time.Time { return w.now },
+				AuditedAssignments: []app.ScaleSetAssignment{{
+					Scope: binding.Scope, ID: binding.ScaleSetID,
+					Labels: binding.ScaleSetLabels, ObservedAt: w.now, Fresh: true,
+				}},
+			}
+			findings, err := recovery.Reconcile(w.ctx, coordinator, []app.Binding{binding}, snapshot, 10*time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Tick 104 reopens the gate, but the outstanding poll still advertises
+			// only the held capacity it started with while the gate was closed.
+			if w.tick == 104 {
+				if next := w.advertisedCapacity(bindingIndex); lastPollCapacity != 0 || next <= lastPollCapacity {
+					t.Fatalf("fixture did not reopen the gate during a zero-capacity poll: last=%d next=%d", lastPollCapacity, next)
+				}
+				if totalReruns != 0 || !strings.Contains(strings.Join(findings, " "), "awaiting open gate") {
+					t.Fatalf("recovery acted before a new poll advertised a free slot: reruns=%d findings=%v", totalReruns, findings)
+				}
+			}
+		}
+	}
+
+	if wastedReruns != 0 {
+		t.Fatalf("orphan recovery fired %d wasted rerun(s) into a closed gate (total=%d, jobs=%d, attempt=%d)",
+			wastedReruns, totalReruns, len(w.jobs), orphanJob.RunAttempt)
+	}
+	if len(w.jobs) != 1 || w.jobs[0].startedAt.IsZero() {
+		t.Fatalf("orphaned job stayed stranded after gate reopened: jobs=%d totalReruns=%d attempt=%d",
+			len(w.jobs), totalReruns, orphanJob.RunAttempt)
+	}
+}
+
+type orphanAttemptBroker struct {
+	world   *world
+	onRerun func(githubscaleset.WorkflowJob) (string, error)
+}
+
+func (b *orphanAttemptBroker) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, _ func(string, []string) bool, canCancel func() bool, act bool) (string, error) {
+	if !act {
+		return "would_requeue", nil
+	}
+	if !job.ResumeOrphan && !canCancel() {
+		return "held", nil
+	}
+	return b.onRerun(job)
+}
+
+// Issue #520: when AuditedAssignments is empty (e.g., after a failed periodic
+// audit or restart), OrphanRecovery must still wake the auditor for a
+// threshold-aged matching queued job instead of returning silently until the
+// next 15-minute periodic cadence.
+func TestIssue520OrphanRecoveryRequestsAuditWhenAuditMissing(t *testing.T) {
+	cfg := gatedWorld()
+	cfg.SiblingsFull = true
+	trace := simTrace{
+		Seed: 5204, Ticks: 40, Config: cfg.Name,
+		Events: []simEvent{
+			{Tick: 1, Kind: eventHostTenant, Count: gatedTenant},
+			{Tick: 4, Kind: eventArrive, Repo: "a/repo", Profile: "large", Event: "push"},
+			{Tick: 20, Kind: eventHostTenant},
+		},
+	}
+	w := newWorld(t, cfg, trace)
+	defer w.close()
+	if findings := w.run(); len(findings) > 0 {
+		t.Fatal(findings)
+	}
+	var binding app.Binding
+	for _, b := range cfg.Bindings {
+		if b.Profile.ID == "large" {
+			binding = b
+		}
+	}
+	job := githubscaleset.WorkflowJob{
+		ID: 5204, RunID: 5204, RunAttempt: 1,
+		Repository: githubscaleset.Repository{Owner: "a", Name: "repo"},
+		Name:       "large", Status: "queued", Labels: binding.ScaleSetLabels,
+		CreatedAt: simEpoch.Add(4 * simTick), QueueTimeExact: true,
+	}
+	snapshot := simSnapshotView{snapshot: &simSnapshot{at: w.now, jobs: []githubscaleset.WorkflowJob{job}}}
+	// AuditedAssignments is empty: prior audit expired (>30m) or failed.
+	coordinator := app.DemandCoordinator{Store: w.store, Now: func() time.Time { return w.now }}
+	audits := 0
+	broker := &orphanBrokerRecovery{world: w}
+	recovery := app.OrphanRecovery{
+		Config:      config.OrphanRequeue{Mode: "act"},
+		AuditMaxAge: 2 * time.Minute,
+		Store:       w.store,
+		API:         broker,
+		RequestAudit: func(context.Context) error {
+			audits++
+			coordinator.AuditedAssignments = []app.ScaleSetAssignment{{
+				Scope: binding.Scope, ID: binding.ScaleSetID,
+				Labels: binding.ScaleSetLabels, ObservedAt: w.now, Fresh: true,
+			}}
+			return nil
+		},
+	}
+	if _, err := recovery.Reconcile(w.ctx, coordinator, []app.Binding{binding}, snapshot, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Fatalf("RequestAudit calls = %d when audit was missing, want 1", audits)
+	}
+	if _, err := recovery.Reconcile(w.ctx, coordinator, []app.Binding{binding}, snapshot, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if broker.calls != 1 || len(w.jobs) != 1 {
+		t.Fatalf("after fresh audit: calls=%d jobs=%d, want 1/1", broker.calls, len(w.jobs))
 	}
 }

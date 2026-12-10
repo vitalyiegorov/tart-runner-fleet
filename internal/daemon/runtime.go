@@ -64,6 +64,8 @@ type scaleSetSource interface {
 
 type scaleSetSourceFactory func(context.Context) (scaleSetSource, error)
 
+type pollCapacitySource interface{ LastPollCapacity() int }
+
 // recoveringScaleSetSource keeps the message-session and lifecycle-control
 // views on one atomically replaceable official client. A failed long poll is a
 // session failure, not a reason to reuse the same broken session forever.
@@ -113,17 +115,21 @@ type recoveringScaleSetConfig struct {
 	// pending starts the binding without a session because the first open hit a
 	// transient network failure. The ingest loop opens it on a later poll.
 	pending bool
+	// suspended starts the binding withdrawn without ever opening a session
+	// (issue #555). Only Resume opens the first session once the host recovers.
+	suspended bool
 }
 
 func newRecoveringScaleSetSource(c recoveringScaleSetConfig) (*recoveringScaleSetSource, error) {
-	if (c.source == nil) != c.pending || c.open == nil || c.limiter == nil {
+	withoutSession := c.pending || c.suspended
+	if (c.pending && c.suspended) || (c.source == nil) != withoutSession || c.open == nil || c.limiter == nil {
 		return nil, operations.ErrInvalid
 	}
 	if c.now == nil {
 		c.now = time.Now
 	}
 	return &recoveringScaleSetSource{source: c.source, open: c.open, limiter: c.limiter,
-		policy: c.policy, now: c.now, released: c.pending}, nil
+		policy: c.policy, now: c.now, suspended: c.suspended, released: withoutSession}, nil
 }
 
 // transientStartupFailure reports whether a session that could not be opened at
@@ -451,6 +457,18 @@ func (s *recoveringScaleSetSource) Resume(ctx context.Context) error {
 	s.abandoned = nil
 	s.failures = githubscaleset.SessionFailureState{}
 	return nil
+}
+
+// LastPollCapacity returns the evidence from the current broker session only.
+// A binding that has no live session can offer no capacity (issue #520).
+func (s *recoveringScaleSetSource) LastPollCapacity() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	source, ok := s.source.(pollCapacitySource)
+	if !ok || s.closed || s.suspended || s.released {
+		return 0
+	}
+	return source.LastPollCapacity()
 }
 
 // Suspended reports whether this binding is currently withdrawn.
@@ -851,6 +869,15 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	memberSources := make(map[membership.Key]yieldableSource, len(bindings))
 	recoveryLimiter := make(chan struct{}, scaleSetCloseConcurrency)
 	controls := make(map[lifecycle.SourceKey]lifecycle.SourceBinding)
+	control := &lifecycle.ControlRouter{State: store, Demand: store, Sources: controls, Now: d.now}
+	var recovery app.RecoveryObserver
+	if opts.Mode != reconcile.Observe {
+		recovery = control
+	}
+	inventory := d.inventory(store, cfg, recovery, updateDrain)
+	var advertisedReady <-chan struct{}
+	var releaseFirstPolls func()
+	var startupWithdrawReason string
 	if officialScaleSetSessions || canonicalRESTInventory {
 		service, account, path := githubCredential(cfg)
 		secret, err := d.loadKey(ctx, service, account, path)
@@ -861,6 +888,15 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		secret.Destroy()
 		defer privateKey.Destroy()
 		if officialScaleSetSessions {
+			if advertiser != nil {
+				ready := make(chan struct{})
+				advertisedReady = ready
+				releaseFirstPolls = sync.OnceFunc(func() { close(ready) })
+			}
+			startupWithdrawReason = startupWithdrawalReason(ctx, cfg, inventory, store)
+			if startupWithdrawReason != "" {
+				yieldState.StartWithdrawn(d.now().UTC())
+			}
 			defer func() {
 				closeCtx, cancel := context.WithTimeout(context.Background(), scaleSetCloseTimeout)
 				defer cancel()
@@ -893,19 +929,23 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 						RequestTimeout: cfg.Timeouts.GitHub,
 						System:         "tart-runner-fleet", Version: opts.Version, Subsystem: "controller"})
 				}
-				initial, err := openSource(ctx)
+				var initial scaleSetSource
 				deferred := false
-				if err != nil {
-					if ctx.Err() != nil || !deferrableOpenFailure(err) {
-						return err
+				if startupWithdrawReason == "" {
+					initial, err = openSource(ctx)
+					if err != nil {
+						if ctx.Err() != nil || !deferrableOpenFailure(err) {
+							return err
+						}
+						reporter.logger.Warn("scale-set session deferred", "scope", binding.Scope,
+							"profile", string(binding.Profile.ID), "scaleSet", settings.scaleSet.ID,
+							"reason", openFailureReason(err))
+						initial, deferred = nil, true
 					}
-					reporter.logger.Warn("scale-set session deferred", "scope", binding.Scope,
-						"profile", string(binding.Profile.ID), "scaleSet", settings.scaleSet.ID,
-						"reason", openFailureReason(err))
-					initial, deferred = nil, true
 				}
 				source, err := newRecoveringScaleSetSource(recoveringScaleSetConfig{source: initial, pending: deferred,
-					open: openSource, limiter: recoveryLimiter, now: d.now,
+					suspended: startupWithdrawReason != "",
+					open:      openSource, limiter: recoveryLimiter, now: d.now,
 					policy: githubscaleset.SessionRecoveryPolicy{
 						MaxConsecutiveFailures: cfg.SessionRecovery.MaxConsecutiveFailures,
 						FailureWindow:          cfg.SessionRecovery.FailureWindow}})
@@ -919,7 +959,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 				memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}] = source
 				ingesters = append(ingesters, boundIngester{coordinator: coordinator, binding: binding, source: source,
 					health: health, observation: fmt.Sprintf("github-%d", binding.StoreKey), reporter: reporter,
-					yield: yieldState})
+					yield: yieldState, ready: advertisedReady})
 				for _, target := range bindingTargets(binding, cfg.Targets) {
 					key := lifecycle.SourceKey{Repo: target, Profile: binding.Profile.ID}
 					if _, duplicate := controls[key]; duplicate {
@@ -972,7 +1012,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					if !ledgerOK || !apiOK {
 						return errors.New("orphan recovery requires durable store and REST action adapter")
 					}
-					recovery = &app.OrphanRecovery{Config: cfg.GitHub.OrphanRequeue, Store: ledger, API: api}
+					recovery = &app.OrphanRecovery{Config: cfg.GitHub.OrphanRequeue, Store: ledger, API: api,
+						CanOffer: func(binding app.Binding) bool {
+							return bindingCanOffer(yieldState, memberSources, advertiser, binding)
+						}}
 					if recoveryAuditor != nil {
 						recovery.RequestAudit = recoveryAuditor.RequestFresh
 					}
@@ -988,24 +1031,25 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			}
 		}
 	}
-	control := &lifecycle.ControlRouter{State: store, Demand: store, Sources: controls, Now: d.now}
-	var recovery app.RecoveryObserver
-	if opts.Mode != reconcile.Observe {
-		recovery = control
-	}
 	refusals := &app.RunnerRefusals{Now: d.now}
 	releases := &runnerReleases{}
 	if opts.Mode == reconcile.Authority {
 		ingesters = append(ingesters, &runnerReleaseObserver{releases: releases, fetch: fetchRunnerReleases,
 			now: d.now, warn: reporter.logger.Warn})
 	}
-	engine := app.Engine{Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: d.inventory(store, cfg, recovery, updateDrain), Config: schedulerConfig,
-		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode,
+	engine := app.Engine{Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: inventory, Config: schedulerConfig,
+		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now,
 		BindingWithdrawn: func(binding app.Binding) bool {
 			source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]
 			return source != nil && source.Suspended()
 		}}
 	yield := newSessionYieldController(yieldState, closers, reporter)
+	if startupWithdrawReason != "" && yield != nil {
+		reporter.reportSessionYield(sessionYieldWithdraw.String(), startupWithdrawReason, 0)
+		total, withdrawn := yield.Bindings()
+		health.SetSessionYield(telemetry.SessionYieldMetric{Yielded: true, Reason: startupWithdrawReason,
+			Since: yield.Since(), Bindings: total, Withdrawn: withdrawn})
+	}
 	member := newMembershipController(membershipMode(opts.Mode, cfg), cfg.GitHub.ParkedScaleSetAuditInterval(),
 		memberSources, reporter)
 	if yield != nil && member != nil {
@@ -1014,7 +1058,8 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	ticker := engineTicker{engine: engine, health: health, profiles: profiles, operationCounts: store.OperationCounts,
 		operationFailures: store.OperationFailures, deadLetters: store.DeadLetters,
 		stalledOperations: store.StalledOperations, now: d.now, reporter: reporter, yield: yield, drain: updateDrain,
-		membership: member, advertiser: advertiser, gate: &admissionGate{}, runnerImages: cfg, releases: releases}
+		membership: member, advertiser: advertiser, gate: &admissionGate{}, runnerImages: cfg, releases: releases,
+		releaseFirstPolls: releaseFirstPolls}
 	if opts.Mode == reconcile.Authority {
 		cleanup := discharge.Service{Store: store, VM: d.newReaper(store, cfg), Authority: true, Now: d.now,
 			Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}
@@ -1061,6 +1106,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 				lifecycle.HostTrafficSweeper{Source: store, Recorder: hostTraffic, Tick: ticks.C}.Run(sweepCtx)
 			}()
 			defer func() { stopSweep(); ticks.Stop(); <-sweepDone }()
+		}
+		if releaseFirstPolls != nil {
+			timeout := time.AfterFunc(cfg.PollInterval, releaseFirstPolls)
+			defer timeout.Stop()
 		}
 		serviceDone <- (app.Service{Ticker: ticker, Ingesters: ingesters, Worker: worker,
 			TickInterval: cfg.PollInterval, WorkInterval: 250 * time.Millisecond,
@@ -1647,6 +1696,39 @@ func serverFailure(err error) error {
 	return fmt.Errorf("health server stopped: %w", err)
 }
 
+type hostObserver interface {
+	ObserveHost(context.Context) domain.Observation[domain.Host]
+}
+
+// startupWithdrawalReason reports whether this node is already idle and refused
+// by its own host guardrails before any scale-set session is opened (issue
+// #555). Returning a non-empty reason starts every binding suspended instead of
+// reopening sessions only to attract jobs the node cannot run and withdraw ten
+// minutes later. Any unreadable observation fails open (returns "") so a node
+// with live work never skips opening the sessions its runners report through.
+func startupWithdrawalReason(ctx context.Context, cfg config.Config, inventory app.Inventory, store runtimeStore) string {
+	if !cfg.SessionYield.Enabled {
+		return ""
+	}
+	observer, ok := inventory.(hostObserver)
+	if !ok {
+		return ""
+	}
+	host := observer.ObserveHost(ctx)
+	if !host.Usable() || host.Value.Pressure.AdmissionAllowed || host.Value.Pressure.AdmissionReason == "" {
+		return ""
+	}
+	live, err := store.LiveInstances(ctx)
+	if err != nil || len(live) > 0 {
+		return ""
+	}
+	retrying, _, err := store.OperationCounts(ctx)
+	if err != nil || retrying > 0 {
+		return ""
+	}
+	return host.Value.Pressure.AdmissionReason
+}
+
 type boundIngester struct {
 	coordinator app.DemandCoordinator
 	binding     app.Binding
@@ -1659,6 +1741,10 @@ type boundIngester struct {
 	// caused on purpose — which is how a deliberate withdrawal would come to
 	// look like the broker outage it is not.
 	yield *sessionYieldState
+	// ready closes when tick 1 returns or after one scheduler interval, whichever
+	// comes first (issue #555). If the tick measured no headroom, poll 1 uses
+	// configured capacity. Nil polls immediately.
+	ready <-chan struct{}
 }
 
 // parkedScaleSetAuditor asks GitHub, on a slow cadence, which scale sets exist
@@ -2141,15 +2227,32 @@ func (b boundIngester) Ingest(ctx context.Context) error {
 	return err
 }
 
+func (b boundIngester) yielded() bool {
+	if !b.yield.Yielded() && !sourceSuspended(b.source) {
+		return false
+	}
+	// Stale, not fresh: this node observed nothing. Stale, not unavailable:
+	// nothing failed. The detail names the cause so the freshness column is
+	// never the only thing an operator has to interpret.
+	if b.health != nil && b.observation != "" {
+		_ = b.health.RecordObservationDetail(b.observation, telemetry.ObservationStale, telemetry.SessionYieldedObservation)
+	}
+	return true
+}
+
 func (b boundIngester) IngestChanged(ctx context.Context) (bool, error) {
-	if b.yield.Yielded() || sourceSuspended(b.source) {
-		// Stale, not fresh: this node observed nothing. Stale, not unavailable:
-		// nothing failed. The detail names the cause so the freshness column is
-		// never the only thing an operator has to interpret.
-		if b.health != nil && b.observation != "" {
-			_ = b.health.RecordObservationDetail(b.observation, telemetry.ObservationStale, telemetry.SessionYieldedObservation)
-		}
+	if b.yielded() {
 		return false, nil
+	}
+	if b.ready != nil {
+		select {
+		case <-b.ready:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+		if b.yielded() {
+			return false, nil
+		}
 	}
 	changed, err := b.coordinator.IngestOnceResult(ctx, b.binding, b.source)
 	// The detail is closed vocabulary. It explains why one binding's ingestion
@@ -2183,6 +2286,20 @@ func membershipMode(mode reconcile.Mode, cfg config.Config) membership.Mode {
 		return membership.Off
 	}
 	return cfg.Membership
+}
+
+// bindingCanOffer reports whether a live broker session advertised a free slot
+// and the latest scheduler tick still permits the binding to receive work.
+func bindingCanOffer(yieldState *sessionYieldState, memberSources map[membership.Key]yieldableSource,
+	advertiser *app.ResidualAdvertisement, binding app.Binding) bool {
+	if yieldState.Yielded() {
+		return false
+	}
+	source, ok := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(pollCapacitySource)
+	if !ok {
+		return false
+	}
+	return advertiser.Offering(binding.StoreKey, source.LastPollCapacity())
 }
 
 // sourceSuspended reports a binding whose session was released on purpose --
@@ -2741,6 +2858,9 @@ type engineTicker struct {
 	// gate dates and logs each admission-gate edge (issue #436). Nil logs
 	// nothing and publishes no start time.
 	gate *admissionGate
+	// releaseFirstPolls is shared with the startup timeout so the first tick
+	// releases polling as soon as it returns, including on failure.
+	releaseFirstPolls func()
 }
 
 // schedulerFailureDetail extracts the bounded reason a classified tick error
@@ -2755,6 +2875,9 @@ func schedulerFailureDetail(err error) string {
 }
 
 func (e engineTicker) Tick(ctx context.Context) error {
+	if e.releaseFirstPolls != nil {
+		defer e.releaseFirstPolls()
+	}
 	result, err := e.engine.Tick(ctx)
 	success := err == nil && result.Plan.Status == "ready"
 	e.health.RecordTick(success)

@@ -129,6 +129,18 @@ func PartitionHeadroom(in Input, claims []Claim) ([]int, bool) {
 	return shares, true
 }
 
+// ProfileHeadroom reports how many more instances of one profile fit the node's
+// current residual envelope right now, using PartitionHeadroom's exact envelope
+// and cohort bounds (issue #535). ok is false when observations are unusable or
+// the profile cannot be sized.
+func ProfileHeadroom(in Input, profile domain.ProfileID) (int, bool) {
+	shares, ok := PartitionHeadroom(in, []Claim{{Profile: profile, Room: math.MaxInt}})
+	if !ok || shares[0] == Unsized {
+		return 0, false
+	}
+	return shares[0], true
+}
+
 // exhaust charges a vector against an envelope one dimension at a time, floored
 // at zero. Sub refuses a vector that does not fit at all, which is the right
 // question for an admission and the wrong one for "what is left once this is

@@ -17,6 +17,42 @@ Amended 2026-10-28 by [ADR 0085](0085-a-standing-offer-waits-only-for-linux-work
 start on the node once the node's own Linux work has drained. macOS guests and
 queued macOS work stay charged.
 
+Amended 2026-12-10 by [issue #535](https://github.com/vitalyiegorov/tart-runner-fleet/issues/535):
+an idle node bids one above the standing offer, and no more. A node serving a
+dozen sets across scopes and profiles with two to six slots gets a share of at
+most one per set from `PartitionHeadroom`, so an idle multi-slot node advertised
+`free = 1` on every set -- exactly a slot-full sibling's standing offer -- and
+GitHub broke the tie onto the full node, where the job waited 20-55 minutes.
+`ScaleSetHeadroom.NodeFit` carries how many of the set's vector the node's
+residual can start now (`scheduler.ProfileHeadroom`). An ungated, unstranded set
+with `NodeFit >= 2` advertises
+`min(configured, max(held + fit, placed + 1 + min(1, fit)))`; every other
+ungated, unstranded set keeps `min(configured, max(held + fit, placed + 1))`, so
+a node with one slot left or none advertises exactly what it did before. Gated
+and stranded sets keep their existing rules and get neither the standing offer
+nor the bid: a gated set advertises what it holds, a stranded set what it holds
+plus its share.
+
+The bid is bounded on purpose, an accepted owner trade-off. The first version
+advertised `placed + max(1, nodeFit)`, the node's whole residual on every set,
+which is the over-offer [ADR 0076](0076-a-nodes-residual-is-offered-once.md)
+removed: in the #397 replay (one two-slot Mac, three shared-label scopes, both
+nodes idle) six jobs arriving in one poll all landed on the Mac and none on the
+idle sibling; before #535 three did. With the bounded bid five do, one goes to
+the sibling: the bid offers at most one slot beyond a set's share, only on a set
+holding one, so the node is offered at most its residual once more in total,
+never once per set. Property (t) now judges the advertised capacity, not only
+the shares: what a profile's sets advertise beyond what they hold never exceeds
+what its MaxActive leaves plus one standing slot per set, and it fails on the
+unbounded formula. The cost is that a set the division left without a share
+still ties at one. In the simulated #535 replays every job whose set held a
+share on the idle node routed there: their queue-to-start p95 is 2m30s, against
+25m (lower-ID ties) and 22m30s (alternating ties) for the same jobs before #535.
+Jobs on unshared sets still tie: Incident 1 puts 2 of 6 on the full node,
+against 6 of 6 before, and the benchmark's p95 over every job with a fitting
+node is 21m30s (lower-ID) and 18m30s (alternating), against 25m and 22m30s. `PartitionHeadroom` and ADR
+0084/0085/0096 gating are unchanged.
+
 ## Context
 
 Since ADR 0073 each scale set advertises `min(configured, held + fit)`. A node

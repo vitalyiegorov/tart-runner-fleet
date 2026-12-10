@@ -249,7 +249,7 @@ func (w *world) progressJobs() {
 			// An overrun adds a whole profile budget on top, because the job it
 			// models is not long -- it has stopped making progress and will hold the
 			// runner until the occupancy reclaim takes it away (issue #223).
-			job.remaining = simJobTicks + w.longJobNext + w.overrunJobNext
+			job.remaining = simJobTicks + job.extraTicks + w.longJobNext + w.overrunJobNext
 			w.longJobNext, w.overrunJobNext = 0, 0
 		case jobRunning:
 			if w.silentGuest[job.runner] {

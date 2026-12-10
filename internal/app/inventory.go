@@ -209,14 +209,23 @@ type ProductionInventory struct {
 	UpdateDrain func() bool
 }
 
+// ObserveHost reads the local host probe and evaluates guardrails without
+// enumerating durable instances or the execution backend.
+func (p ProductionInventory) ObserveHost(ctx context.Context) domain.Observation[domain.Host] {
+	if p.Host == nil {
+		return domain.Unavailable[domain.Host]("inventory adapters are required")
+	}
+	hostSnapshot := p.Host.Snapshot(ctx)
+	draining := p.UpdateDrain != nil && p.UpdateDrain()
+	return hostObservation(hostSnapshot, p.Capacity, p.Guards, p.ElasticHostEnvelope, p.HostBudget, draining)
+}
+
 func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]domain.Instance], domain.Observation[domain.Host]) {
 	if p.Store == nil || p.Executor == nil || p.Host == nil {
 		return domain.Unavailable[[]domain.Instance]("inventory adapters are required"), domain.Unavailable[domain.Host]("inventory adapters are required")
 	}
 	now := time.Now().UTC()
-	hostSnapshot := p.Host.Snapshot(ctx)
-	draining := p.UpdateDrain != nil && p.UpdateDrain()
-	host := hostObservation(hostSnapshot, p.Capacity, p.Guards, p.ElasticHostEnvelope, p.HostBudget, draining)
+	host := p.ObserveHost(ctx)
 	stored, err := p.Store.LiveInstances(ctx)
 	if err != nil {
 		return domain.Unavailable[[]domain.Instance]("durable instance inventory unavailable"), host

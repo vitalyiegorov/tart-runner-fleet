@@ -227,6 +227,13 @@ func (s *successfulSessionSource) Handle(context.Context, func(context.Context, 
 	return nil
 }
 
+func (s *successfulSessionSource) LastPollCapacity() int {
+	if s.handled.Load() > 0 {
+		return 1
+	}
+	return 0
+}
+
 type blockingCloseSource struct {
 	fakeSource
 	started chan<- struct{}

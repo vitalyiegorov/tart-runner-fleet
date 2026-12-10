@@ -11,11 +11,7 @@ import (
 // headroom is one set alone on the node with unbounded room: the most of its
 // own vector the residual can start.
 func headroom(in Input, profile domain.ProfileID) (int, bool) {
-	shares, ok := PartitionHeadroom(in, []Claim{{Profile: profile, Room: math.MaxInt}})
-	if !ok || shares[0] == Unsized {
-		return 0, false
-	}
-	return shares[0], true
+	return ProfileHeadroom(in, profile)
 }
 
 // macbookInput is issue #388's node: a MacBook whose operator budget is 10 CPU,

@@ -952,6 +952,9 @@ type simJob struct {
 	// finishedAt is when the runner handed the result back, which is what frees
 	// the capacity the next job waits for.
 	finishedAt time.Time
+	// extraTicks adds per-job runtime beyond simJobTicks when a test seeds
+	// multiple concurrent long jobs (issue #535). Zero leaves existing traces unchanged.
+	extraTicks int
 	// advertisedAt is the tick at which the broker actually delivered this job's
 	// JobAvailable to the fleet. Property (j) is measured from it.
 	advertisedAt int

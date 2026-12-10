@@ -97,8 +97,9 @@ state `active`; disabled or unknown states also return `not_rerunnable`. Doctor
 names the run and this outcome. It consumes no mutation budget and retains per-run cooldown; the durable
 reservation still precedes any possible mutation. No schema migration is needed.
 
-A threshold-aged ADR 0098 candidate whose otherwise fresh, zero-assigned audit
-rows fail recovery's stricter age check requests one out-of-cycle audit. The
+A threshold-aged job with no local vouched demand can request one out-of-cycle
+audit when its matching rows fail recovery's stricter age check, including
+otherwise fresh rows showing an assignment. The
 daemon signals the periodic auditor through a coalescing one-slot wake channel,
 and admits extra attempts at most once per max(1 minute, audit interval / 3),
 including failed attempts. The ingester owns audits and their health errors;
@@ -117,3 +118,38 @@ new knob; deterministic HTTP, ledger, coordinator and daemon tests plus the
 all-gated broker simulation exercise the safety and recovery paths. These are
 fleet defects, not simulation oracle or world-model defects. Observe/shadow
 authority limits and fleet.v1 fields remain unchanged.
+
+## Issue #520 follow-up: open-gate recovery guard and missing-audit wake
+
+When an all-gated outage outlasts the orphan threshold (15m), cancelling and
+rerunning a run while the local node's bindings are still gated (including
+during ADR 0096's reopen window), macOS-stranded, or withdrawn re-orphans the
+new attempt into zero capacity, consuming the two-attempt lifetime cap and
+permanently stranding the run once `run_attempt >= 3`. Cancelling a queued
+orphan therefore requires at least one matching local binding to be actively
+offering, reporting `awaiting open gate` otherwise. Offering means the node is
+not yielded; the binding holds a live broker session (not suspended, not a
+startup open still pending or abandoned, not released by a replacement that
+failed to open, not closed); its latest started poll advertised more than the
+set already holds; and the latest scheduler tick measured it
+`!Gated && !Stranded`. After the gate reopens, recovery waits for a poll
+advertising a free slot. A tick that cannot plan keeps the last view for the
+advertisement (issue #397) but does not vouch for an offer here. Recovery checks
+the local offer again after the uncached GitHub reads, immediately before
+cancelling. If the offer closed, it records a non-mutating `held` outcome and
+reports `awaiting open gate`.
+
+A `cancelled_not_rerun` resume is not gated. The run is already cancelled, so it
+is no longer queued and no node's recovery sees it as an orphan, and the ledger
+that remembers it belongs to this node alone (ADR 0034). Holding it behind this
+node's gate could strand it for as long as the node stays gated while a sibling
+has room for the new attempt, and nothing else would ever rerun it.
+
+When a threshold-aged queued job has no local vouched demand and the node is
+offering, but audited assignment coverage is absent or stale (for example after
+a failed periodic audit), recovery still signals the existing rate-limited
+out-of-cycle audit wake instead of waiting for the next periodic cadence.
+Recovery applies its per-job freshness window before evaluating either zero or
+positive assignment counts. Doctor continues to use its own audit freshness.
+Default `mode: off`, `actions: write` permission requirements, and ADR 0034's
+node boundary remain unchanged.

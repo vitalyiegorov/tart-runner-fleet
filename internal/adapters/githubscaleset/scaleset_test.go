@@ -18,6 +18,7 @@ type fakeScaleSet struct {
 	getErr, deleteErr, jitErr error
 	gets                      []int
 	capacities                []int
+	onPoll                    func(int)
 	deleted                   []int
 	jitSetting                *scaleset.RunnerScaleSetJitRunnerSetting
 	jitID                     int
@@ -60,6 +61,9 @@ func (f *fakeScaleSet) GetMessage(ctx context.Context, last, capacity int) (*sca
 	_, f.deadlineSeen = ctx.Deadline()
 	f.gets = append(f.gets, last)
 	f.capacities = append(f.capacities, capacity)
+	if f.onPoll != nil {
+		f.onPoll(capacity)
+	}
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
@@ -596,6 +600,14 @@ func TestScaleSetAdvertisesTheProvidedCapacityButNeverMoreThanConfigured(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := s.LastPollCapacity(); got != 0 {
+		t.Fatalf("capacity before the first poll = %d, want zero", got)
+	}
+	f.onPoll = func(capacity int) {
+		if got := s.LastPollCapacity(); got != capacity {
+			t.Fatalf("capacity recorded at poll start = %d, sent %d", got, capacity)
+		}
+	}
 	for range answers {
 		if _, err := s.Next(context.Background()); err != nil {
 			t.Fatal(err)
@@ -609,6 +621,7 @@ func TestScaleSetAdvertisesTheProvidedCapacityButNeverMoreThanConfigured(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.onPoll = nil
 	if _, err := static.Next(context.Background()); err != nil || f.capacities[len(f.capacities)-1] != 2 {
 		t.Fatalf("without a provider the configured capacity is advertised: %v %v", f.capacities, err)
 	}

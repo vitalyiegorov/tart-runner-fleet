@@ -25,6 +25,14 @@ The advertised value is now floored at one, so a set holding nothing offers one
 on a full node too. Shares are again exactly the division of what the residual
 can start at once.
 
+Amended 2026-12-10 by issue #535 (recorded in
+[ADR 0082](0082-a-bound-scale-set-keeps-a-standing-offer-of-one.md)): a set
+holding a share on a node that can start two or more of its vector advertises
+one slot above the standing offer. This is a bounded, accepted over-offer -- at
+most one extra per set holding a share, so at most the residual once more per
+node -- and not a return to offering the residual once per set. Property (t)
+checks the advertised capacity against that bound.
+
 ## Context
 
 The Mac mini and the Mac Studio each serve seven scopes. Every scope binds one

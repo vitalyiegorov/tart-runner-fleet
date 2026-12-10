@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/actions/scaleset"
@@ -68,6 +69,7 @@ type ScaleSet struct {
 	id, capacity                int
 	advertise                   func() int
 	pollTimeout, requestTimeout time.Duration
+	lastPollCapacity            atomic.Int64
 	mu                          sync.Mutex
 	cursor                      int
 	outstanding                 bool
@@ -91,6 +93,10 @@ func NewScaleSet(c ScaleSetConfig) (*ScaleSet, error) {
 
 func (s *ScaleSet) LastMessageID() int { s.mu.Lock(); defer s.mu.Unlock(); return s.cursor }
 
+// LastPollCapacity is the capacity of this session's latest started long poll.
+// It is zero before the session starts polling.
+func (s *ScaleSet) LastPollCapacity() int { return int(s.lastPollCapacity.Load()) }
+
 // Next performs one official long poll, which the broker holds for up to
 // brokerLongPollHold. The cursor advances only
 // after DeleteMessage succeeds, so a crash or handler failure is redelivered.
@@ -104,7 +110,9 @@ func (s *ScaleSet) Next(ctx context.Context) (*PendingMessage, error) {
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, s.pollTimeout)
 	defer cancel()
-	m, err := s.messages.GetMessage(ctx, cursor, s.advertisedCapacity())
+	capacity := s.advertisedCapacity()
+	s.lastPollCapacity.Store(int64(capacity))
+	m, err := s.messages.GetMessage(ctx, cursor, capacity)
 	if err != nil {
 		return nil, fmt.Errorf("long-poll scale-set messages: %w", err)
 	}

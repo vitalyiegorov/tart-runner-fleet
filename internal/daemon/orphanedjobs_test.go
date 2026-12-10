@@ -18,9 +18,11 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/membership"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/scalesetaudit"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/scheduler"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/telemetry"
 )
 
@@ -190,7 +192,7 @@ func (s *diagnosticReadErrorStore) ActiveDemands(ctx context.Context, id int64) 
 
 type deniedOrphanRecovery struct{ err error }
 
-func (a deniedOrphanRecovery) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, bool) (string, error) {
+func (a deniedOrphanRecovery) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, func() bool, bool) (string, error) {
 	if a.err != nil {
 		return "", a.err
 	}
@@ -253,5 +255,66 @@ func TestOrphanRecoveryWiringRequiresDurableActionAdapter(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestBindingCanOfferRequiresOpenSessionAndOpenGate(t *testing.T) {
+	binding := app.Binding{Scope: "personal-repo", ScaleSetID: 11, StoreKey: 11}
+	key := membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}
+	yieldState := newSessionYieldState(yieldPolicy())
+	source := &fakeYieldSource{pollCapacity: 1}
+	sources := map[membership.Key]yieldableSource{key: source}
+	advertiser := &app.ResidualAdvertisement{}
+
+	// Before tick 1, advertiser has no headroom view: must fail closed.
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("unobserved advertiser reported offering")
+	}
+	// Open tick: offering is true.
+	advertiser.Observe(app.TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady},
+		Headroom: []app.ScaleSetHeadroom{{StoreKey: 11}}}, nil)
+	if !bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("open session and open gate did not report offering")
+	}
+	// Issue #520: a binding without a live broker session -- startup creation
+	// timed out and it is still pending, or a replacement failed to open --
+	// cannot receive the attempt a rerun creates, so it does not offer.
+	source.noSession = true
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("binding without an open session reported offering")
+	}
+	source.noSession = false
+	if bindingCanOffer(yieldState, map[membership.Key]yieldableSource{}, advertiser, binding) {
+		t.Fatal("binding without any session source reported offering")
+	}
+	// A tick that could not plan leaves the last view stale: no current offer.
+	advertiser.Observe(app.TickResult{}, errors.New("store"))
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("stale headroom after a failed tick reported offering")
+	}
+	advertiser.Observe(app.TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady},
+		Headroom: []app.ScaleSetHeadroom{{StoreKey: 11}}}, nil)
+	// Suspended binding (membership exclusion) returns false.
+	source.suspended = true
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("suspended binding reported offering")
+	}
+	source.suspended = false
+	// Node-wide withdrawal returns false.
+	yieldState.StartWithdrawn(time.Now().UTC())
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("withdrawn node reported offering")
+	}
+}
+
+func TestBindingCannotOfferWhenHeldAtConfiguredCeiling(t *testing.T) {
+	binding := app.Binding{Scope: "personal-repo", ScaleSetID: 11, StoreKey: 11, Capacity: 1}
+	key := membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}
+	source := &fakeYieldSource{pollCapacity: binding.Capacity}
+	advertiser := &app.ResidualAdvertisement{}
+	advertiser.Observe(app.TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady},
+		Headroom: []app.ScaleSetHeadroom{{StoreKey: binding.StoreKey, Held: 1, Placed: 1, Fit: 1}}}, nil)
+	if bindingCanOffer(nil, map[membership.Key]yieldableSource{key: source}, advertiser, binding) {
+		t.Fatal("a set holding its entire configured capacity reported a free slot")
 	}
 }

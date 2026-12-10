@@ -39,6 +39,20 @@ few seconds every minute still withdraws an idle node. Live work still holds
 the sessions; a busy pressured node stops attracting work through its
 advertisement instead (ADR 0084).
 
+Amended by [issue #555](https://github.com/vitalyiegorov/tart-runner-fleet/issues/555):
+a daemon starting while already idle and refused by its own host guardrails
+starts withdrawn instead of opening sessions and holding them for a fresh
+`sessionYieldBlockedForSeconds` window across a lease-loss restart. It opens
+its refusal episode immediately and rejoins only after
+`sessionYieldHealthyForSeconds` of continuous admission. A binding that starts
+withdrawn has no runner administration client, so deregistration waits for that
+binding to rejoin, just as it waits for a pending first session open. Nodes that
+open sessions at startup (healthy or busy with live work per #432) hold their
+first broker poll until tick 1 returns or one scheduler interval elapses.
+Poll 1 advertises the residual headroom tick 1 measured, including guardrails.
+If the first tick failed, produced no plan, or is still blocked before publishing
+headroom, poll 1 falls back to configured capacity.
+
 ## Context
 
 GitHub binds a queued job to exactly one runner scale set at queue time, and

@@ -92,6 +92,60 @@ func TestAPendingBindingOpensItsSessionOnALaterPoll(t *testing.T) {
 	}
 }
 
+// Offer proof belongs to the current session and is established only once that
+// session starts polling (issue #520).
+func TestLastPollCapacityRequiresTheCurrentLiveSession(t *testing.T) {
+	var opens atomic.Int32
+	failOpen := true
+	source, err := newRecoveringScaleSetSource(recoveringScaleSetConfig{pending: true,
+		open: func(context.Context) (scaleSetSource, error) {
+			opens.Add(1)
+			if failOpen {
+				return nil, brokerTimeout()
+			}
+			return &successfulSessionSource{}, nil
+		}, limiter: make(chan struct{}, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	commit := func(context.Context, githubscaleset.Demand) error { return nil }
+	if capacity := source.LastPollCapacity(); capacity != 0 {
+		t.Fatalf("pending binding reports capacity %d", capacity)
+	}
+	if err := source.Handle(ctx, commit); err == nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a failed pending open holds no session: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	failOpen = false
+	if err := source.Handle(ctx, commit); err != nil || source.LastPollCapacity() != 1 {
+		t.Fatalf("an opened and polled session reports its capacity: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	failed := source.source
+	failOpen = true
+	if err := source.replace(ctx, failed, true); !errors.Is(err, errScaleSetOpen) || source.LastPollCapacity() != 0 {
+		t.Fatalf("a released session loses its offer proof: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	failOpen = false
+	if err := source.replace(ctx, failed, true); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a replacement session must first poll: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Handle(ctx, commit); err != nil || source.LastPollCapacity() != 1 {
+		t.Fatalf("replacement session poll: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Suspend(ctx); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a suspended binding cannot offer: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Resume(ctx); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a resumed session must first poll: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Handle(ctx, commit); err != nil || source.LastPollCapacity() != 1 {
+		t.Fatalf("resumed session poll: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Close(ctx); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a closed binding cannot offer: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+}
+
 // A binding deferred on a timeout can later reach GitHub and be refused. That
 // refusal is permanent, so the binding stops opening sessions and every later
 // poll reports the same failure instead of asking the broker again each tick.

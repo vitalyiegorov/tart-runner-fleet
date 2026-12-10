@@ -17,14 +17,19 @@ type OrphanRequeueStore interface {
 	FinishOrphanRequeue(context.Context, operations.OrphanRequeue) error
 }
 type OrphanRequeueAPI interface {
-	RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, bool) (string, error)
+	RequeueOrphan(ctx context.Context, job githubscaleset.WorkflowJob, excluded func(string, []string) bool, canCancel func() bool, act bool) (string, error)
 }
 type OrphanRecovery struct {
 	RequestAudit func(context.Context) error
-	AuditMaxAge  time.Duration
-	Config       config.OrphanRequeue
-	Store        OrphanRequeueStore
-	API          OrphanRequeueAPI
+	// CanOffer reports whether a local binding currently offers a free slot
+	// (issue #520). A queued orphan is cancelled only while
+	// one of its matching bindings can offer; a run this node already cancelled
+	// is resumed regardless, because nothing else will. Nil assumes offering.
+	CanOffer    func(Binding) bool
+	AuditMaxAge time.Duration
+	Config      config.OrphanRequeue
+	Store       OrphanRequeueStore
+	API         OrphanRequeueAPI
 }
 
 func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bindings []Binding, snapshot GitHubQueueSnapshot, slo time.Duration) ([]string, error) {
@@ -51,6 +56,11 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		}
 	}
 	if r.Config.Mode == "act" {
+		// A run this node cancelled and failed to rerun is resumed whatever the
+		// local gate says. It is no longer queued, so no node's recovery sees it
+		// as an orphan, and this ledger is node-local (ADR 0034): waiting for this
+		// node's gate could strand it for good while a sibling has room for the
+		// new attempt.
 		for _, record := range history {
 			if record.Outcome != "cancelled_not_rerun" || c.now().Sub(record.At) < r.Config.Cooldown() {
 				continue
@@ -67,7 +77,7 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			if !claimed {
 				continue
 			}
-			outcome, actionErr := r.API.RequeueOrphan(ctx, githubscaleset.WorkflowJob{ResumeOrphan: true, RunID: record.RunID, RunAttempt: record.RunAttempt, Repository: githubscaleset.Repository{Owner: parts[0], Name: parts[1]}}, func(string, []string) bool { return false }, true)
+			outcome, actionErr := r.API.RequeueOrphan(ctx, githubscaleset.WorkflowJob{ResumeOrphan: true, RunID: record.RunID, RunAttempt: record.RunAttempt, Repository: githubscaleset.Repository{Owner: parts[0], Name: parts[1]}}, nil, nil, true)
 			if outcome != "rerun" && outcome != "noop" && outcome != "permission_denied" && outcome != "not_rerunnable" {
 				outcome = "cancelled_not_rerun"
 			}
@@ -81,18 +91,25 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			return findings, actionErr
 		}
 	}
-	candidates, err := c.orphanCandidates(ctx, bindings, snapshot, r.Config.Threshold(slo))
+	threshold := r.Config.Threshold(slo)
+	candidates, needAudit, err := c.classifyOrphans(ctx, bindings, snapshot, threshold, r.AuditMaxAge)
 	if err != nil {
 		return findings, err
 	}
 	auditRequested := false
 	for _, job := range candidates {
 		repo := job.Repository.Owner + "/" + job.Repository.Name
-		rows := append([]ScaleSetAssignment(nil), c.AuditedAssignments...)
-		for i := range rows {
-			rows[i].Fresh = rows[i].Fresh && recoveryAuditFresh(rows[i].ObservedAt, c.now(), job.CreatedAt.Add(r.Config.Threshold(slo)), r.AuditMaxAge)
+		if !r.jobOffering(bindings, job) {
+			findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: awaiting open gate", repo, job.RunID))
+			continue
 		}
-		if reason := orphanOwner(rows, bindings, snapshot, job, c.now().Sub(job.CreatedAt), r.Config.Threshold(slo), r.Config.Cooldown()); reason != "" {
+		rows := append([]ScaleSetAssignment(nil), c.AuditedAssignments...)
+		now := c.now()
+		crossedAt := job.CreatedAt.Add(threshold)
+		for i := range rows {
+			rows[i].Fresh = rows[i].freshForRecovery(now, crossedAt, r.AuditMaxAge)
+		}
+		if reason := orphanOwner(rows, bindings, snapshot, job, now.Sub(job.CreatedAt), threshold, r.Config.Cooldown()); reason != "" {
 			findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: %s", repo, job.RunID, reason))
 			if reason == "awaiting fresh audit" && !auditRequested && r.RequestAudit != nil {
 				auditRequested = true
@@ -112,8 +129,13 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		if !claimed {
 			continue
 		}
-		job.OrphanBefore = c.now().Add(-r.Config.Threshold(slo))
-		outcome, actionErr := r.API.RequeueOrphan(ctx, job, excluded, r.Config.Mode == "act")
+		job.OrphanBefore = c.now().Add(-threshold)
+		offerClosed := false
+		canCancel := func() bool {
+			offerClosed = !r.jobOffering(bindings, job)
+			return !offerClosed
+		}
+		outcome, actionErr := r.API.RequeueOrphan(ctx, job, excluded, canCancel, r.Config.Mode == "act")
 		if actionErr != nil && outcome == "" {
 			outcome = "failed"
 		}
@@ -124,7 +146,11 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		if err := finishErr; err != nil {
 			return findings, err
 		}
-		findings = append(findings, fmt.Sprintf("orphan requeue %s run %d job %d age %.0fm: %s", repo, job.RunID, job.ID, c.now().Sub(job.CreatedAt).Minutes(), outcome))
+		detail := outcome
+		if offerClosed {
+			detail = "awaiting open gate"
+		}
+		findings = append(findings, fmt.Sprintf("orphan requeue %s run %d job %d age %.0fm: %s", repo, job.RunID, job.ID, c.now().Sub(job.CreatedAt).Minutes(), detail))
 		if outcome == "permission_denied" {
 			findings = append(findings, "grant Actions: write to the GitHub App; recovery paused for one hour")
 			break
@@ -135,7 +161,36 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		// Re-enter through a fresh inventory and audit before another mutation.
 		break
 	}
+	for _, job := range needAudit {
+		if !r.jobOffering(bindings, job) {
+			continue
+		}
+		repo := job.Repository.Owner + "/" + job.Repository.Name
+		findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: awaiting fresh audit", repo, job.RunID))
+		if !auditRequested && r.RequestAudit != nil {
+			auditRequested = true
+			if err := r.RequestAudit(ctx); err != nil {
+				return findings, err
+			}
+		}
+	}
 	return findings, nil
+}
+
+func (r OrphanRecovery) jobOffering(bindings []Binding, job githubscaleset.WorkflowJob) bool {
+	if r.CanOffer == nil {
+		return true
+	}
+	matched, err := matchingBindings(bindings, job)
+	if err != nil {
+		return false
+	}
+	for _, binding := range matched {
+		if r.CanOffer(*binding) {
+			return true
+		}
+	}
+	return false
 }
 
 // Rank over every queued job in the run, including separate routing labels.

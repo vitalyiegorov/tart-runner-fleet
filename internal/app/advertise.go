@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/scheduler"
 )
@@ -26,6 +27,14 @@ type ScaleSetHeadroom struct {
 	// scheduler.PartitionHeadroom. The shares of every set on the node add up to
 	// what the residual can start once, never once per set.
 	Fit int
+	// NodeFit is how many more instances of this set's profile the node's
+	// current residual envelope can start immediately, from
+	// scheduler.ProfileHeadroom. When NodeFit >= 2, a set holding a share bids
+	// one above the standing offer, so GitHub's broker prefers this node over a
+	// slot-full sibling whose standing offer is one (issue #535). It is a bid,
+	// never an offer: NodeFit is the whole residual, and offering it on every set
+	// is the over-offer ADR 0076 removed.
+	NodeFit int
 	// Placed is the part of Held that already has a guest on this node. Held
 	// beyond it is work waiting for one, which is what the standing offer of
 	// one (issue #422) may never exceed.
@@ -61,6 +70,16 @@ type ScaleSetHeadroom struct {
 // full node gains at most one job per set it cannot start yet. A set
 // configured at zero still advertises zero.
 //
+// A node whose residual can start two or more of the set's vector bids one
+// above that standing offer on every set the division gave a share (issue
+// #535). Shares alone leave an idle multi-slot node serving a dozen sets at a
+// share of at most one per set, which ties a slot-full sibling's standing offer
+// of one, and GitHub broke the tie onto the full node for 20-55 minutes. The
+// bid is bounded so it cannot become the over-offer ADR 0076 removed: one extra
+// slot, only on a set holding a share, so the node is offered at most its
+// residual once more in total -- never the whole residual on every set. A node
+// with one slot left, or none, keeps exactly the offer above.
+//
 // A gated node keeps no standing offer (issue #428, ADR 0084). It cannot start
 // what the free slot attracts, and a job assigned to it waits there while a
 // sibling serving the same labels may be idle. It advertises exactly what it
@@ -86,7 +105,11 @@ func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) i
 	if !headroom.Gated {
 		offered += max(0, headroom.Fit)
 		if !headroom.Stranded {
-			offered = max(offered, max(0, headroom.Placed)+1)
+			bid := 0
+			if headroom.NodeFit >= 2 {
+				bid = min(1, max(0, headroom.Fit))
+			}
+			offered = max(offered, max(0, headroom.Placed)+1+bid)
 		}
 	}
 	return max(0, min(configured, offered))
@@ -116,6 +139,9 @@ type ResidualAdvertisement struct {
 	mu       sync.Mutex
 	headroom map[int64]ScaleSetHeadroom
 	gate     RefusalEpisode
+	// current is the latest tick having replaced the view. A tick that could
+	// not keeps the view for Capacity, but Offering no longer vouches for it.
+	current bool
 }
 
 // RefusalEpisode is a host's refusal to admit with its brief reopenings folded
@@ -172,7 +198,13 @@ func (e *RefusalEpisode) Since() time.Time { return e.since }
 // configured maximum exactly when the node was least able to run it (issue
 // #397).
 func (a *ResidualAdvertisement) Observe(result TickResult, err error) {
-	if a == nil || err != nil || result.Plan.Status != scheduler.PlanReady || len(result.Headroom) == 0 {
+	if a == nil {
+		return
+	}
+	if err != nil || result.Plan.Status != scheduler.PlanReady || len(result.Headroom) == 0 {
+		a.mu.Lock()
+		a.current = false
+		a.mu.Unlock()
 		return
 	}
 	// Every row carries the same node-wide gate (hostHealthy), so any one of
@@ -191,6 +223,7 @@ func (a *ResidualAdvertisement) Observe(result TickResult, err error) {
 		view[row.StoreKey] = row
 	}
 	a.headroom = view
+	a.current = true
 }
 
 // Capacity is what one scale set advertises on its next poll.
@@ -202,6 +235,20 @@ func (a *ResidualAdvertisement) Capacity(storeKey int64, configured int) int {
 	defer a.mu.Unlock()
 	row, known := a.headroom[storeKey]
 	return AdvertisedCapacity(configured, row, known)
+}
+
+// Offering requires a current, ungated and unstranded headroom reading and
+// proof the session advertised more capacity than the set already holds.
+// The latest tick and latest started long poll can carry different capacities
+// while the gate reopens (issue #520).
+func (a *ResidualAdvertisement) Offering(storeKey int64, lastPollCapacity int) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	row, known := a.headroom[storeKey]
+	return known && a.current && !row.Gated && !row.Stranded && lastPollCapacity > row.Held
 }
 
 // scaleSetHeadroom computes every binding's headroom from the inputs this tick
@@ -245,12 +292,20 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 	if !ok {
 		return nil
 	}
+	profileFits := map[domain.ProfileID]int{}
 	sized := rows[:0]
 	for index, row := range rows {
 		if shares[index] == scheduler.Unsized {
 			continue
 		}
+		profile := claims[index].Profile
+		nodeFit, cached := profileFits[profile]
+		if !cached {
+			nodeFit, _ = scheduler.ProfileHeadroom(in, profile)
+			profileFits[profile] = nodeFit
+		}
 		row.Fit = shares[index]
+		row.NodeFit = nodeFit
 		sized = append(sized, row)
 	}
 	return sized
