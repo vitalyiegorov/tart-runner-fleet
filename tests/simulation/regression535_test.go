@@ -347,8 +347,8 @@ func TestIssue535SlotFullAdmittingNodeDoesNotStealFromIdleSibling(t *testing.T) 
 // TestIssue535MixedMiniWithMaestroDoesNotStealFromIdleUbuntu replays #535
 // Incident 2: Mini runs 1 Maestro (leaving 6 CPU / 16 GiB, Fit(4x8)=1) and
 // receives a second Maestro 2 ticks later, while Ubuntu (16 CPU / 32 GiB / 6
-// slots) sits 100% idle. A linux-4x8 job arriving before Maestro #2 must go to
-// idle Ubuntu instead of tying on Mini's lower scale-set ID and waiting 21+ min.
+// slots) sits 100% idle. The replay verifies that the linux-4x8 job routes to
+// idle Ubuntu when Mini would otherwise win the tie on its lower scale-set ID.
 func TestIssue535MixedMiniWithMaestroDoesNotStealFromIdleUbuntu(t *testing.T) {
 	t.Parallel()
 	mini := multiScopeLinuxNode("mini-mixed", 0, 10, 20_480, 4)
