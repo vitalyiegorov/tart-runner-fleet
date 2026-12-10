@@ -875,8 +875,8 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		recovery = control
 	}
 	inventory := d.inventory(store, cfg, recovery, updateDrain)
-	var advertisedReady chan struct{}
-	var advertisedOnce *sync.Once
+	var advertisedReady <-chan struct{}
+	var releaseFirstPolls func()
 	var startupWithdrawReason string
 	if officialScaleSetSessions || canonicalRESTInventory {
 		service, account, path := githubCredential(cfg)
@@ -889,8 +889,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		defer privateKey.Destroy()
 		if officialScaleSetSessions {
 			if advertiser != nil {
-				advertisedReady = make(chan struct{})
-				advertisedOnce = &sync.Once{}
+				ready := make(chan struct{})
+				advertisedReady = ready
+				releaseFirstPolls = sync.OnceFunc(func() { close(ready) })
 			}
 			startupWithdrawReason = startupWithdrawalReason(ctx, cfg, inventory, store)
 			if startupWithdrawReason != "" {
@@ -1058,7 +1059,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		operationFailures: store.OperationFailures, deadLetters: store.DeadLetters,
 		stalledOperations: store.StalledOperations, now: d.now, reporter: reporter, yield: yield, drain: updateDrain,
 		membership: member, advertiser: advertiser, gate: &admissionGate{}, runnerImages: cfg, releases: releases,
-		ready: advertisedReady, readyOnce: advertisedOnce}
+		releaseFirstPolls: releaseFirstPolls}
 	if opts.Mode == reconcile.Authority {
 		cleanup := discharge.Service{Store: store, VM: d.newReaper(store, cfg), Authority: true, Now: d.now,
 			Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}
@@ -1105,6 +1106,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 				lifecycle.HostTrafficSweeper{Source: store, Recorder: hostTraffic, Tick: ticks.C}.Run(sweepCtx)
 			}()
 			defer func() { stopSweep(); ticks.Stop(); <-sweepDone }()
+		}
+		if releaseFirstPolls != nil {
+			timeout := time.AfterFunc(cfg.PollInterval, releaseFirstPolls)
+			defer timeout.Stop()
 		}
 		serviceDone <- (app.Service{Ticker: ticker, Ingesters: ingesters, Worker: worker,
 			TickInterval: cfg.PollInterval, WorkInterval: 250 * time.Millisecond,
@@ -1736,11 +1741,9 @@ type boundIngester struct {
 	// caused on purpose — which is how a deliberate withdrawal would come to
 	// look like the broker outage it is not.
 	yield *sessionYieldState
-	// ready closes once the first scheduler tick has been attempted, so poll #1
-	// advertises the residual tick 1 measured, guardrails included (issue #555).
-	// A failed tick 1 leaves the advertisement without a view, and poll #1 falls
-	// back to the configured capacity rather than wait on ticks that may keep
-	// failing. Nil polls immediately.
+	// ready closes when tick 1 returns or after one scheduler interval, whichever
+	// comes first (issue #555). If the tick measured no headroom, poll 1 uses
+	// configured capacity. Nil polls immediately.
 	ready <-chan struct{}
 }
 
@@ -2855,11 +2858,9 @@ type engineTicker struct {
 	// gate dates and logs each admission-gate edge (issue #436). Nil logs
 	// nothing and publishes no start time.
 	gate *admissionGate
-	// ready closes once after the first tick is attempted, whether or not it
-	// produced headroom, releasing boundIngester polls (issue #555). A failed
-	// first tick leaves poll 1 on the configured capacity.
-	ready     chan struct{}
-	readyOnce *sync.Once
+	// releaseFirstPolls is shared with the startup timeout so the first tick
+	// releases polling as soon as it returns, including on failure.
+	releaseFirstPolls func()
 }
 
 // schedulerFailureDetail extracts the bounded reason a classified tick error
@@ -2874,8 +2875,8 @@ func schedulerFailureDetail(err error) string {
 }
 
 func (e engineTicker) Tick(ctx context.Context) error {
-	if e.ready != nil && e.readyOnce != nil {
-		defer e.readyOnce.Do(func() { close(e.ready) })
+	if e.releaseFirstPolls != nil {
+		defer e.releaseFirstPolls()
 	}
 	result, err := e.engine.Tick(ctx)
 	success := err == nil && result.Plan.Status == "ready"

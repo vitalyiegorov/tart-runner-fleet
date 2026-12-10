@@ -96,7 +96,17 @@ type sessionYieldState struct {
 }
 
 func newSessionYieldState(policy sessionYieldPolicy) *sessionYieldState {
-	return &sessionYieldState{policy: policy, refusal: app.RefusalEpisode{Reopen: policy.HealthyFor}}
+	state := &sessionYieldState{policy: policy}
+	state.reset()
+	return state
+}
+
+func (s *sessionYieldState) reset() {
+	s.refusal = app.RefusalEpisode{Reopen: s.policy.HealthyFor}
+	s.idleSince = time.Time{}
+	s.withdrawnAt = time.Time{}
+	s.healthySince = time.Time{}
+	s.yielded.Store(false)
 }
 
 // since is when the node's current posture began: withdrawn, refused, or
@@ -145,11 +155,7 @@ func (s *sessionYieldState) Observe(facts sessionYieldFacts) sessionYieldAction 
 		// Disabling the policy while withdrawn must not strand the node outside
 		// the fleet: it rejoins on the next tick and stays.
 		if s.yielded.Load() {
-			s.yielded.Store(false)
-			s.refusal = app.RefusalEpisode{Reopen: s.policy.HealthyFor}
-			s.idleSince = time.Time{}
-			s.withdrawnAt = time.Time{}
-			s.healthySince = time.Time{}
+			s.reset()
 			return sessionYieldRejoin
 		}
 		return sessionYieldNone

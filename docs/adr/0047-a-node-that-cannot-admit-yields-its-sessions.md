@@ -44,13 +44,14 @@ a daemon starting while already idle and refused by its own host guardrails
 starts withdrawn instead of opening sessions and holding them for a fresh
 `sessionYieldBlockedForSeconds` window across a lease-loss restart. It opens
 its refusal episode immediately and rejoins only after
-`sessionYieldHealthyForSeconds` of continuous admission. Nodes that do open
-sessions at startup (healthy or busy with live work per #432) hold their first
-broker poll until tick 1 has been attempted, so poll 1 advertises the residual
-tick 1 measured, guardrails included. If tick 1 failed or could not plan, the
-advertisement has no view yet and poll 1 falls back to the configured capacity,
-as every poll did before this amendment: waiting for a successful tick instead
-could hold ingestion closed indefinitely on a node whose ticks keep failing.
+`sessionYieldHealthyForSeconds` of continuous admission. A binding that starts
+withdrawn has no runner administration client, so deregistration waits for that
+binding to rejoin, just as it waits for a pending first session open. Nodes that
+open sessions at startup (healthy or busy with live work per #432) hold their
+first broker poll until tick 1 returns or one scheduler interval elapses.
+Poll 1 advertises the residual headroom tick 1 measured, including guardrails.
+If the first tick failed, produced no plan, or is still blocked before publishing
+headroom, poll 1 falls back to configured capacity.
 
 ## Context
 

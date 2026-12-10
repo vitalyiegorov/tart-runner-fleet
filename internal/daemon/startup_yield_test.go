@@ -106,10 +106,10 @@ func offlineRESTObserver(cfg githubscaleset.ObserverConfig) (queueObserver, erro
 	})
 }
 
-func writeYieldConfig(t *testing.T, minFreeDiskGiB int, healthyFor time.Duration) string {
+func writeYieldConfig(t *testing.T, minFreeDiskGiB int, healthyFor, pollInterval time.Duration) string {
 	t.Helper()
 	cfg := config.Default()
-	cfg.PollInterval = time.Second
+	cfg.PollInterval = pollInterval
 	cfg.Guards.MinFreeDiskGiB = minFreeDiskGiB
 	cfg.SessionYield = config.SessionYield{
 		Enabled:    true,
@@ -193,7 +193,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 		return &fakeSource{}, nil
 	}
 
-	configPath := writeYieldConfig(t, 25, 2*time.Minute)
+	configPath := writeYieldConfig(t, 25, 2*time.Minute, time.Second)
 	dbPath := filepath.Join(t.TempDir(), "fleet.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -326,7 +326,7 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 		return &capacityRecordingSource{capacity: cfg.Capacity, polled: firstPolls}, nil
 	}
 
-	configPath := writeYieldConfig(t, 25, 2*time.Minute)
+	configPath := writeYieldConfig(t, 25, 2*time.Minute, time.Second)
 	dbPath := filepath.Join(t.TempDir(), "fleet.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -382,6 +382,84 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+type firstTickStore struct {
+	runtimeStore
+	started chan struct{}
+	hang    bool
+	once    sync.Once
+}
+
+func (s *firstTickStore) SchedulerState(ctx context.Context) (operations.SchedulerState, error) {
+	first := false
+	s.once.Do(func() { first = true; close(s.started) })
+	if !first {
+		return s.runtimeStore.SchedulerState(ctx)
+	}
+	if s.hang {
+		<-ctx.Done()
+		return operations.SchedulerState{}, ctx.Err()
+	}
+	return operations.SchedulerState{}, errors.New("scheduler state unreadable")
+}
+
+func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
+	for _, mode := range []string{"failed tick", "hung tick"} {
+		t.Run(mode, func(t *testing.T) {
+			d := testDependencies(t)
+			started := make(chan struct{})
+			baseOpen := d.openStore
+			d.openStore = func(ctx context.Context, path string) (runtimeStore, error) {
+				store, err := baseOpen(ctx, path)
+				if err != nil {
+					return nil, err
+				}
+				return &firstTickStore{runtimeStore: store, started: started, hang: mode == "hung tick"}, nil
+			}
+			d.newRESTObserver = offlineRESTObserver
+			firstPolls := make(chan int, 5)
+			d.newScaleSet = func(_ context.Context, cfg githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+				return &capacityRecordingSource{capacity: func() int { return cfg.Capacity() - cfg.MaxCapacity }, polled: firstPolls}, nil
+			}
+
+			pollInterval := 10 * time.Second // the failed tick must release polls before the timeout
+			if mode == "hung tick" {
+				pollInterval = time.Second
+			}
+			configPath := writeYieldConfig(t, 25, 2*time.Minute, pollInterval)
+			dbPath := filepath.Join(t.TempDir(), "fleet.db")
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() {
+				done <- runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: configPath,
+					DatabasePath: dbPath, HealthAddress: "127.0.0.1:0"}, d)
+			}()
+			t.Cleanup(func() {
+				cancel()
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			})
+
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("scheduler never attempted tick 1")
+			}
+			deadline := time.After(3 * time.Second)
+			for i := range 5 {
+				select {
+				case delta := <-firstPolls:
+					if delta != 0 {
+						t.Fatalf("poll %d advertised configured capacity plus %d", i+1, delta)
+					}
+				case <-deadline:
+					t.Fatalf("poll %d did not proceed with configured capacity", i+1)
+				}
+			}
+		})
 	}
 }
 
