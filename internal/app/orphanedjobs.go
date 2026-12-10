@@ -100,12 +100,13 @@ func (c DemandCoordinator) UndeliveredJobs(ctx context.Context, bindings []Bindi
 }
 
 // auditStatus requires local coverage and fresh readings across all matching
-// sets in the scope, including siblings. A missing or stale matching row leaves
-// complete=false; any non-zero assignment leaves unassigned=false with
-// complete=true so healthy sibling backlogs never trigger out-of-cycle audits.
+// sets in the scope, including siblings. A fresh non-zero assignment on any
+// matching set settles it: unassigned=false with complete=true, wherever it sits
+// in the audit, so a healthy sibling backlog never triggers an out-of-cycle
+// audit even beside a stale row. Otherwise a missing or stale matching row
+// leaves complete=false.
 func (c DemandCoordinator) auditStatus(binding Binding, labels []string) (unassigned, complete bool) {
-	local := false
-	allZero := true
+	local, stale, assigned := false, false, false
 	for _, row := range c.AuditedAssignments {
 		if !strings.EqualFold(row.Scope, binding.Scope) {
 			continue
@@ -114,12 +115,18 @@ func (c DemandCoordinator) auditStatus(binding Binding, labels []string) (unassi
 			continue
 		}
 		if !row.Fresh {
-			return false, false
+			stale = true
+			continue
 		}
-		if row.Assigned != 0 {
-			allZero = false
-		}
+		assigned = assigned || row.Assigned != 0
 		local = local || row.ID == binding.ScaleSetID
 	}
-	return local && allZero, local
+	switch {
+	case assigned:
+		return false, true
+	case stale:
+		return false, false
+	default:
+		return local, local
+	}
 }
