@@ -192,7 +192,7 @@ func (s *diagnosticReadErrorStore) ActiveDemands(ctx context.Context, id int64) 
 
 type deniedOrphanRecovery struct{ err error }
 
-func (a deniedOrphanRecovery) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, bool) (string, error) {
+func (a deniedOrphanRecovery) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, func() bool, bool) (string, error) {
 	if a.err != nil {
 		return "", a.err
 	}
@@ -262,7 +262,7 @@ func TestBindingCanOfferRequiresOpenSessionAndOpenGate(t *testing.T) {
 	binding := app.Binding{Scope: "personal-repo", ScaleSetID: 11, StoreKey: 11}
 	key := membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}
 	yieldState := newSessionYieldState(yieldPolicy())
-	source := &fakeYieldSource{}
+	source := &fakeYieldSource{pollCapacity: 1}
 	sources := map[membership.Key]yieldableSource{key: source}
 	advertiser := &app.ResidualAdvertisement{}
 
@@ -304,5 +304,17 @@ func TestBindingCanOfferRequiresOpenSessionAndOpenGate(t *testing.T) {
 	yieldState.StartWithdrawn(time.Now().UTC())
 	if bindingCanOffer(yieldState, sources, advertiser, binding) {
 		t.Fatal("withdrawn node reported offering")
+	}
+}
+
+func TestBindingCannotOfferWhenHeldAtConfiguredCeiling(t *testing.T) {
+	binding := app.Binding{Scope: "personal-repo", ScaleSetID: 11, StoreKey: 11, Capacity: 1}
+	key := membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}
+	source := &fakeYieldSource{pollCapacity: binding.Capacity}
+	advertiser := &app.ResidualAdvertisement{}
+	advertiser.Observe(app.TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady},
+		Headroom: []app.ScaleSetHeadroom{{StoreKey: binding.StoreKey, Held: 1, Placed: 1, Fit: 1}}}, nil)
+	if bindingCanOffer(nil, map[membership.Key]yieldableSource{key: source}, advertiser, binding) {
+		t.Fatal("a set holding its entire configured capacity reported a free slot")
 	}
 }

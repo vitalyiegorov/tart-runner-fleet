@@ -64,6 +64,8 @@ type scaleSetSource interface {
 
 type scaleSetSourceFactory func(context.Context) (scaleSetSource, error)
 
+type pollCapacitySource interface{ LastPollCapacity() int }
+
 // recoveringScaleSetSource keeps the message-session and lifecycle-control
 // views on one atomically replaceable official client. A failed long poll is a
 // session failure, not a reason to reuse the same broken session forever.
@@ -457,14 +459,16 @@ func (s *recoveringScaleSetSource) Resume(ctx context.Context) error {
 	return nil
 }
 
-// SessionOpen reports whether this binding holds a live broker session GitHub
-// can hand work to. A binding whose first open is still pending or was
-// abandoned, one whose replacement failed after the old session was released,
-// and a suspended or closed one hold none (issue #520).
-func (s *recoveringScaleSetSource) SessionOpen() bool {
+// LastPollCapacity returns the evidence from the current broker session only.
+// A binding that has no live session can offer no capacity (issue #520).
+func (s *recoveringScaleSetSource) LastPollCapacity() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return !s.closed && !s.suspended && s.source != nil && !s.released
+	source, ok := s.source.(pollCapacitySource)
+	if !ok || s.closed || s.suspended || s.released {
+		return 0
+	}
+	return source.LastPollCapacity()
 }
 
 // Suspended reports whether this binding is currently withdrawn.
@@ -2281,27 +2285,24 @@ func membershipMode(mode reconcile.Mode, cfg config.Config) membership.Mode {
 	return cfg.Membership
 }
 
-// sourceSuspended reports a binding whose session was released on purpose --
-// by ADR 0063's membership ladder, or in the instant between ADR 0047's
-// decision and its publication -- so it is reported as yielded rather than
-// polled into a failure this node caused itself.
-// bindingCanOffer reports whether this node currently holds an open session and
-// open admission gate for binding, so orphan recovery does not cancel and rerun
-// a job into zero capacity during an ongoing outage (issue #520). The session
-// must be live -- not merely unsuspended -- and the offer measured by the latest
-// tick; a binding with no source at all fails closed.
+// bindingCanOffer reports whether a live broker session advertised a free slot
+// and the latest scheduler tick still permits the binding to receive work.
 func bindingCanOffer(yieldState *sessionYieldState, memberSources map[membership.Key]yieldableSource,
 	advertiser *app.ResidualAdvertisement, binding app.Binding) bool {
 	if yieldState.Yielded() {
 		return false
 	}
-	source, ok := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(interface{ SessionOpen() bool })
-	if !ok || !source.SessionOpen() {
+	source, ok := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(pollCapacitySource)
+	if !ok {
 		return false
 	}
-	return advertiser.Offering(binding.StoreKey)
+	return advertiser.Offering(binding.StoreKey, source.LastPollCapacity())
 }
 
+// sourceSuspended reports a binding whose session was released on purpose --
+// by ADR 0063's membership ladder, or in the instant between ADR 0047's
+// decision and its publication -- so it is reported as yielded rather than
+// polled into a failure this node caused itself.
 func sourceSuspended(source app.MessageSource) bool {
 	suspendable, ok := source.(interface{ Suspended() bool })
 	return ok && suspendable.Suspended()

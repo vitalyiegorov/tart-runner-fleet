@@ -237,20 +237,18 @@ func (a *ResidualAdvertisement) Capacity(storeKey int64, configured int) int {
 	return AdvertisedCapacity(configured, row, known)
 }
 
-// Offering reports whether the latest tick leaves this scale set open to accept
-// new work (neither host-gated nor macOS-stranded). Before the first ready tick,
-// and after any tick that could not replace the view, it returns false: the
-// advertisement keeps the last view, but orphan recovery cancels a run only on
-// an offer the latest tick measured, never into a gate it could not observe
-// (issue #520).
-func (a *ResidualAdvertisement) Offering(storeKey int64) bool {
+// Offering requires a current, ungated and unstranded headroom reading and
+// proof the session advertised more capacity than the set already holds.
+// The latest tick and latest started long poll can carry different capacities
+// while the gate reopens (issue #520).
+func (a *ResidualAdvertisement) Offering(storeKey int64, lastPollCapacity int) bool {
 	if a == nil {
-		return true
+		return false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	row, known := a.headroom[storeKey]
-	return known && a.current && !row.Gated && !row.Stranded
+	return known && a.current && !row.Gated && !row.Stranded && lastPollCapacity > row.Held
 }
 
 // scaleSetHeadroom computes every binding's headroom from the inputs this tick

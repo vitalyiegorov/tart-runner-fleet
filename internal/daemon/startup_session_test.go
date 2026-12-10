@@ -92,12 +92,9 @@ func TestAPendingBindingOpensItsSessionOnALaterPoll(t *testing.T) {
 	}
 }
 
-// TestASessionIsOpenOnlyWhileTheBindingHoldsALiveSession is issue #520: orphan
-// recovery cancels a queued run only while a matching binding can receive the
-// attempt the rerun creates. A binding whose startup open timed out, one whose
-// replacement failed after the old session was released, a suspended one and a
-// closed one hold no session GitHub can hand that attempt to.
-func TestASessionIsOpenOnlyWhileTheBindingHoldsALiveSession(t *testing.T) {
+// Offer proof belongs to the current session and is established only once that
+// session starts polling (issue #520).
+func TestLastPollCapacityRequiresTheCurrentLiveSession(t *testing.T) {
 	var opens atomic.Int32
 	failOpen := true
 	source, err := newRecoveringScaleSetSource(recoveringScaleSetConfig{pending: true,
@@ -113,33 +110,39 @@ func TestASessionIsOpenOnlyWhileTheBindingHoldsALiveSession(t *testing.T) {
 	}
 	ctx := context.Background()
 	commit := func(context.Context, githubscaleset.Demand) error { return nil }
-	if source.SessionOpen() {
-		t.Fatal("a binding whose startup open timed out holds no session")
+	if capacity := source.LastPollCapacity(); capacity != 0 {
+		t.Fatalf("pending binding reports capacity %d", capacity)
 	}
-	if err := source.Handle(ctx, commit); err == nil || source.SessionOpen() {
-		t.Fatalf("a failed pending open holds no session: err=%v open=%v", err, source.SessionOpen())
+	if err := source.Handle(ctx, commit); err == nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a failed pending open holds no session: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
 	failOpen = false
-	if err := source.Handle(ctx, commit); err != nil || !source.SessionOpen() {
-		t.Fatalf("an opened session is live: err=%v open=%v", err, source.SessionOpen())
+	if err := source.Handle(ctx, commit); err != nil || source.LastPollCapacity() != 1 {
+		t.Fatalf("an opened and polled session reports its capacity: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
 	failed := source.source
 	failOpen = true
-	if err := source.replace(ctx, failed, true); !errors.Is(err, errScaleSetOpen) || source.SessionOpen() {
-		t.Fatalf("a released session whose replacement failed is not live: err=%v open=%v", err, source.SessionOpen())
+	if err := source.replace(ctx, failed, true); !errors.Is(err, errScaleSetOpen) || source.LastPollCapacity() != 0 {
+		t.Fatalf("a released session loses its offer proof: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
 	failOpen = false
-	if err := source.replace(ctx, failed, true); err != nil || !source.SessionOpen() {
-		t.Fatalf("a replaced session is live: err=%v open=%v", err, source.SessionOpen())
+	if err := source.replace(ctx, failed, true); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a replacement session must first poll: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
-	if err := source.Suspend(ctx); err != nil || source.SessionOpen() {
-		t.Fatalf("a suspended binding holds no session: err=%v open=%v", err, source.SessionOpen())
+	if err := source.Handle(ctx, commit); err != nil || source.LastPollCapacity() != 1 {
+		t.Fatalf("replacement session poll: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
-	if err := source.Resume(ctx); err != nil || !source.SessionOpen() {
-		t.Fatalf("a resumed binding is live: err=%v open=%v", err, source.SessionOpen())
+	if err := source.Suspend(ctx); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a suspended binding cannot offer: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
-	if err := source.Close(ctx); err != nil || source.SessionOpen() {
-		t.Fatalf("a closed binding holds no session: err=%v open=%v", err, source.SessionOpen())
+	if err := source.Resume(ctx); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a resumed session must first poll: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Handle(ctx, commit); err != nil || source.LastPollCapacity() != 1 {
+		t.Fatalf("resumed session poll: err=%v capacity=%d", err, source.LastPollCapacity())
+	}
+	if err := source.Close(ctx); err != nil || source.LastPollCapacity() != 0 {
+		t.Fatalf("a closed binding cannot offer: err=%v capacity=%d", err, source.LastPollCapacity())
 	}
 }
 

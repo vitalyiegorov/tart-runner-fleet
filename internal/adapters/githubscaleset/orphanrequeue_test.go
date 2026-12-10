@@ -106,7 +106,7 @@ func TestIssue520FreshRunGatesAndCancelBeforeRerun(t *testing.T) {
 			if scenario == "invalid candidate" {
 				job.ID = 0
 			}
-			outcome, err := observer.RequeueOrphan(context.Background(), job, func(w string, _ []string) bool { return scenario == "excluded" && w == "farm" }, scenario != "observe" && scenario != "dynamic observe" && scenario != "disabled observe")
+			outcome, err := observer.RequeueOrphan(context.Background(), job, func(w string, _ []string) bool { return scenario == "excluded" && w == "farm" }, func() bool { return true }, scenario != "observe" && scenario != "dynamic observe" && scenario != "disabled observe")
 			if (err != nil) != (scenario == "read failure" || scenario == "workflow error" || scenario == "workflow malformed") {
 				t.Fatalf("outcome=%s err=%v", outcome, err)
 			}
@@ -218,7 +218,7 @@ func TestOrphanRequeuePartialFailuresNeverProceed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			outcome, err := observer.RequeueOrphan(ctx, WorkflowJob{OrphanBefore: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), ID: 42, RunID: 420, RunAttempt: 1, Repository: Repository{Owner: "owner", Name: "repo"}}, func(string, []string) bool { return false }, true)
+			outcome, err := observer.RequeueOrphan(ctx, WorkflowJob{OrphanBefore: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), ID: 42, RunID: 420, RunAttempt: 1, Repository: Repository{Owner: "owner", Name: "repo"}}, func(string, []string) bool { return false }, func() bool { return true }, true)
 			if failure == "poll attempt" && outcome != "rerun" {
 				t.Fatalf("lost attempt charge: %s", outcome)
 			}
@@ -299,7 +299,7 @@ func TestOrphanFinalEvidenceAndResume(t *testing.T) {
 			if scenario == "resume" || scenario == "resume live" {
 				job.ResumeOrphan = true
 			}
-			outcome, err := o.RequeueOrphan(ctx, job, func(string, []string) bool { return false }, true)
+			outcome, err := o.RequeueOrphan(ctx, job, func(string, []string) bool { return false }, func() bool { return true }, true)
 			switch scenario {
 			case "final read failure":
 				if err == nil || posts != 0 {
@@ -356,7 +356,7 @@ func TestOrphanResumeRejectsUncertainOrActiveAttempt(t *testing.T) {
 				}
 				return response(200, fmt.Sprintf(`{"id":%d,"run_attempt":%d,"status":%q,"conclusion":%q}`, id, attempt, status, conclusion), ""), nil
 			})})
-			outcome, err := o.RequeueOrphan(context.Background(), WorkflowJob{ResumeOrphan: true, RunID: 420, RunAttempt: 2, Repository: Repository{Owner: "o", Name: "r"}}, func(string, []string) bool { return false }, scenario != "observe")
+			outcome, err := o.RequeueOrphan(context.Background(), WorkflowJob{ResumeOrphan: true, RunID: 420, RunAttempt: 2, Repository: Repository{Owner: "o", Name: "r"}}, nil, nil, scenario != "observe")
 			if posts != 0 {
 				t.Fatal("unsafe rerun")
 			}
@@ -431,7 +431,7 @@ func TestOrphanResumeTerminalAndAdvancedAttempts(t *testing.T) {
 			if scenario == "cap" || scenario == "resume cap" {
 				job.RunAttempt = 3
 			}
-			outcome, err := o.RequeueOrphan(context.Background(), job, func(string, []string) bool { return false }, true)
+			outcome, err := o.RequeueOrphan(context.Background(), job, func(string, []string) bool { return false }, func() bool { return true }, true)
 			want := "noop"
 			if strings.HasPrefix(scenario, "advanced") {
 				want = "rerun"
@@ -481,7 +481,7 @@ func TestOrphanFinalReadsAndCancelShareDeadline(t *testing.T) {
 		}
 		return response(200, `{"id":420,"name":"build","run_attempt":1,"status":"queued"}`, ""), nil
 	})})
-	_, err := o.RequeueOrphan(context.Background(), WorkflowJob{ID: 42, RunID: 420, RunAttempt: 1, OrphanBefore: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Repository: Repository{Owner: "o", Name: "r"}}, func(string, []string) bool { return false }, true)
+	_, err := o.RequeueOrphan(context.Background(), WorkflowJob{ID: 42, RunID: 420, RunAttempt: 1, OrphanBefore: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Repository: Repository{Owner: "o", Name: "r"}}, func(string, []string) bool { return false }, func() bool { return true }, true)
 	if err != nil || lists != 4 {
 		t.Fatalf("lists=%d err=%v", lists, err)
 	}

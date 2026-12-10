@@ -2,6 +2,7 @@ package simulation_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,15 +18,18 @@ type orphanBrokerRecovery struct {
 	denied bool
 }
 
-func (b *orphanBrokerRecovery) RequeueOrphan(_ context.Context, _ githubscaleset.WorkflowJob, excluded func(string, []string) bool, act bool) (string, error) {
+func (b *orphanBrokerRecovery) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, excluded func(string, []string) bool, canCancel func() bool, act bool) (string, error) {
 	if b.denied {
 		return "permission_denied", nil
 	}
-	if excluded("build", []string{"large"}) {
+	if !job.ResumeOrphan && excluded("build", []string{"large"}) {
 		return "held", nil
 	}
 	if !act {
 		return "would_requeue", nil
+	}
+	if !job.ResumeOrphan && !canCancel() {
+		return "held", nil
 	}
 	b.calls++
 	if b.world.arrive("a/repo", "large", "push") == nil {
@@ -211,9 +215,11 @@ func TestIssue520OrphanRecoveryWaitsForOpenGateInsteadOfStranding(t *testing.T) 
 	w := newWorld(t, cfg, trace)
 	defer w.close()
 	var binding app.Binding
-	for _, b := range cfg.Bindings {
+	var bindingIndex int
+	for i, b := range cfg.Bindings {
 		if b.Profile.ID == "large" {
 			binding = b
+			bindingIndex = i
 		}
 	}
 	// Track the single unassigned REST job as GitHub sees it across reruns.
@@ -245,15 +251,17 @@ func TestIssue520OrphanRecoveryWaitsForOpenGateInsteadOfStranding(t *testing.T) 
 			return "rerun", nil
 		},
 	}
+	var lastPollCapacity int
 	recovery := app.OrphanRecovery{
 		Config:      config.OrphanRequeue{Mode: "act"},
-		CanOffer:    func(b app.Binding) bool { return w.advertisement.Offering(b.StoreKey) },
+		CanOffer:    func(b app.Binding) bool { return w.advertisement.Offering(b.StoreKey, lastPollCapacity) },
 		AuditMaxAge: 2 * time.Minute,
 		Store:       w.store,
 		API:         broker,
 	}
 
 	for w.tick = 1; w.tick <= w.trace.Ticks; w.tick++ {
+		lastPollCapacity = w.advertisedCapacity(bindingIndex)
 		w.now = simEpoch.Add(time.Duration(w.tick) * simTick)
 		w.applyTraceEvents()
 		w.advancePhysics()
@@ -276,8 +284,19 @@ func TestIssue520OrphanRecoveryWaitsForOpenGateInsteadOfStranding(t *testing.T) 
 					Labels: binding.ScaleSetLabels, ObservedAt: w.now, Fresh: true,
 				}},
 			}
-			if _, err := recovery.Reconcile(w.ctx, coordinator, []app.Binding{binding}, snapshot, 10*time.Minute); err != nil {
+			findings, err := recovery.Reconcile(w.ctx, coordinator, []app.Binding{binding}, snapshot, 10*time.Minute)
+			if err != nil {
 				t.Fatal(err)
+			}
+			// Tick 104 reopens the gate, but the outstanding poll still advertises
+			// only the held capacity it started with while the gate was closed.
+			if w.tick == 104 {
+				if next := w.advertisedCapacity(bindingIndex); lastPollCapacity != 0 || next <= lastPollCapacity {
+					t.Fatalf("fixture did not reopen the gate during a zero-capacity poll: last=%d next=%d", lastPollCapacity, next)
+				}
+				if totalReruns != 0 || !strings.Contains(strings.Join(findings, " "), "awaiting open gate") {
+					t.Fatalf("recovery acted before a new poll advertised a free slot: reruns=%d findings=%v", totalReruns, findings)
+				}
 			}
 		}
 	}
@@ -297,9 +316,12 @@ type orphanAttemptBroker struct {
 	onRerun func(githubscaleset.WorkflowJob) (string, error)
 }
 
-func (b *orphanAttemptBroker) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, _ func(string, []string) bool, act bool) (string, error) {
+func (b *orphanAttemptBroker) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, _ func(string, []string) bool, canCancel func() bool, act bool) (string, error) {
 	if !act {
 		return "would_requeue", nil
+	}
+	if !job.ResumeOrphan && !canCancel() {
+		return "held", nil
 	}
 	return b.onRerun(job)
 }

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,7 +76,7 @@ type requeueAPI struct {
 	dynamic  bool
 }
 
-func (a *requeueAPI) RequeueOrphan(_ context.Context, _ githubscaleset.WorkflowJob, excluded func(string, []string) bool, act bool) (string, error) {
+func (a *requeueAPI) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, excluded func(string, []string) bool, canCancel func() bool, act bool) (string, error) {
 	a.attempts++
 	if a.dynamic {
 		return "not_rerunnable", nil
@@ -82,11 +84,14 @@ func (a *requeueAPI) RequeueOrphan(_ context.Context, _ githubscaleset.WorkflowJ
 	if a.denied {
 		return "permission_denied", nil
 	}
-	if a.running || excluded(a.workflow, []string{"Maestro"}) {
+	if !job.ResumeOrphan && (a.running || excluded(a.workflow, []string{"Maestro"})) {
 		return "held", nil
 	}
 	if !act {
 		return "would_requeue", nil
+	}
+	if !job.ResumeOrphan && !canCancel() {
+		return "held", nil
 	}
 	a.calls++
 	return "rerun", nil
@@ -196,7 +201,7 @@ func (s failingRequeueStore) FinishOrphanRequeue(ctx context.Context, r operatio
 
 type failingRequeueAPI struct{}
 
-func (failingRequeueAPI) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, bool) (string, error) {
+func (failingRequeueAPI) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, func() bool, bool) (string, error) {
 	return "", context.Canceled
 }
 func TestOrphanRecoveryErrorsFailClosed(t *testing.T) {
@@ -350,7 +355,7 @@ type resumeResultAPI struct {
 	err     error
 }
 
-func (a resumeResultAPI) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, bool) (string, error) {
+func (a resumeResultAPI) RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, func() bool, bool) (string, error) {
 	return a.outcome, a.err
 }
 
@@ -493,7 +498,7 @@ func TestIssue526AuditRequestFailureStaysClosed(t *testing.T) {
 
 type issue526RecoveryAPI struct{ runs []int64 }
 
-func (a *issue526RecoveryAPI) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, _ func(string, []string) bool, _ bool) (string, error) {
+func (a *issue526RecoveryAPI) RequeueOrphan(_ context.Context, job githubscaleset.WorkflowJob, _ func(string, []string) bool, _ func() bool, _ bool) (string, error) {
 	a.runs = append(a.runs, job.RunID)
 	if job.RunID == 420 {
 		return "not_rerunnable", nil
@@ -597,5 +602,88 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 	other.Profile.ID = "different"
 	if r.jobOffering([]Binding{binding, other}, job) {
 		t.Fatal("ambiguous bindings reported offering")
+	}
+}
+
+type orphanActionToken struct{ githubscaleset.TokenSourceFunc }
+
+func (orphanActionToken) ActionsWrite(context.Context) (bool, error) { return true, nil }
+
+type orphanHTTPFunc func(*http.Request) (*http.Response, error)
+
+func (f orphanHTTPFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestIssue520OfferClosesDuringFinalGitHubReads(t *testing.T) {
+	for _, phase := range []string{"final workflow read", "cancel token"} {
+		t.Run(phase, func(t *testing.T) {
+			now := restShareEpoch
+			job := restJob(42, time.Hour)
+			binding := sharedLabelBinding(1)
+			offering, checkedWorkflow := true, false
+			observer, err := githubscaleset.NewObserver(githubscaleset.ObserverConfig{
+				BaseURL: "https://api.test",
+				Tokens: orphanActionToken{func(context.Context) (string, error) {
+					if checkedWorkflow && phase == "cancel token" {
+						offering = false
+					}
+					return "test", nil
+				}},
+				HTTP: orphanHTTPFunc(func(req *http.Request) (*http.Response, error) {
+					if req.Method != http.MethodGet {
+						t.Fatalf("offer closed before cancel, sent %s %s", req.Method, req.URL.Path)
+					}
+					var body string
+					switch req.URL.Path {
+					case "/repos/owner/repo/actions/runs/420":
+						body = `{"id":420,"workflow_id":99,"name":"build","run_attempt":1,"status":"queued"}`
+					case "/repos/owner/repo/actions/runs/420/jobs":
+						body = `{"jobs":[{"id":42,"name":"Maestro","status":"queued","created_at":"2020-01-01T00:00:00Z"}]}`
+					case "/repos/owner/repo/actions/workflows/99":
+						offering, checkedWorkflow = phase == "cancel token", true
+						body = `{"state":"active"}`
+					default:
+						t.Fatalf("unexpected GET %s", req.URL.Path)
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ledger := &requeueMemory{}
+			r := OrphanRecovery{Config: config.OrphanRequeue{Mode: "act"}, Store: ledger, API: observer,
+				CanOffer: func(Binding) bool { return offering }}
+			c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now },
+				AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: binding.ScaleSetID, Fresh: true}}}
+			findings, err := r.Reconcile(context.Background(), c, []Binding{binding}, fakeQueueSnapshot{jobs: []githubscaleset.WorkflowJob{job}}, 15*time.Minute)
+			if err != nil || !checkedWorkflow || len(ledger.records) != 1 || ledger.records[0].Outcome != "held" ||
+				!strings.Contains(strings.Join(findings, " "), "awaiting open gate") {
+				t.Fatalf("workflow checked=%v ledger=%v findings=%v err=%v", checkedWorkflow, ledger.records, findings, err)
+			}
+		})
+	}
+}
+
+func TestIssue520OldAssignmentRequestsRecoveryAudit(t *testing.T) {
+	now := restShareEpoch
+	binding := sharedLabelBinding(1)
+	job := restJob(42, 17*time.Minute)
+	snapshot := fakeQueueSnapshot{jobs: []githubscaleset.WorkflowJob{job}}
+	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now },
+		AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: binding.ScaleSetID, Fresh: true, Assigned: 1,
+			ObservedAt: now.Add(-10 * time.Minute)}}}
+	requests := 0
+	api := &requeueAPI{}
+	r := OrphanRecovery{Config: config.OrphanRequeue{Mode: "act"}, AuditMaxAge: 2 * time.Minute, Store: &requeueMemory{}, API: api,
+		RequestAudit: func(context.Context) error { requests++; return nil }}
+	ctx := context.Background()
+	findings, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 15*time.Minute)
+	if err != nil || requests != 1 || api.attempts != 0 || !strings.Contains(strings.Join(findings, " "), "awaiting fresh audit") {
+		t.Fatalf("requests=%d attempts=%d findings=%v err=%v", requests, api.attempts, findings, err)
+	}
+	// Doctor still trusts the assignment under its own freshness window.
+	diagnosis, err := c.UndeliveredJobs(ctx, []Binding{binding}, snapshot, 15*time.Minute)
+	if err != nil || len(diagnosis) != 0 {
+		t.Fatalf("Doctor diagnosis=%v err=%v", diagnosis, err)
 	}
 }

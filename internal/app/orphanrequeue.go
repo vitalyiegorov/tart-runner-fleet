@@ -17,12 +17,12 @@ type OrphanRequeueStore interface {
 	FinishOrphanRequeue(context.Context, operations.OrphanRequeue) error
 }
 type OrphanRequeueAPI interface {
-	RequeueOrphan(context.Context, githubscaleset.WorkflowJob, func(string, []string) bool, bool) (string, error)
+	RequeueOrphan(ctx context.Context, job githubscaleset.WorkflowJob, excluded func(string, []string) bool, canCancel func() bool, act bool) (string, error)
 }
 type OrphanRecovery struct {
 	RequestAudit func(context.Context) error
-	// CanOffer reports whether a local binding currently has an open session and
-	// open admission gate (issue #520). A queued orphan is cancelled only while
+	// CanOffer reports whether a local binding currently offers a free slot
+	// (issue #520). A queued orphan is cancelled only while
 	// one of its matching bindings can offer; a run this node already cancelled
 	// is resumed regardless, because nothing else will. Nil assumes offering.
 	CanOffer    func(Binding) bool
@@ -77,7 +77,7 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			if !claimed {
 				continue
 			}
-			outcome, actionErr := r.API.RequeueOrphan(ctx, githubscaleset.WorkflowJob{ResumeOrphan: true, RunID: record.RunID, RunAttempt: record.RunAttempt, Repository: githubscaleset.Repository{Owner: parts[0], Name: parts[1]}}, func(string, []string) bool { return false }, true)
+			outcome, actionErr := r.API.RequeueOrphan(ctx, githubscaleset.WorkflowJob{ResumeOrphan: true, RunID: record.RunID, RunAttempt: record.RunAttempt, Repository: githubscaleset.Repository{Owner: parts[0], Name: parts[1]}}, nil, nil, true)
 			if outcome != "rerun" && outcome != "noop" && outcome != "permission_denied" && outcome != "not_rerunnable" {
 				outcome = "cancelled_not_rerun"
 			}
@@ -91,7 +91,8 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			return findings, actionErr
 		}
 	}
-	candidates, needAudit, err := c.classifyOrphans(ctx, bindings, snapshot, r.Config.Threshold(slo))
+	threshold := r.Config.Threshold(slo)
+	candidates, needAudit, err := c.classifyOrphans(ctx, bindings, snapshot, threshold, r.AuditMaxAge)
 	if err != nil {
 		return findings, err
 	}
@@ -103,10 +104,12 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 			continue
 		}
 		rows := append([]ScaleSetAssignment(nil), c.AuditedAssignments...)
+		now := c.now()
+		crossedAt := job.CreatedAt.Add(threshold)
 		for i := range rows {
-			rows[i].Fresh = rows[i].Fresh && recoveryAuditFresh(rows[i].ObservedAt, c.now(), job.CreatedAt.Add(r.Config.Threshold(slo)), r.AuditMaxAge)
+			rows[i].Fresh = rows[i].freshForRecovery(now, crossedAt, r.AuditMaxAge)
 		}
-		if reason := orphanOwner(rows, bindings, snapshot, job, c.now().Sub(job.CreatedAt), r.Config.Threshold(slo), r.Config.Cooldown()); reason != "" {
+		if reason := orphanOwner(rows, bindings, snapshot, job, now.Sub(job.CreatedAt), threshold, r.Config.Cooldown()); reason != "" {
 			findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: %s", repo, job.RunID, reason))
 			if reason == "awaiting fresh audit" && !auditRequested && r.RequestAudit != nil {
 				auditRequested = true
@@ -126,8 +129,13 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		if !claimed {
 			continue
 		}
-		job.OrphanBefore = c.now().Add(-r.Config.Threshold(slo))
-		outcome, actionErr := r.API.RequeueOrphan(ctx, job, excluded, r.Config.Mode == "act")
+		job.OrphanBefore = c.now().Add(-threshold)
+		offerClosed := false
+		canCancel := func() bool {
+			offerClosed = !r.jobOffering(bindings, job)
+			return !offerClosed
+		}
+		outcome, actionErr := r.API.RequeueOrphan(ctx, job, excluded, canCancel, r.Config.Mode == "act")
 		if actionErr != nil && outcome == "" {
 			outcome = "failed"
 		}
@@ -138,7 +146,11 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		if err := finishErr; err != nil {
 			return findings, err
 		}
-		findings = append(findings, fmt.Sprintf("orphan requeue %s run %d job %d age %.0fm: %s", repo, job.RunID, job.ID, c.now().Sub(job.CreatedAt).Minutes(), outcome))
+		detail := outcome
+		if offerClosed {
+			detail = "awaiting open gate"
+		}
+		findings = append(findings, fmt.Sprintf("orphan requeue %s run %d job %d age %.0fm: %s", repo, job.RunID, job.ID, c.now().Sub(job.CreatedAt).Minutes(), detail))
 		if outcome == "permission_denied" {
 			findings = append(findings, "grant Actions: write to the GitHub App; recovery paused for one hour")
 			break

@@ -22,9 +22,13 @@ type ScaleSetAssignment struct {
 	Fresh      bool
 }
 
+func (row ScaleSetAssignment) freshForRecovery(now, threshold time.Time, maxAge time.Duration) bool {
+	return row.Fresh && recoveryAuditFresh(row.ObservedAt, now, threshold, maxAge)
+}
+
 // orphanCandidates is the shared ADR 0098 predicate; REST cannot identify concurrency holds.
 func (c DemandCoordinator) orphanCandidates(ctx context.Context, bindings []Binding, snapshot GitHubQueueSnapshot, slo time.Duration) ([]githubscaleset.WorkflowJob, error) {
-	candidates, _, err := c.classifyOrphans(ctx, bindings, snapshot, slo)
+	candidates, _, err := c.classifyOrphans(ctx, bindings, snapshot, slo, 0)
 	return candidates, err
 }
 
@@ -32,14 +36,14 @@ func (c DemandCoordinator) orphanCandidates(ctx context.Context, bindings []Bind
 // bindings into ADR 0098 candidates (every matching audited set fresh and
 // assigned=0, no local vouched demand) and jobs whose audit coverage is missing
 // or stale while no local demand vouches for them (issue #520).
-func (c DemandCoordinator) classifyOrphans(ctx context.Context, bindings []Binding, snapshot GitHubQueueSnapshot, slo time.Duration) (candidates, needAudit []githubscaleset.WorkflowJob, err error) {
-	if snapshot == nil || slo <= 0 {
+func (c DemandCoordinator) classifyOrphans(ctx context.Context, bindings []Binding, snapshot GitHubQueueSnapshot, threshold, auditMaxAge time.Duration) (candidates, needAudit []githubscaleset.WorkflowJob, err error) {
+	if snapshot == nil || threshold <= 0 {
 		return nil, nil, nil
 	}
 	now := c.now()
 	readings := map[int64]map[string]bool{}
 	for _, job := range snapshot.QueuedJobs() {
-		if job.Status != "queued" || !job.QueueTimeExact || job.CreatedAt.IsZero() || now.Sub(job.CreatedAt) < slo {
+		if job.Status != "queued" || !job.QueueTimeExact || job.CreatedAt.IsZero() || now.Sub(job.CreatedAt) < threshold {
 			continue
 		}
 		matched, err := matchingBindings(bindings, job)
@@ -50,8 +54,9 @@ func (c DemandCoordinator) classifyOrphans(ctx context.Context, bindings []Bindi
 			continue
 		}
 		allUnassigned, anyIncomplete, locallyVouched := true, false, false
+		crossedAt := job.CreatedAt.Add(threshold)
 		for _, binding := range matched {
-			unassigned, complete := c.auditStatus(*binding, job.Labels)
+			unassigned, complete := c.auditStatus(*binding, job.Labels, now, crossedAt, auditMaxAge)
 			if !complete {
 				anyIncomplete = true
 			}
@@ -105,7 +110,7 @@ func (c DemandCoordinator) UndeliveredJobs(ctx context.Context, bindings []Bindi
 // in the audit, so a healthy sibling backlog never triggers an out-of-cycle
 // audit even beside a stale row. Otherwise a missing or stale matching row
 // leaves complete=false.
-func (c DemandCoordinator) auditStatus(binding Binding, labels []string) (unassigned, complete bool) {
+func (c DemandCoordinator) auditStatus(binding Binding, labels []string, now, threshold time.Time, auditMaxAge time.Duration) (unassigned, complete bool) {
 	local, stale, assigned := false, false, false
 	for _, row := range c.AuditedAssignments {
 		if !strings.EqualFold(row.Scope, binding.Scope) {
@@ -114,7 +119,7 @@ func (c DemandCoordinator) auditStatus(binding Binding, labels []string) (unassi
 		if row.ID != binding.ScaleSetID && !containsFold(labels, row.Name) && !advertisesEveryRoutingLabel(row.Labels, labels) {
 			continue
 		}
-		if !row.Fresh {
+		if !row.freshForRecovery(now, threshold, auditMaxAge) {
 			stale = true
 			continue
 		}

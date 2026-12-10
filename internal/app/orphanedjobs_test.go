@@ -125,7 +125,7 @@ func TestOrphanAuditFreshAssignmentOutranksAStaleRow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return restShareEpoch }, AuditedAssignments: test.rows}
 			candidates, needAudit, err := c.classifyOrphans(context.Background(), []Binding{sharedLabelBinding(1)},
-				fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{job}}, time.Minute)
+				fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{job}}, time.Minute, 0)
 			if err != nil || len(candidates) != 0 || (len(needAudit) == 1) != test.wantAudit {
 				t.Fatalf("candidates=%v needAudit=%v err=%v, want audit=%v", candidates, needAudit, err, test.wantAudit)
 			}

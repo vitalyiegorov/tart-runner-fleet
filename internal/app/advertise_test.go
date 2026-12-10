@@ -290,26 +290,26 @@ func TestResidualAdvertisementKeepsTheLastReadyView(t *testing.T) {
 	if absent.Capacity(18, 2) != 2 {
 		t.Fatal("no advertisement advertises the configured capacity")
 	}
-	if !absent.Offering(18) {
-		t.Fatal("nil advertisement must report offering")
+	if absent.Offering(18, 2) {
+		t.Fatal("no headroom observation cannot prove a free slot")
 	}
 	var fresh ResidualAdvertisement
-	if fresh.Offering(18) {
+	if fresh.Offering(18, 1) {
 		t.Fatal("unobserved advertisement must not report offering")
 	}
 	fresh.Observe(TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}, Headroom: []ScaleSetHeadroom{
 		{StoreKey: 1, Gated: true},
 	}}, nil)
-	if fresh.Offering(1) {
+	if fresh.Offering(1, 1) {
 		t.Fatal("gated scale set must not report offering")
 	}
 	fresh.Observe(TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}, Headroom: []ScaleSetHeadroom{
 		{StoreKey: 2, Stranded: true},
 		{StoreKey: 3},
 	}}, nil)
-	if fresh.Offering(2) || !fresh.Offering(3) || fresh.Offering(99) {
+	if fresh.Offering(2, 1) || !fresh.Offering(3, 1) || fresh.Offering(99, 1) {
 		t.Fatalf("Offering(stranded=%v open=%v unknown=%v), want false true false",
-			fresh.Offering(2), fresh.Offering(3), fresh.Offering(99))
+			fresh.Offering(2, 1), fresh.Offering(3, 1), fresh.Offering(99, 1))
 	}
 	// Issue #520: a tick that cannot replace the view keeps it for the
 	// advertisement, but it is no longer a current offer. Orphan recovery acts
@@ -324,7 +324,7 @@ func TestResidualAdvertisementKeepsTheLastReadyView(t *testing.T) {
 	} {
 		fresh.Observe(TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}, Headroom: []ScaleSetHeadroom{{StoreKey: 3}}}, nil)
 		fresh.Observe(tick.result, tick.err)
-		if fresh.Offering(3) {
+		if fresh.Offering(3, 1) {
 			t.Fatalf("after %s the last view is stale and must not report offering", name)
 		}
 		if fresh.Capacity(3, 2) != 1 {
