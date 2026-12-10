@@ -92,6 +92,57 @@ func TestAPendingBindingOpensItsSessionOnALaterPoll(t *testing.T) {
 	}
 }
 
+// TestASessionIsOpenOnlyWhileTheBindingHoldsALiveSession is issue #520: orphan
+// recovery cancels a queued run only while a matching binding can receive the
+// attempt the rerun creates. A binding whose startup open timed out, one whose
+// replacement failed after the old session was released, a suspended one and a
+// closed one hold no session GitHub can hand that attempt to.
+func TestASessionIsOpenOnlyWhileTheBindingHoldsALiveSession(t *testing.T) {
+	var opens atomic.Int32
+	failOpen := true
+	source, err := newRecoveringScaleSetSource(recoveringScaleSetConfig{pending: true,
+		open: func(context.Context) (scaleSetSource, error) {
+			opens.Add(1)
+			if failOpen {
+				return nil, brokerTimeout()
+			}
+			return &successfulSessionSource{}, nil
+		}, limiter: make(chan struct{}, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	commit := func(context.Context, githubscaleset.Demand) error { return nil }
+	if source.SessionOpen() {
+		t.Fatal("a binding whose startup open timed out holds no session")
+	}
+	if err := source.Handle(ctx, commit); err == nil || source.SessionOpen() {
+		t.Fatalf("a failed pending open holds no session: err=%v open=%v", err, source.SessionOpen())
+	}
+	failOpen = false
+	if err := source.Handle(ctx, commit); err != nil || !source.SessionOpen() {
+		t.Fatalf("an opened session is live: err=%v open=%v", err, source.SessionOpen())
+	}
+	failed := source.source
+	failOpen = true
+	if err := source.replace(ctx, failed, true); !errors.Is(err, errScaleSetOpen) || source.SessionOpen() {
+		t.Fatalf("a released session whose replacement failed is not live: err=%v open=%v", err, source.SessionOpen())
+	}
+	failOpen = false
+	if err := source.replace(ctx, failed, true); err != nil || !source.SessionOpen() {
+		t.Fatalf("a replaced session is live: err=%v open=%v", err, source.SessionOpen())
+	}
+	if err := source.Suspend(ctx); err != nil || source.SessionOpen() {
+		t.Fatalf("a suspended binding holds no session: err=%v open=%v", err, source.SessionOpen())
+	}
+	if err := source.Resume(ctx); err != nil || !source.SessionOpen() {
+		t.Fatalf("a resumed binding is live: err=%v open=%v", err, source.SessionOpen())
+	}
+	if err := source.Close(ctx); err != nil || source.SessionOpen() {
+		t.Fatalf("a closed binding holds no session: err=%v open=%v", err, source.SessionOpen())
+	}
+}
+
 // A binding deferred on a timeout can later reach GitHub and be refused. That
 // refusal is permanent, so the binding stops opening sessions and every later
 // poll reports the same failure instead of asking the broker again each tick.

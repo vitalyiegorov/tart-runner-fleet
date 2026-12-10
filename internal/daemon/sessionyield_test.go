@@ -262,7 +262,12 @@ type fakeYieldSource struct {
 	resumeErr  error
 	suspends   int
 	resumes    int
+	// noSession is a binding holding no live broker session: never opened,
+	// abandoned, or released by a replacement that failed to open.
+	noSession bool
 }
+
+func (f *fakeYieldSource) SessionOpen() bool { return !f.suspended && !f.noSession }
 
 func (f *fakeYieldSource) Suspend(context.Context) error {
 	f.suspends++

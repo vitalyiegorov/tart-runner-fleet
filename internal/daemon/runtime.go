@@ -457,6 +457,16 @@ func (s *recoveringScaleSetSource) Resume(ctx context.Context) error {
 	return nil
 }
 
+// SessionOpen reports whether this binding holds a live broker session GitHub
+// can hand work to. A binding whose first open is still pending or was
+// abandoned, one whose replacement failed after the old session was released,
+// and a suspended or closed one hold none (issue #520).
+func (s *recoveringScaleSetSource) SessionOpen() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.closed && !s.suspended && s.source != nil && !s.released
+}
+
 // Suspended reports whether this binding is currently withdrawn.
 func (s *recoveringScaleSetSource) Suspended() bool {
 	s.mu.RLock()
@@ -2275,13 +2285,16 @@ func membershipMode(mode reconcile.Mode, cfg config.Config) membership.Mode {
 // polled into a failure this node caused itself.
 // bindingCanOffer reports whether this node currently holds an open session and
 // open admission gate for binding, so orphan recovery does not cancel and rerun
-// a job into zero capacity during an ongoing outage (issue #520).
+// a job into zero capacity during an ongoing outage (issue #520). The session
+// must be live -- not merely unsuspended -- and the offer measured by the latest
+// tick; a binding with no source at all fails closed.
 func bindingCanOffer(yieldState *sessionYieldState, memberSources map[membership.Key]yieldableSource,
 	advertiser *app.ResidualAdvertisement, binding app.Binding) bool {
 	if yieldState.Yielded() {
 		return false
 	}
-	if source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]; source != nil && source.Suspended() {
+	source, ok := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(interface{ SessionOpen() bool })
+	if !ok || !source.SessionOpen() {
 		return false
 	}
 	return advertiser.Offering(binding.StoreKey)

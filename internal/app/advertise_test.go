@@ -311,6 +311,26 @@ func TestResidualAdvertisementKeepsTheLastReadyView(t *testing.T) {
 		t.Fatalf("Offering(stranded=%v open=%v unknown=%v), want false true false",
 			fresh.Offering(2), fresh.Offering(3), fresh.Offering(99))
 	}
+	// Issue #520: a tick that cannot replace the view keeps it for the
+	// advertisement, but it is no longer a current offer. Orphan recovery acts
+	// on an offer only while the latest tick measured it.
+	for name, tick := range map[string]struct {
+		result TickResult
+		err    error
+	}{
+		"a failed tick":         {err: errors.New("store")},
+		"a blocked plan":        {result: TickResult{Plan: scheduler.Plan{Status: scheduler.PlanBlockedObservation}}},
+		"a ready tick, unsized": {result: TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}}},
+	} {
+		fresh.Observe(TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady}, Headroom: []ScaleSetHeadroom{{StoreKey: 3}}}, nil)
+		fresh.Observe(tick.result, tick.err)
+		if fresh.Offering(3) {
+			t.Fatalf("after %s the last view is stale and must not report offering", name)
+		}
+		if fresh.Capacity(3, 2) != 1 {
+			t.Fatalf("after %s the advertisement still keeps the last view", name)
+		}
+	}
 }
 
 // TestResidualAdvertisementHoldsTheGateThroughBriefOpenings is issue #483's

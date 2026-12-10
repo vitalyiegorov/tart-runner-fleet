@@ -139,6 +139,9 @@ type ResidualAdvertisement struct {
 	mu       sync.Mutex
 	headroom map[int64]ScaleSetHeadroom
 	gate     RefusalEpisode
+	// current is the latest tick having replaced the view. A tick that could
+	// not keeps the view for Capacity, but Offering no longer vouches for it.
+	current bool
 }
 
 // RefusalEpisode is a host's refusal to admit with its brief reopenings folded
@@ -195,7 +198,13 @@ func (e *RefusalEpisode) Since() time.Time { return e.since }
 // configured maximum exactly when the node was least able to run it (issue
 // #397).
 func (a *ResidualAdvertisement) Observe(result TickResult, err error) {
-	if a == nil || err != nil || result.Plan.Status != scheduler.PlanReady || len(result.Headroom) == 0 {
+	if a == nil {
+		return
+	}
+	if err != nil || result.Plan.Status != scheduler.PlanReady || len(result.Headroom) == 0 {
+		a.mu.Lock()
+		a.current = false
+		a.mu.Unlock()
 		return
 	}
 	// Every row carries the same node-wide gate (hostHealthy), so any one of
@@ -214,6 +223,7 @@ func (a *ResidualAdvertisement) Observe(result TickResult, err error) {
 		view[row.StoreKey] = row
 	}
 	a.headroom = view
+	a.current = true
 }
 
 // Capacity is what one scale set advertises on its next poll.
@@ -227,10 +237,12 @@ func (a *ResidualAdvertisement) Capacity(storeKey int64, configured int) int {
 	return AdvertisedCapacity(configured, row, known)
 }
 
-// Offering reports whether the latest observed tick leaves this scale set open
-// to accept new work (neither host-gated nor macOS-stranded). Before the first
-// ready tick it returns false so orphan recovery waits for observed host health
-// instead of requeuing into a closed gate (issue #520).
+// Offering reports whether the latest tick leaves this scale set open to accept
+// new work (neither host-gated nor macOS-stranded). Before the first ready tick,
+// and after any tick that could not replace the view, it returns false: the
+// advertisement keeps the last view, but orphan recovery cancels a run only on
+// an offer the latest tick measured, never into a gate it could not observe
+// (issue #520).
 func (a *ResidualAdvertisement) Offering(storeKey int64) bool {
 	if a == nil {
 		return true
@@ -238,7 +250,7 @@ func (a *ResidualAdvertisement) Offering(storeKey int64) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	row, known := a.headroom[storeKey]
-	return known && !row.Gated && !row.Stranded
+	return known && a.current && !row.Gated && !row.Stranded
 }
 
 // scaleSetHeadroom computes every binding's headroom from the inputs this tick

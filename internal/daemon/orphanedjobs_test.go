@@ -276,6 +276,24 @@ func TestBindingCanOfferRequiresOpenSessionAndOpenGate(t *testing.T) {
 	if !bindingCanOffer(yieldState, sources, advertiser, binding) {
 		t.Fatal("open session and open gate did not report offering")
 	}
+	// Issue #520: a binding without a live broker session -- startup creation
+	// timed out and it is still pending, or a replacement failed to open --
+	// cannot receive the attempt a rerun creates, so it does not offer.
+	source.noSession = true
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("binding without an open session reported offering")
+	}
+	source.noSession = false
+	if bindingCanOffer(yieldState, map[membership.Key]yieldableSource{}, advertiser, binding) {
+		t.Fatal("binding without any session source reported offering")
+	}
+	// A tick that could not plan leaves the last view stale: no current offer.
+	advertiser.Observe(app.TickResult{}, errors.New("store"))
+	if bindingCanOffer(yieldState, sources, advertiser, binding) {
+		t.Fatal("stale headroom after a failed tick reported offering")
+	}
+	advertiser.Observe(app.TickResult{Plan: scheduler.Plan{Status: scheduler.PlanReady},
+		Headroom: []app.ScaleSetHeadroom{{StoreKey: 11}}}, nil)
 	// Suspended binding (membership exclusion) returns false.
 	source.suspended = true
 	if bindingCanOffer(yieldState, sources, advertiser, binding) {

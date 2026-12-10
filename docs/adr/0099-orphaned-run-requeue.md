@@ -126,8 +126,12 @@ during ADR 0096's reopen window), macOS-stranded, or withdrawn re-orphans the
 new attempt into zero capacity, consuming the two-attempt lifetime cap and
 permanently stranding the run once `run_attempt >= 3`. Cancelling a queued
 orphan therefore requires at least one matching local binding to be actively
-offering (`!yielded`, `!suspended`, and observed `!Gated && !Stranded`),
-reporting `awaiting open gate` otherwise.
+offering, reporting `awaiting open gate` otherwise. Offering means the node is
+not yielded; the binding holds a live broker session (not suspended, not a
+startup open still pending or abandoned, not released by a replacement that
+failed to open, not closed); and the latest scheduler tick measured it
+`!Gated && !Stranded`. A tick that cannot plan keeps the last view for the
+advertisement (issue #397) but does not vouch for an offer here.
 
 A `cancelled_not_rerun` resume is not gated. The run is already cancelled, so it
 is no longer queued and no node's recovery sees it as an orphan, and the ledger
