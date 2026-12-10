@@ -54,14 +54,21 @@ func TestAdvertisedCapacityOnlyLowersAndNeverBelowWhatIsHeld(t *testing.T) {
 		{"a stranded set still keeps work already assigned", 4, ScaleSetHeadroom{Held: 1, Stranded: true}, true, 1},
 		{"a stranded busy set keeps what it holds", 4, ScaleSetHeadroom{Held: 2, Placed: 2, Stranded: true}, true, 2},
 		{"a stranded set configured at zero stays at zero", 0, ScaleSetHeadroom{Held: 1, Stranded: true}, true, 0},
-		// Issue #535: when a node's residual can immediately start >= 2 instances
-		// of the set's profile, advertising Placed+NodeFit strictly outbids a
-		// slot-full node's standing offer of one on GitHub's broker.
-		{"an idle multi-slot node outbids a full node's standing offer", 4, ScaleSetHeadroom{NodeFit: 3}, true, 3},
-		{"a busy spacious node advertises Placed plus NodeFit", 6, ScaleSetHeadroom{Held: 1, Placed: 1, NodeFit: 2}, true, 3},
-		{"NodeFit stays clamped to configured capacity", 2, ScaleSetHeadroom{NodeFit: 6}, true, 2},
-		{"a gated set suppresses NodeFit", 4, ScaleSetHeadroom{Held: 1, Placed: 1, NodeFit: 3, Gated: true}, true, 1},
-		{"a stranded set suppresses NodeFit", 4, ScaleSetHeadroom{Held: 1, Placed: 1, NodeFit: 3, Stranded: true}, true, 1},
+		// Issue #535: a node whose residual can start two or more of the set's
+		// profile bids one above the standing offer on every set the division
+		// gave a share, so it outbids a slot-full node's free slot of one. The
+		// bid is bounded: one extra per set holding a share, never the node's
+		// whole residual per set (ADR 0076, issue #397).
+		{"an idle multi-slot node outbids a full node's standing offer", 4, ScaleSetHeadroom{Fit: 1, NodeFit: 3}, true, 2},
+		{"a set holding no share keeps the standing offer of one", 4, ScaleSetHeadroom{NodeFit: 3}, true, 1},
+		{"the bid is one extra, never the whole residual", 6, ScaleSetHeadroom{Fit: 1, NodeFit: 6}, true, 2},
+		{"a share of two already outbids", 4, ScaleSetHeadroom{Fit: 2, NodeFit: 3}, true, 2},
+		{"a busy spacious node bids one above what it holds", 6, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 2}, true, 3},
+		{"work waiting spends the bid", 6, ScaleSetHeadroom{Held: 2, Placed: 1, Fit: 1, NodeFit: 3}, true, 3},
+		{"a node with one slot left keeps the old offer", 4, ScaleSetHeadroom{Fit: 1, NodeFit: 1}, true, 1},
+		{"the bid stays under the configured ceiling", 1, ScaleSetHeadroom{Fit: 1, NodeFit: 6}, true, 1},
+		{"a gated set suppresses the bid", 4, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 3, Gated: true}, true, 1},
+		{"a stranded set suppresses the bid", 4, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 3, Stranded: true}, true, 2},
 	}
 	for _, tc := range cases {
 		if got := AdvertisedCapacity(tc.configured, tc.headroom, tc.known); got != tc.want {
@@ -150,6 +157,9 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 func TestScaleSetHeadroomSharesOneResidualAcrossTheNodesSets(t *testing.T) {
 	now := time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC)
 	in := headroomInput(domain.Fresh([]domain.Instance{}, now))
+	// The node admits, so the advertisement below is the ungated offer the
+	// bound is about (a gated node offers only what it holds).
+	in.Host.Value.Pressure = domain.HostPressure{AdmissionAllowed: true}
 	profile := domain.Profile{ID: "small", Route: "tiered", Platform: domain.PlatformLinux}
 	bindings := []Binding{
 		{StoreKey: 1, ScaleSetID: 1, Scope: "fleet", Targets: []string{"a/repo"}, Profile: profile},
@@ -161,15 +171,24 @@ func TestScaleSetHeadroomSharesOneResidualAcrossTheNodesSets(t *testing.T) {
 	if len(rows) != len(bindings) {
 		t.Fatalf("every set is sized: %+v", rows)
 	}
-	offered := 0
+	offered, advertisedFree := 0, 0
 	for _, row := range rows {
 		offered += row.Fit
-		if row.NodeFit != 4 {
-			t.Fatalf("each small set on an idle 4-slot node reports NodeFit=4, got %+v", row)
+		// Issue #535 bids one above the standing offer on an idle node, and that
+		// is the whole of it: beyond its share a set is offered at most the one
+		// standing slot (ADR 0082), never the node's residual once per set.
+		free := AdvertisedCapacity(4, row, true) - row.Held
+		if free > row.Fit+1 {
+			t.Fatalf("a set is advertised %d free on a share of %d; at most its share plus one standing slot: %+v", free, row.Fit, row)
 		}
+		advertisedFree += free
 	}
 	if offered != 4 {
 		t.Fatalf("the sets are offered %d beyond what they hold in total, want the residual of 4 once: %+v", offered, rows)
+	}
+	if limit := 4 + len(rows); advertisedFree > limit {
+		t.Fatalf("the sets advertise %d free in total, want at most the residual of 4 plus one standing slot per set (%d): %+v",
+			advertisedFree, limit, rows)
 	}
 }
 

@@ -111,7 +111,9 @@ const (
 	// beyond what they hold, added up over every set of one macOS profile, never
 	// exceeds what that profile's MaxActive can still start. It is issue #397's
 	// oracle: before it every set was offered the node's whole residual, and no
-	// property counted the offers of two sets together.
+	// property counted the offers of two sets together. What they advertise
+	// beyond what they hold may exceed that by one standing slot per set and no
+	// more (ADR 0082, issue #535).
 	findingOverOffer findingKind = "over_offer"
 	// findingInodeAdmission is property (u): no spawn is planned against a host
 	// whose guest-storage filesystem has no free inode. It is issue #423's
@@ -895,17 +897,32 @@ func identityUniquenessChecker() checker {
 // whose bound is a count; a Linux bound would have to re-derive the residual
 // envelope, which is the arithmetic under test. It does not cross that
 // boundary.
+//
+// The shares are not what GitHub acts on; the advertised capacity is. So the
+// oracle also judges what each set actually advertises beyond what it holds,
+// through the production AdvertisedCapacity: added over every set of the
+// profile, it may exceed that same limit by at most one standing slot per set
+// (ADR 0082, and the one-extra bid of issue #535 that ADR amends). Judging the
+// shares alone let #535's first formula, which advertised the node's whole
+// residual on every set, pass with every share in bound.
 func overOfferChecker(cfg worldConfig) checker {
 	return func(_ *world, observation tickObservation) []finding {
 		if observation.Headroom == nil {
 			return nil
 		}
-		offered := map[domain.ProfileID]int{}
+		offered, advertised, sets := map[domain.ProfileID]int{}, map[domain.ProfileID]int{}, map[domain.ProfileID]int{}
 		for _, row := range observation.Headroom {
 			for _, binding := range cfg.Bindings {
-				if binding.StoreKey == row.StoreKey {
-					offered[binding.Profile.ID] += row.Fit
+				if binding.StoreKey != row.StoreKey {
+					continue
 				}
+				configured := binding.Capacity
+				if configured <= 0 {
+					configured = cfg.Scheduler.LinuxCapacity.Slots
+				}
+				offered[binding.Profile.ID] += row.Fit
+				advertised[binding.Profile.ID] += max(0, app.AdvertisedCapacity(configured, row, true)-row.Held)
+				sets[binding.Profile.ID]++
 			}
 		}
 		incarnated := map[domain.DemandKey]bool{}
@@ -931,10 +948,16 @@ func overOfferChecker(cfg worldConfig) checker {
 					spoken++
 				}
 			}
-			if limit := max(0, max(1, definition.MaxActive)-spoken); total > limit {
+			limit := max(0, max(1, definition.MaxActive)-spoken)
+			if total > limit {
 				findings = append(findings, finding{Kind: findingOverOffer, Tick: observation.Tick,
 					Detail: fmt.Sprintf("%s sets offered %d beyond what they hold; MaxActive %d leaves %d (%d spoken for)",
 						profile, total, definition.MaxActive, limit, spoken)})
+			}
+			if free := advertised[profile]; free > limit+sets[profile] {
+				findings = append(findings, finding{Kind: findingOverOffer, Tick: observation.Tick,
+					Detail: fmt.Sprintf("%s sets advertise %d free beyond what they hold; MaxActive %d leaves %d (%d spoken for) plus one standing slot for each of %d sets",
+						profile, free, definition.MaxActive, limit, spoken, sets[profile])})
 			}
 		}
 		return findings

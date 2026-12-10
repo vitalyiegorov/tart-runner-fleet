@@ -29,10 +29,11 @@ type ScaleSetHeadroom struct {
 	Fit int
 	// NodeFit is how many more instances of this set's profile the node's
 	// current residual envelope can start immediately, from
-	// scheduler.ProfileHeadroom. When NodeFit >= 2, a set with no work waiting
-	// advertises above a full node's standing offer of one so GitHub's broker
-	// places incoming work on idle siblings instead of breaking ties onto a
-	// slot-full node (issue #535).
+	// scheduler.ProfileHeadroom. When NodeFit >= 2, a set holding a share bids
+	// one above the standing offer, so GitHub's broker prefers this node over a
+	// slot-full sibling whose standing offer is one (issue #535). It is a bid,
+	// never an offer: NodeFit is the whole residual, and offering it on every set
+	// is the over-offer ADR 0076 removed.
 	NodeFit int
 	// Placed is the part of Held that already has a guest on this node. Held
 	// beyond it is work waiting for one, which is what the standing offer of
@@ -69,6 +70,16 @@ type ScaleSetHeadroom struct {
 // full node gains at most one job per set it cannot start yet. A set
 // configured at zero still advertises zero.
 //
+// A node whose residual can start two or more of the set's vector bids one
+// above that standing offer on every set the division gave a share (issue
+// #535). Shares alone leave an idle multi-slot node serving a dozen sets at a
+// share of at most one per set, which ties a slot-full sibling's standing offer
+// of one, and GitHub broke the tie onto the full node for 20-55 minutes. The
+// bid is bounded so it cannot become the over-offer ADR 0076 removed: one extra
+// slot, only on a set holding a share, so the node is offered at most its
+// residual once more in total -- never the whole residual on every set. A node
+// with one slot left, or none, keeps exactly the offer above.
+//
 // A gated node keeps no standing offer (issue #428, ADR 0084). It cannot start
 // what the free slot attracts, and a job assigned to it waits there while a
 // sibling serving the same labels may be idle. It advertises exactly what it
@@ -94,7 +105,11 @@ func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) i
 	if !headroom.Gated {
 		offered += max(0, headroom.Fit)
 		if !headroom.Stranded {
-			offered = max(offered, max(0, headroom.Placed)+max(1, headroom.NodeFit))
+			bid := 0
+			if headroom.NodeFit >= 2 {
+				bid = min(1, max(0, headroom.Fit))
+			}
+			offered = max(offered, max(0, headroom.Placed)+1+bid)
 		}
 	}
 	return max(0, min(configured, offered))
