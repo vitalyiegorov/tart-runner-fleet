@@ -463,7 +463,13 @@ floor 5%)`. A `totalInodes` of 0 means the filesystem has no fixed inode limit
 It is not an unread value. A daemon older than this field also reports 0.
 
 A `swap reserve` refusal reads `node is admitting no work: swap reserve (swap 0
-MiB free, floor 1024)`. No swap margin is rendered for a host whose
+MiB free, floor 1024)`.
+
+`stalled assignments` is an additive `admissionReason` value (issue #558,
+[ADR 0105](adr/0105-a-node-whose-guests-stop-starting-jobs-holds.md)). It is not a
+host guardrail: the node refuses new work because its guests registered but never
+started two different jobs it took. The row reads `node is admitting no work:
+stalled assignments`, followed by the nearest guardrail margin. No swap margin is rendered for a host whose
 `swapTotalMiB` is 0 or below the `minFreeSwapMb` floor.
 
 The field is additive and absent on daemons that predate it, and absence is

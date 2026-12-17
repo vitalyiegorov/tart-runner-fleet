@@ -87,12 +87,17 @@ func (p EmptyExitPolicy) RetryAt(exits EmptyExits) time.Time {
 	if !p.Exceeded(exits) {
 		return exits.Last
 	}
-	hold := p.Base
-	for range exits.Count - p.Tolerated - 1 {
-		if hold >= p.Cap {
+	return exits.Last.Add(doubledWithin(p.Base, p.Cap, exits.Count-p.Tolerated-1))
+}
+
+// doubledWithin is base doubled the given number of times, never past ceiling.
+func doubledWithin(base, ceiling time.Duration, doublings int) time.Duration {
+	length := base
+	for range doublings {
+		if length >= ceiling {
 			break
 		}
-		hold *= 2
+		length *= 2
 	}
-	return exits.Last.Add(min(hold, p.Cap))
+	return min(length, ceiling)
 }

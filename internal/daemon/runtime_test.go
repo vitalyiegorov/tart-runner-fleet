@@ -506,7 +506,7 @@ func testDependencies(t *testing.T) dependencies {
 	d.validateLocalHost = func(cfg config.Config) error {
 		return app.ValidateLocalHost(cfg, "darwin", os.Stat, func() (string, error) { return "26.5", nil })
 	}
-	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
 		return runtimeInventory{}
 	}
 	d.listen = func(_, _ string) (net.Listener, error) { return newFakeListener(), nil }
@@ -524,7 +524,7 @@ func TestRunObserveAndShadow(t *testing.T) {
 			ready := make(chan struct{})
 			var readyOnce sync.Once
 			var recovery app.RecoveryObserver
-			d.inventory = func(_ runtimeStore, _ config.Config, observer app.RecoveryObserver, _ *updateDrainController) app.Inventory {
+			d.inventory = func(_ runtimeStore, _ config.Config, observer app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 				recovery = observer
 				return notifyingInventory{ready: ready, once: &readyOnce}
 			}
@@ -635,7 +635,7 @@ func TestRunReportsRedactedScaleSetCleanupFailure(t *testing.T) {
 	d := testDependencies(t)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &readyOnce}
 	}
 	brokerFailure := errors.New("private broker response")
@@ -880,7 +880,7 @@ func TestRunCanaryAndAuthorityAreArmed(t *testing.T) {
 			ready := make(chan struct{})
 			var readyOnce sync.Once
 			var recovery app.RecoveryObserver
-			d.inventory = func(_ runtimeStore, _ config.Config, observer app.RecoveryObserver, _ *updateDrainController) app.Inventory {
+			d.inventory = func(_ runtimeStore, _ config.Config, observer app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 				recovery = observer
 				return notifyingInventory{ready: ready, once: &readyOnce}
 			}
@@ -935,7 +935,7 @@ func TestRunAuthorityStartsDurableOperationWorker(t *testing.T) {
 	d := testDependencies(t)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &readyOnce}
 	}
 	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
@@ -1066,7 +1066,7 @@ func TestProductionInventoryWiresEveryConfiguredHostGuard(t *testing.T) {
 	cfg.Guards = config.Guards{MinFreeDiskGiB: 70, MinFreeInodePercent: 4.5, MinAvailableMemoryMiB: 1536, MaxSwapUsedMiB: 3072,
 		MinFreeSwapMiB: 768, SwapOutPagesPerSecond: 2.5, SwapOutHardPagesPerSecond: 600, MemoryStallPercent: 20, MaxLoadAverage: 8.5,
 		MinCPUIdlePercent: 7.5}
-	production, ok := newDependencies("darwin").inventory(nil, cfg, nil, nil).(app.ProductionInventory)
+	production, ok := newDependencies("darwin").inventory(nil, cfg, nil, nil, nil).(app.ProductionInventory)
 	if !ok {
 		t.Fatal("production inventory adapter type changed")
 	}
@@ -1084,7 +1084,7 @@ func TestProductionInventoryWiresEveryConfiguredHostGuard(t *testing.T) {
 func TestProductionInventoryWiresPressureMemoryAccounting(t *testing.T) {
 	cfg := config.Default()
 	cfg.Guards.PressureMemoryAccounting = true
-	production, ok := newDependencies("darwin").inventory(nil, cfg, nil, nil).(app.ProductionInventory)
+	production, ok := newDependencies("darwin").inventory(nil, cfg, nil, nil, nil).(app.ProductionInventory)
 	if !ok {
 		t.Fatal("production inventory adapter type changed")
 	}
@@ -1097,7 +1097,7 @@ func TestProductionInventoryWiresPressureMemoryAccounting(t *testing.T) {
 	}
 
 	cfg.Guards.PressureMemoryAccounting = false
-	legacy := newDependencies("darwin").inventory(nil, cfg, nil, nil).(app.ProductionInventory).Host.(*macos.Probe)
+	legacy := newDependencies("darwin").inventory(nil, cfg, nil, nil, nil).(app.ProductionInventory).Host.(*macos.Probe)
 	if legacy.PressureAccounting {
 		t.Fatal("legacy configuration enabled pressure accounting")
 	}
@@ -1261,7 +1261,7 @@ func TestDefaultDependenciesAndHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if d.inventory(store, config.Default(), nil, nil) == nil {
+	if d.inventory(store, config.Default(), nil, nil, nil) == nil {
 		t.Fatal("nil inventory")
 	}
 	if _, err := d.loadKey(ctx, "tart-runner-fleet-test-missing", "none", ""); err == nil {
@@ -1577,7 +1577,7 @@ func TestRunMultiScopeUsesCorrectInstallationAndStoreKeys(t *testing.T) {
 	d := testDependencies(t)
 	ready := make(chan struct{})
 	var once sync.Once
-	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &once}
 	}
 	var mu sync.Mutex
@@ -1869,7 +1869,7 @@ func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 	d := testDependencies(t)
 	ready := make(chan struct{})
 	var once sync.Once
-	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController) app.Inventory {
+	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &once}
 	}
 	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
@@ -2268,7 +2268,7 @@ func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
 
 	ready := make(chan struct{})
 	var once sync.Once
-	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &once}
 	}
 	ctx, cancel := context.WithCancel(context.Background())

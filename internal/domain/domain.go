@@ -247,6 +247,11 @@ type Instance struct {
 	// candidate regardless of age. Fail-closed default false when the demand
 	// evidence cannot be read.
 	JobInactive bool
+	// JobStarted reports that the durable demand bound to a powered Running
+	// instance was read and shows its job started. It is JobInactive's positive
+	// counterpart: both are false when the demand cannot be read, so an unread job
+	// is neither idle nor running (ADR 0105).
+	JobStarted bool
 	// OccupiedSince is when the instance began holding its resource vector: the
 	// instant its durable row was created, because a planned instance already
 	// charges the host envelope (see ConsumesHostResources) whether or not its VM

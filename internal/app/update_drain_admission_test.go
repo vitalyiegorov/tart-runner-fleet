@@ -12,13 +12,13 @@ import (
 // (ADR 0048, issues #230 and #282).
 func TestUpdateDrainRefusesAdmissionOnAnOtherwiseHealthyHost(t *testing.T) {
 	serving := hostObservation(productionSnapshot(), configuredCapacity(), productionGuards(), false,
-		domain.Resources{}, false)
+		domain.Resources{}, "")
 	if !serving.Value.Pressure.AdmissionAllowed {
 		t.Fatalf("fixture host is not admitting: %q", serving.Value.Pressure.AdmissionReason)
 	}
 
 	draining := hostObservation(productionSnapshot(), configuredCapacity(), productionGuards(), false,
-		domain.Resources{}, true)
+		domain.Resources{}, updateDrainReason)
 	if draining.Value.Pressure.AdmissionAllowed {
 		t.Fatal("a draining node kept admitting: the instances it waits on would be replaced forever")
 	}
@@ -34,7 +34,7 @@ func TestUpdateDrainRefusesAdmissionOnAnOtherwiseHealthyHost(t *testing.T) {
 func TestUpdateDrainDoesNotOverwriteARealPressureRefusal(t *testing.T) {
 	snapshot := productionSnapshot()
 	snapshot.FreeDiskGB = 1
-	refused := hostObservation(snapshot, configuredCapacity(), productionGuards(), false, domain.Resources{}, true)
+	refused := hostObservation(snapshot, configuredCapacity(), productionGuards(), false, domain.Resources{}, updateDrainReason)
 	if refused.Value.Pressure.AdmissionAllowed {
 		t.Fatal("a host under its disk reserve admitted")
 	}

@@ -257,7 +257,7 @@ tick (issue #436). The lines look like this:
 the live guests and the memory they reserve beside the host's physical and
 available memory and its swap, so a refusal can be read against overcommit
 (`hostMemoryMiB=0` is a total the probe did not read). The reason can be
-any refusal in the table above, or `update drain`. A daemon that starts with
+any refusal in the table above, `update drain`, or `stalled assignments`. A daemon that starts with
 the gate closed logs the closure, and one that starts with it open logs
 nothing. A tick on which the host could not be observed is not an edge.
 `hostPressure.admissionSince` in `fleet status --output json` is when the
@@ -406,8 +406,11 @@ seconds between refusals offers no slot and no residual
 job is assigned to no set. A gate that opens later does not reliably place it:
 ADR 0082 records jobs that stayed queued for over 90 minutes after capacity
 returned. If the job is still queued once a matching node has been admitting for
-a few minutes, re-run it. An
-`update drain` keeps the slot. On a node that also runs macOS guests, a Linux
+a few minutes, re-run it. A node holding for `stalled assignments` (its guests registered but never started
+two different jobs it took, [ADR 0105](adr/0105-a-node-whose-guests-stop-starting-jobs-holds.md),
+issue #558) is gated the same way for up to an hour, so the jobs go to a sibling. An
+`update drain` keeps the slot, unless the node is also holding: the hold then names
+itself and the node stays gated. On a node that also runs macOS guests, a Linux
 set keeps the slot only if its vector could start here once every Linux guest
 and queued Linux job on the node has finished. macOS guests and queued macOS
 work stay charged. On the Mac mini (10 CPU budget), two maestro guests hold 8

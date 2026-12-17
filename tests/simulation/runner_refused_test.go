@@ -65,10 +65,12 @@ func (w *world) signalled(name string) bool {
 	return false
 }
 
-// TestARefusedImageRetriesAtThePerDemandRateAndIsNamed is the accepted trade-off in
-// numbers. Nothing bounds a refused image as such, because exits cannot tell it from
-// dispatch elsewhere: it launches at the per-demand retry rate, and that is the replay's
-// count. What changed is that the outage has a name by the end of the first deadline.
+// TestARefusedImageRetriesAtThePerDemandRateAndIsNamed is the trade-off in numbers.
+// Exits cannot tell a refused image from dispatch elsewhere, so ADR 0094 bounds it only
+// per demand, which replayed at 28 guests. Stalled assignments on two jobs with nothing
+// running here can (ADR 0105): the node holds, and the replay launches 12, one wave of
+// guests at the start and one probe wave after each of the first two holds. The
+// outage has a name by the end of the first deadline either way.
 func TestARefusedImageRetriesAtThePerDemandRateAndIsNamed(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
@@ -79,8 +81,8 @@ func TestARefusedImageRetriesAtThePerDemandRateAndIsNamed(t *testing.T) {
 	}
 	launched := w.linuxSpawns()
 	t.Logf("a refused image launched %d guests in two simulated hours across 12 jobs", launched)
-	if launched > 28 {
-		t.Fatalf("a refused image launched %d guests in two hours: past even the per-demand rate", launched)
+	if launched > 12 {
+		t.Fatalf("a refused image launched %d guests in two hours: the stalled-assignment hold no longer bounds it", launched)
 	}
 	for _, name := range []string{domain.SignalImageNotReceivingJobs, domain.SignalRunnerVersionRefused} {
 		if !w.signalled(name) {

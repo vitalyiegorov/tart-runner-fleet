@@ -20,11 +20,11 @@ func TestHostHealthyIsAFreshObservationWhoseGuardrailsPass(t *testing.T) {
 		observation domain.Observation[domain.Host]
 		want        bool
 	}{
-		"healthy":         {hostObservation(productionSnapshot(), configuredCapacity(), productionGuards(), false, domain.Resources{}, false), true},
-		"update drain":    {hostObservation(productionSnapshot(), configuredCapacity(), productionGuards(), false, domain.Resources{}, true), true},
-		"pressured":       {hostObservation(pressured, configuredCapacity(), productionGuards(), false, domain.Resources{}, false), false},
-		"pressured drain": {hostObservation(pressured, configuredCapacity(), productionGuards(), false, domain.Resources{}, true), false},
-		"stale":           {hostObservation(stale, configuredCapacity(), productionGuards(), false, domain.Resources{}, false), false},
+		"healthy":         {hostObservation(productionSnapshot(), configuredCapacity(), productionGuards(), false, domain.Resources{}, ""), true},
+		"update drain":    {hostObservation(productionSnapshot(), configuredCapacity(), productionGuards(), false, domain.Resources{}, updateDrainReason), true},
+		"pressured":       {hostObservation(pressured, configuredCapacity(), productionGuards(), false, domain.Resources{}, ""), false},
+		"pressured drain": {hostObservation(pressured, configuredCapacity(), productionGuards(), false, domain.Resources{}, updateDrainReason), false},
+		"stale":           {hostObservation(stale, configuredCapacity(), productionGuards(), false, domain.Resources{}, ""), false},
 		"unavailable":     {domain.Unavailable[domain.Host]("host probe unavailable"), false},
 		"stale value":     {domain.Stale(domain.Host{Pressure: domain.HostPressure{AdmissionAllowed: true}}, time.Unix(1, 0), "old"), false},
 	} {
