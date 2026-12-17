@@ -172,6 +172,12 @@ everything a refusal already does:
   (`TestIssue558AOnePlatformFaultPausesTheOtherWhileItIsIdle`: a refused Linux image,
   12 Linux jobs, five macOS jobs spread over two hours) every macOS job runs, and
   the longest waits 32.5 minutes. Before this rule, macOS was unaffected.
+- **A fault upstream of every node holds every node.** A GitHub-side dispatch
+  incident that stalls guests everywhere at once holds each node, and they escalate
+  together with no sibling to serve. Once GitHub recovers, the fleet can stay closed
+  for the rest of the current hold (up to 60 minutes); before this rule, ADR 0094's
+  15-minute per-demand backoff bounded that wait. A job starting on any node in a
+  probe window ends that node's hold at once.
 - **Observe and shadow modes compute the hold** as they compute an update drain, and
   publish the refusal. They perform no effects, so it changes nothing there.
 - **`fleet.v1`**: `stalled assignments` is a new, additive `admissionReason` value.
