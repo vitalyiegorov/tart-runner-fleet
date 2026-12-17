@@ -231,11 +231,11 @@ class ReserveHysteresis(Fixture):
 
         def free(*_):
             reads.append(self.frozen())
-            return int(50 * 1024**3)
+            return int(self.RESERVE * 1024**3) - 32 * KIB
 
         with mock.patch.object(time, "sleep", lambda *_: seen.append(self.frozen())):
             code = self.run_in_process(free=free, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=self.RESERVE,
-                                       margin_gib=self.MARGIN, floor_gib=self.FLOOR, settle_seconds=1)
+                                       floor_gib=self.RESERVE, settle_seconds=1)
         self.assertEqual(code, 1)
         self.assertFalse(old.exists())
         self.assertTrue(seen and all(seen), "the settle wait ran on a writable directory")
