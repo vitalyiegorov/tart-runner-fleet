@@ -62,7 +62,11 @@ crashed once. The production logs from 2026-11-01 to 2026-12-17 show one to four
 day on the Mac mini and the MacBook. So the rule asks for more than one:
 
 - **Two different jobs.** A single job's repeated stalls are that job's affair and
-  stay under ADR 0094's per-demand backoff.
+  stay under ADR 0094's per-demand backoff. "Different" means different runner
+  requests, as that backoff counts them: GitHub can re-issue one queued job under a
+  new request (Budgie PR #597), and then one job stalling twice counts as two. Both
+  were still runners this node took that never started, so the evidence still points
+  at the node, and the logical job identity lives only in the demand store.
 - **Within 30 minutes.** The background rate is far sparser.
 - **Nothing running on this node.** A `running` instance whose demand shows an
   active job is a job this node started, which proves its guests can reach GitHub.
@@ -110,9 +114,12 @@ everything a refusal already does:
   hold repeats the evidence that started it, whenever its deadline falls: during
   the hold, on the tick it ends, or later because the guest registered late or the
   assignment timeout is longer than the hold. A guest of unknown age counts for
-  nothing. A record lives as long as its reclaim is still planned, so a reclaim the
-  scheduler plans again tick after tick (its commit failed) is one stall, however
-  long it lasts.
+  nothing. A stall is dated by its guest's own assignment deadline, so a reclaim the
+  scheduler plans again tick after tick (its commit failed), or again after a tick an
+  unavailable observation blocked, is one stall with one date however long it lasts.
+  A job running here refutes every stall dated before it, so reclaims still planned
+  when that job ends are not new evidence either. A tick whose plan an observation
+  blocked feeds the hold nothing.
 - **A false first hold costs 15 minutes**, the same cap ADR 0094 accepts for one
   job. A false hold that follows an earlier one, with no job run between them, can
   last 30 minutes and then 60, because it escalates. Any job running here lifts it.

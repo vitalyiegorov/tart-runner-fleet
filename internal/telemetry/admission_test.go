@@ -3,6 +3,8 @@ package telemetry
 import (
 	"strings"
 	"testing"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 )
 
 // studioPressure is the mac studio at the moment of the 2026-08-25 incident:
@@ -267,7 +269,7 @@ func TestMetricsPublishTheSwapTotal(t *testing.T) {
 // `fleet status` and fail the admission row, or the hold is the silent refusal
 // issue #286 exists to forbid.
 func TestAStalledAssignmentHoldIsAPublishableReason(t *testing.T) {
-	held := HostPressureMetric{AvailableMemoryMiB: 20_000, FreeDiskGiB: 76, AdmissionReason: "stalled assignments"}
+	held := HostPressureMetric{AvailableMemoryMiB: 20_000, FreeDiskGiB: 76, AdmissionReason: domain.StallHoldAdmissionReason}
 	health, _ := newTestHealth(t)
 	if err := health.SetHostPressure(held); err != nil {
 		t.Fatalf("a stalled-assignment hold was refused: %v", err)

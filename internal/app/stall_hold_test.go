@@ -51,7 +51,7 @@ func TestStallHoldFactsComeFromThePlan(t *testing.T) {
 	demand := domain.DemandKey{Repo: "budgie-at/budgie", RunID: 1, Attempt: 1, JobID: 7}
 	taken := now.Add(-20 * time.Minute)
 	instances := []domain.Instance{
-		{ID: "stalled", Demand: demand, State: domain.InstanceAssigned, OccupiedSince: taken},
+		{ID: "stalled", Demand: demand, State: domain.InstanceAssigned, OccupiedSince: taken, AssignedSince: taken.Add(time.Minute)},
 		{ID: "idle", State: domain.InstanceAssigned},
 	}
 	plan := scheduler.Plan{Operations: []scheduler.Operation{
@@ -59,18 +59,19 @@ func TestStallHoldFactsComeFromThePlan(t *testing.T) {
 		{Kind: scheduler.OperationDrain, Instance: "idle", LingeringRunner: true},
 		{Kind: scheduler.OperationDrain, Instance: "gone", StalledAssignment: true},
 	}}
-	facts := stallHoldFacts(now, plan, instances)
-	if facts.JobRunning || len(facts.Stalled) != 1 || facts.Stalled[0] != (domain.StalledAssignment{Instance: "stalled", Demand: demand, Taken: taken}) {
+	facts := stallHoldFacts(now, 15*time.Minute, plan, instances)
+	if facts.JobRunning || len(facts.Stalled) != 1 || facts.Stalled[0] != (domain.StalledAssignment{Instance: "stalled", Demand: demand, Taken: taken,
+		At: taken.Add(time.Minute + 15*time.Minute)}) {
 		t.Fatalf("facts = %+v", facts)
 	}
 	idle := append(instances, domain.Instance{ID: "aborted", State: domain.InstanceRunning, Power: domain.InstancePowerRunning, JobInactive: true},
 		domain.Instance{ID: "unread", State: domain.InstanceRunning, Power: domain.InstancePowerUnknown})
-	if stallHoldFacts(now, plan, idle).JobRunning {
+	if stallHoldFacts(now, 15*time.Minute, plan, idle).JobRunning {
 		t.Fatal("a Running instance whose job is inactive (an aborted recovery drain), or whose power is unread so its job " +
 			"was never checked, proves nothing ran")
 	}
 	instances = append(instances, domain.Instance{ID: "busy", State: domain.InstanceRunning, Power: domain.InstancePowerRunning})
-	if !stallHoldFacts(now, plan, instances).JobRunning {
+	if !stallHoldFacts(now, 15*time.Minute, plan, instances).JobRunning {
 		t.Fatal("a Running instance is a job this node started")
 	}
 }

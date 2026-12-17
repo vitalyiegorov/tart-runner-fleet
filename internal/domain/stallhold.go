@@ -12,6 +12,9 @@ type StalledAssignment struct {
 	// Taken is when the node took the guest: its durable row's creation. Zero is
 	// unknown.
 	Taken time.Time
+	// At is when it reached its assignment deadline. It is the guest's own, so a
+	// reclaim planned again on any later tick is still the same stall.
+	At time.Time
 }
 
 // StallHoldAdmissionReason is the admission refusal a stalled-assignment hold
@@ -38,9 +41,10 @@ type StallHoldPolicy struct {
 // as EmptyExitBackoff is not.
 //
 // Base matches EmptyExitBackoff's cap, the longest the fleet will keep a job from a
-// runner on evidence that might be wrong. A false hold therefore costs a node's
-// queue at most what ADR 0094 already accepts for one job, and any job running here
-// ends it at once.
+// runner on evidence that might be wrong. A false first hold therefore costs a node's
+// queue what ADR 0094 already accepts for one job. One that follows an earlier hold,
+// with no job run between them, escalates to 30 and then 60 minutes. Any job running
+// here ends it at once.
 var StalledAssignmentHold = StallHoldPolicy{MinDemands: 2, Window: 30 * time.Minute, Base: 15 * time.Minute, Cap: time.Hour}
 
 // StallHoldFacts is one tick's evidence.
@@ -69,7 +73,10 @@ type StallHold struct {
 	// holds counts the holds since a job last ran here, which sets the next length.
 	holds        int
 	since, until time.Time
-	holding      bool
+	// cleared is when a job was last seen running here. A stall dated before it is
+	// refuted by that job, however long its reclaim stays planned.
+	cleared time.Time
+	holding bool
 }
 
 // Observe folds one tick into the hold. It is total: the same facts in the same
@@ -80,7 +87,7 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 	}
 	if facts.JobRunning {
 		h.stalls, h.holds, h.holding = nil, 0, false
-		h.since, h.until = time.Time{}, time.Time{}
+		h.since, h.until, h.cleared = time.Time{}, time.Time{}, facts.At
 		return
 	}
 	if h.holding {
@@ -96,21 +103,15 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 	if h.stalls == nil {
 		h.stalls = map[string]stallRecord{}
 	}
-	// A reclaim is planned again every tick until its drain runs, so a record lives
-	// as long as its reclaim is still planned: the same stall never counts afresh.
-	planned := make(map[string]bool, len(facts.Stalled))
+	// A reclaim is planned again every tick until its drain runs. It carries its own
+	// deadline, so however often or late it is seen again it is the same stall.
 	for _, stalled := range facts.Stalled {
-		planned[stalled.Instance] = true
-		if _, seen := h.stalls[stalled.Instance]; !seen {
-			h.stalls[stalled.Instance] = stallRecord{demand: stalled.Demand, at: facts.At, taken: stalled.Taken}
-		}
+		h.stalls[stalled.Instance] = stallRecord{demand: stalled.Demand, at: stalled.At, taken: stalled.Taken}
 	}
 	demands := map[DemandKey]bool{}
 	for instance, record := range h.stalls {
-		if record.at.After(facts.At) || facts.At.Sub(record.at) > h.Policy.Window {
-			if !planned[instance] {
-				delete(h.stalls, instance)
-			}
+		if record.at.After(facts.At) || facts.At.Sub(record.at) > h.Policy.Window || record.at.Before(h.cleared) {
+			delete(h.stalls, instance)
 			continue
 		}
 		// After a hold only a guest taken once it ended is the probe. A guest taken

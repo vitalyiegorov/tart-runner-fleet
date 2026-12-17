@@ -321,7 +321,10 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 		Demands: domain.Fresh(waiting, now), Instances: instances, Host: host, Prior: prior}, held, undelivered)
 	applied, err := (reconcile.Controller{Store: e.Store, ControllerID: e.ControllerID, Mode: e.Mode, Profiles: e.Config.Profiles, Images: e.Images}).Commit(ctx, plan, "", now)
 	mode, _ := domain.DeriveHostMode(instances.Value)
-	e.StallHold.Observe(stallHoldFacts(now, plan, instances.Value))
+	// A plan an observation blocked says nothing about stalls or running jobs (Rule 4).
+	if plan.Status == scheduler.PlanReady {
+		e.StallHold.Observe(stallHoldFacts(now, e.Config.AssignedTimeout, plan, instances.Value))
+	}
 	return TickResult{At: now, Plan: plan, Applied: applied, Demands: append([]domain.Demand(nil), demands...), Queues: queues, ScopeQueues: scopeQueues,
 			ScopeInstances: ScaleSetInstances(e.Bindings, instances),
 			Instances:      append([]domain.Instance(nil), instances.Value...), HostMode: mode, Host: host.Value,
@@ -335,7 +338,7 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 // stallHoldFacts is what one tick's plan says about this node's guests starting
 // jobs: the stalled-assignment reclaims it planned, named by the demand each
 // instance was reserved for, and whether any instance is executing a job.
-func stallHoldFacts(now time.Time, plan scheduler.Plan, instances []domain.Instance) domain.StallHoldFacts {
+func stallHoldFacts(now time.Time, assignedTimeout time.Duration, plan scheduler.Plan, instances []domain.Instance) domain.StallHoldFacts {
 	facts := domain.StallHoldFacts{At: now}
 	byID := make(map[string]domain.Instance, len(instances))
 	for _, instance := range instances {
@@ -353,7 +356,7 @@ func stallHoldFacts(now time.Time, plan scheduler.Plan, instances []domain.Insta
 		}
 		if instance, known := byID[operation.Instance]; known {
 			facts.Stalled = append(facts.Stalled, domain.StalledAssignment{Instance: operation.Instance,
-				Demand: instance.Demand, Taken: instance.OccupiedSince})
+				Demand: instance.Demand, Taken: instance.OccupiedSince, At: instance.AssignedSince.Add(assignedTimeout)})
 		}
 	}
 	return facts

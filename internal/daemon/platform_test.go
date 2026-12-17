@@ -318,10 +318,11 @@ func TestProductionInventoryReadsTheStallHold(t *testing.T) {
 	if production.StallHold() {
 		t.Fatal("a fresh hold holds nothing")
 	}
+	at := time.Unix(1_800_000_000, 0)
 	stalled := func(instance string, job int64) domain.StalledAssignment {
-		return domain.StalledAssignment{Instance: instance, Demand: domain.DemandKey{Repo: "a/b", RunID: 1, Attempt: 1, JobID: job}}
+		return domain.StalledAssignment{Instance: instance, At: at, Demand: domain.DemandKey{Repo: "a/b", RunID: 1, Attempt: 1, JobID: job}}
 	}
-	hold.Observe(domain.StallHoldFacts{At: time.Unix(1_800_000_000, 0), Stalled: []domain.StalledAssignment{stalled("x", 1), stalled("y", 2)}})
+	hold.Observe(domain.StallHoldFacts{At: at, Stalled: []domain.StalledAssignment{stalled("x", 1), stalled("y", 2)}})
 	if !production.StallHold() {
 		t.Fatal("the inventory gate does not read the node's hold")
 	}
