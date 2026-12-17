@@ -1,5 +1,7 @@
 """The npm cache's limits: stay inside storage, spare what is active, tell the truth."""
+import contextlib
 import hashlib
+import io
 import importlib.util
 import os
 import pathlib
@@ -56,10 +58,12 @@ class Fixture(unittest.TestCase):
         os.utime(path, (when, when))
         return path
 
-    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None):
+    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None, margin_gib=0.0, floor_gib=0.0,
+                  settle_seconds=0):
         return ["--data", str(self.data if data is None else data), "--high-gib", str(gib(high_kib)),
-                "--low-gib", str(gib(low_kib)), "--reserve-gib", str(reserve_gib), "--grace-minutes", "15",
-                "--settle-seconds", "0"]
+                "--low-gib", str(gib(low_kib)), "--reserve-gib", str(reserve_gib), "--margin-gib", str(margin_gib),
+                "--floor-gib", str(floor_gib), "--grace-minutes", "15",
+                "--settle-seconds", str(settle_seconds)]
 
     def run_prune(self, home=None, **limits):
         env = {**os.environ, "HOME": str(self.home if home is None else home)}
@@ -73,6 +77,7 @@ class Fixture(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         argv = ["prune-npm-cache.py", *self.arguments(**limits)]
+        self.stderr = io.StringIO()
         patches = [mock.patch.dict(os.environ, {"HOME": str(self.home)}), mock.patch.object(sys, "argv", argv)]
         if fchmod is not None:
             patches.append(mock.patch.object(module.os, "fchmod", fchmod))
@@ -83,7 +88,7 @@ class Fixture(unittest.TestCase):
             module.free_bytes = free
         if mounts is not None:
             module.mount_points = mounts
-        with self.assertRaises(SystemExit) as finished:
+        with contextlib.redirect_stderr(self.stderr), self.assertRaises(SystemExit) as finished:
             module.main()
         return finished.exception.code
 
@@ -118,11 +123,11 @@ class Limits(Fixture):
         self.assertFalse(older.exists())
         self.assertTrue(read_lately.exists(), "last use must be the newest access, not the file's age")
 
-    def test_a_breached_reserve_evicts_even_under_the_size_limit_and_then_freezes(self):
+    def test_a_breached_floor_evicts_even_under_the_size_limit_and_then_freezes(self):
         old = self.stored(age_days=90)
-        result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9)
+        result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9, floor_gib=1e9)
         self.assertEqual(result.returncode, 1)
-        self.assertFalse(old.exists(), "the cache kept data while the disk was under its reserve")
+        self.assertFalse(old.exists(), "the cache kept data while the disk was under the write floor")
         self.assertTrue(self.frozen(), "it must stop the cache growing rather than let it refill a full disk")
         self.assertIn("reserve", result.stderr)
 
@@ -154,6 +159,170 @@ class Limits(Fixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.frozen())
         self.assertEqual(list(self.data.iterdir()), [], "it must be able to evict from a frozen cache")
+
+
+class ReserveHysteresis(Fixture):
+    """Under the reserve the cache freezes but keeps serving; it thaws only above reserve plus margin."""
+
+    RESERVE = 100.0
+    MARGIN = 8.0
+    FLOOR = 60.0
+
+    def prune_at(self, free_gib, **limits):
+        return self.run_in_process(free=lambda *_: int(free_gib * 1024**3), high_kib=1024 * 1024, low_kib=512 * 1024,
+                                   reserve_gib=self.RESERVE, margin_gib=self.MARGIN, floor_gib=self.FLOOR, **limits)
+
+    def test_under_the_reserve_but_over_the_floor_freezes_without_evicting(self):
+        kept = [self.stored(age_days=90), self.stored(age_days=60)]
+        self.assertEqual(self.prune_at(95), 1)
+        self.assertTrue(self.frozen())
+        self.assertTrue(all(path.exists() for path in kept), "evicted cached files for the reserve alone")
+
+    def test_a_cache_that_is_not_frozen_stays_so_at_the_reserve(self):
+        self.stored(age_days=90)
+        self.assertEqual(self.prune_at(100), 0)
+        self.assertFalse(self.frozen())
+
+    def test_a_frozen_cache_stays_frozen_inside_the_margin_and_thaws_above_it(self):
+        kept = self.stored(age_days=90)
+        self.data.chmod(FROZEN)
+        self.assertEqual(self.prune_at(104), 1)
+        self.assertTrue(self.frozen(), "thawed inside the margin")
+        self.assertEqual(self.prune_at(108.5), 0)
+        self.assertFalse(self.frozen())
+        self.assertTrue(kept.exists())
+
+    def test_free_space_oscillating_around_the_reserve_does_not_flap(self):
+        kept = self.stored(age_days=90)
+        history = []
+        for free in (101, 99, 101, 99.5, 103, 107, 101, 109, 99, 101):
+            self.prune_at(free)
+            history.append(self.frozen())
+        self.assertEqual(history, [False, True, True, True, True, True, True, False, True, True])
+        self.assertTrue(kept.exists())
+
+    def test_under_the_floor_the_cache_still_evicts(self):
+        old = self.stored(age_days=90)
+        self.assertEqual(self.prune_at(50), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(self.frozen())
+
+    def test_a_reserve_only_run_never_makes_a_frozen_cache_writable(self):
+        kept = self.stored(age_days=90)
+        self.data.chmod(FROZEN)
+        modes = []
+        real = os.fchmod
+        self.assertEqual(self.prune_at(104, fchmod=lambda fd, mode: (modes.append(mode), real(fd, mode))), 1)
+        self.assertNotIn(WRITABLE, modes, "the frozen cache was writable during the run")
+        self.assertTrue(self.frozen())
+        self.assertTrue(kept.exists())
+
+    def settle_run(self, *, frozen, floor_gib, high_kib):
+        self.stored(age_days=90, kib=1024)
+        if frozen:
+            self.data.chmod(FROZEN)
+        seen = []
+        reads = []
+        clock = [0.0]
+
+        def free(*_):
+            reads.append(self.frozen())
+            return int(self.RESERVE * 1024**3) - 32 * KIB
+
+        def sleep(seconds):
+            seen.append(self.frozen())
+            clock[0] += seconds
+
+        with mock.patch.object(time, "sleep", sleep), mock.patch.object(time, "monotonic", lambda: clock[0]):
+            code = self.run_in_process(free=free, high_kib=high_kib, low_kib=high_kib // 2, reserve_gib=self.RESERVE,
+                                       floor_gib=floor_gib, settle_seconds=12)
+        self.assertEqual(code, 1)
+        self.assertTrue(seen and all(seen), "the settle wait ran on a writable directory")
+        self.assertTrue(all(reads[1:]), "free space was read from a writable directory after the deletes")
+
+    def test_an_under_floor_run_refreezes_before_the_settle_wait(self):
+        self.settle_run(frozen=True, floor_gib=self.RESERVE, high_kib=1024 * 1024)
+
+    def test_a_writable_over_size_cache_under_the_reserve_refreezes_before_the_settle_wait(self):
+        self.settle_run(frozen=False, floor_gib=0.0, high_kib=512)
+
+    def test_young_temps_that_push_a_frozen_cache_over_the_limit_keep_it_frozen(self):
+        self.stored(age_days=0, kib=256)
+        self.temp(age_days=0, kib=1024)
+        self.data.chmod(FROZEN)
+        self.assertEqual(self.run_in_process(free=lambda *_: int(500 * 1024**3), high_kib=1024, low_kib=512), 1)
+        self.assertTrue(self.frozen())
+
+    def assert_stays_frozen_under_the_floor(self):
+        self.data.chmod(FROZEN)
+        modes = []
+        real = os.fchmod
+        code = self.prune_at(50, fchmod=lambda fd, mode: (modes.append(mode), real(fd, mode)))
+        self.assertEqual(code, 1)
+        self.assertNotIn(WRITABLE, modes, "went writable with nothing to delete")
+
+    def test_a_frozen_cache_with_only_young_objects_never_becomes_writable(self):
+        self.stored(age_days=0)
+        self.assert_stays_frozen_under_the_floor()
+
+    def test_an_empty_frozen_cache_never_becomes_writable(self):
+        self.assert_stays_frozen_under_the_floor()
+
+    def test_free_space_dropping_under_the_reserve_during_eviction_ends_frozen(self):
+        self.stored(age_days=90, kib=1024)
+        reads = []
+
+        def free(*_):
+            reads.append(self.frozen())
+            return int(101 * 1024**3) if len(reads) == 1 else int(99 * 1024**3)
+
+        code = self.run_in_process(free=free, high_kib=512, low_kib=256, reserve_gib=self.RESERVE, floor_gib=self.FLOOR)
+        self.assertEqual(code, 1)
+        self.assertTrue(self.frozen())
+        self.assertTrue(all(reads[1:]), "the directory was writable while free space was re-read")
+
+    def test_a_writable_healthy_cache_that_evicts_ends_writable(self):
+        old = self.stored(age_days=90, kib=1024)
+        code = self.run_in_process(free=lambda *_: int(150 * 1024**3), high_kib=512, low_kib=256, reserve_gib=self.RESERVE,
+                                   floor_gib=self.FLOOR)
+        self.assertEqual(code, 0)
+        self.assertFalse(old.exists())
+        self.assertFalse(self.frozen())
+
+    def test_every_exit_3_line_carries_the_error_priority(self):
+        self.stored(age_days=0, kib=1024)
+
+        def fails(*_):
+            raise OSError("no")
+
+        self.run_in_process(fchmod=fails, high_kib=512, low_kib=256)
+        lines = self.stderr.getvalue().splitlines()
+        self.assertTrue(len(lines) >= 2 and all(line.startswith("<3>") for line in lines), lines)
+        refused = self.run_prune(data=self.outside)
+        self.assertEqual(refused.returncode, 3)
+        self.assertTrue(refused.stderr.startswith("<3>"), refused.stderr)
+
+    def test_a_failed_freeze_names_free_space_and_reserve(self):
+        self.stored(age_days=90)
+
+        def fails(*_):
+            raise OSError("no")
+
+        code = self.run_in_process(free=lambda *_: int(95 * 1024**3), fchmod=fails, high_kib=1024 * 1024,
+                                   low_kib=512 * 1024, reserve_gib=self.RESERVE, floor_gib=self.FLOOR)
+        self.assertEqual(code, 3)
+        self.assertIn("<3>", self.stderr.getvalue())
+        self.assertIn("95.0GiB free, under the 100.0GiB reserve", self.stderr.getvalue())
+
+    def test_the_error_line_carries_free_and_reserve(self):
+        self.stored(age_days=90)
+        result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9)
+        self.assertIn("<3>", result.stderr)
+        self.assertIn("GiB free, under the", result.stderr)
+
+    def test_incoherent_floor_or_margin_is_refused(self):
+        self.assertEqual(self.run_prune(reserve_gib=10, floor_gib=20).returncode, 3)
+        self.assertEqual(self.run_prune(margin_gib=-1).returncode, 3)
 
 
 class StaysInsideStorage(Fixture):
@@ -282,7 +451,10 @@ class TellsTheTruth(Fixture):
         self.stored(age_days=90, kib=1024)
         reserve = 1024**3 * 10.0
         free_now = int(reserve * 1024**3) - 1024 * KIB
-        code = self.run_in_process(free=lambda *_: free_now, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=reserve)
+        old = next(self.data.iterdir())
+        code = self.run_in_process(free=lambda *_: free_now, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=reserve,
+                                   floor_gib=reserve)
+        self.assertFalse(old.exists(), "nothing was evicted, so recovery was never attempted")
         self.assertEqual(code, 1, "it reported recovery the filesystem never showed")
         self.assertTrue(self.frozen())
 
@@ -396,6 +568,8 @@ class Deploy(unittest.TestCase):
         limit = lambda flag: float(service.split(f"--{flag} ")[1].split()[0])
         self.assertLess(limit("low-gib"), limit("high-gib"))
         self.assertGreater(limit("reserve-gib"), 60, "the reserve must sit above minFreeDiskGb")
+        self.assertGreaterEqual(limit("floor-gib"), 60, "the write floor must not sit under minFreeDiskGb")
+        self.assertLessEqual(limit("floor-gib"), limit("reserve-gib"))
 
 
 if __name__ == "__main__":

@@ -9,8 +9,9 @@ OnFailure=tart-runner-fleet-npm-cache-freeze.service
 
 [Service]
 Type=oneshot
-# 40 GiB limit, 32 GiB after eviction, and a reserve of minFreeDiskGb (60) plus 40 GiB.
-ExecStart=/usr/bin/python3 -I %h/.config/tart-runner-fleet-npm-cache/prune-npm-cache.py --data %h/.local/share/tart-runner-fleet-npm-cache/data --high-gib 40 --low-gib 32 --reserve-gib 100
+# 40 GiB limit, 32 GiB after eviction, a write floor of minFreeDiskGb (60) that evicts, and a reserve
+# of 40 GiB above it that only freezes, thawing 8 GiB higher still.
+ExecStart=/usr/bin/python3 -I %h/.config/tart-runner-fleet-npm-cache/prune-npm-cache.py --data %h/.local/share/tart-runner-fleet-npm-cache/data --high-gib 40 --low-gib 32 --reserve-gib 100 --margin-gib 8 --floor-gib 60
 TimeoutStartSec=300
 Nice=15
 IOSchedulingClass=idle
