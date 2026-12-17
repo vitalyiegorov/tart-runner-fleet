@@ -1,0 +1,147 @@
+# ADR 0105: A node whose guests stop starting its jobs holds, by name
+
+## Status
+
+Accepted, 2026-12-17. Issue [#558](https://github.com/vitalyiegorov/tart-runner-fleet/issues/558).
+Amends [ADR 0094](0094-a-refused-runner-is-named-and-only-its-own-job-backs-off.md):
+its "nothing stops a refused node attracting work" no longer holds when the
+evidence below is present. Amends [ADR 0084](0084-a-gated-node-keeps-no-standing-offer.md):
+a node in this hold is gated and keeps no standing offer. Reuses the admission
+gate ([ADR 0048](0048-a-node-arranges-the-quiescence-its-update-needs.md)'s pattern for an
+update drain) and session yield ([ADR 0047](0047-a-node-that-cannot-admit-yields-its-sessions.md))
+unchanged.
+
+## Context
+
+On 2026-12-17 the MacBook's owner brought up a full-tunnel VPN (OpenVPN Connect,
+`0/1` and `128.0/1` via `utun17`). The host kept its own route to GitHub. Its Tart
+guests lost internet egress: they still reached the host, the router and the LAN
+cache, but `ping 1.1.1.1` and every HTTPS request timed out. Each runner registered
+(registration is the host's REST call), then logged `RunnerServer`
+`EstablishVssConnection` timeouts until the fifteen-minute assignment deadline
+reclaimed it as `assignment never started` (`cause=stalled_assignment`).
+
+No MacBook guest ran a job from 12:40Z. From 13:14Z, fifteen guests for budgie run
+50060342356 ran nothing. The node stayed ready and admitting, advertised room, and
+kept capturing `linux-portable-4x8` jobs while Ubuntu sat idle. GitHub's scale-set
+audit showed the MacBook sets `assigned=busy`; the jobs showed `queued`,
+`runner_id 0`. `fleet doctor` failed only the queue SLO. A force-cancel and rerun
+sent the same two jobs back to the MacBook, because nothing had changed there.
+
+Not established: what the earlier `cause=event` stops (about five minutes after
+launch) were. Their jobs stayed queued, so they were not completions of work run
+here. This rule does not count them, so it fires at the first stall deadline rather
+than earlier.
+
+ADR 0094 refused to hold anything on empty exits, because an exit cannot tell a
+refused image from dispatch elsewhere. That objection is about the evidence, so
+the question is whether a stalled assignment is different evidence.
+
+## Decision
+
+**A node that sees two different jobs stall at the assignment deadline within 30
+minutes, with no job running on it, refuses admission as `stalled assignments` for
+15 minutes. Repeated holds with no job run in between double, up to an hour. Any
+job running on the node ends the hold at once.**
+
+### Why a stall distinguishes what an exit cannot
+
+An instance is `assigned` from the moment its runner registers, because every
+provision acquires one job from this node's own scale set first
+(`lifecycle.ProvisionExecutor`). A stalled assignment is a registered runner that
+held an acquired job for fifteen minutes and never started it. Dispatch elsewhere
+cannot produce one: an acquired job is bound to this node's set, and no sibling can
+take it (ADR 0047's 2026-08-27 measurement). A cancelled job ends its runner
+through `JobCompleted` (`cause=event`), not a stall. A job handed to another of this
+node's runners rebinds the runner it left (ADR 0016), so that runner is not charged
+for it.
+
+A stall can still happen on a healthy node: a duplicate runner, a guest that
+crashed once. The production logs from 2026-11-01 to 2026-12-17 show one to four a
+day on the Mac mini and the MacBook. So the rule asks for more than one:
+
+- **Two different jobs.** A single job's repeated stalls are that job's affair and
+  stay under ADR 0094's per-demand backoff.
+- **Within 30 minutes.** The background rate is far sparser.
+- **Nothing running on this node.** A `running` instance is a job this node started,
+  which proves its guests can reach GitHub. It also clears the evidence, so stalls on
+  one platform cannot hold a node whose other platform is working. A Mac mini whose
+  Linux image is refused while its macOS jobs run is not held. ADR 0094 covers that
+  case per job.
+
+The MacBook's 2026-11-12 cluster of ten stalls in a day would probably have held.
+Its cause is not established.
+
+### What the hold does
+
+It is an admission refusal on a host whose guardrails passed, exactly as an update
+drain is (`app.ProductionInventory.StallHold`, beside `UpdateDrain`). Real pressure
+keeps its own name; a drain names itself first. So it reuses everything a refusal
+already does:
+
+1. **No new instance starts.** Running work finishes untouched.
+2. **No standing offer** (ADR 0084): the hold counts as gated for advertisement, so
+   the node's sets advertise only what they hold and GitHub sends new jobs to a
+   sibling with room. Unlike a drain, which keeps the slot, because a slot here
+   would capture another job this node cannot start.
+3. **Session yield** (ADR 0047): once the stalled guests have drained and the node
+   has been idle and refused for `sessionYieldBlockedForSeconds`, it releases its
+   sessions, and rejoins after `sessionYieldHealthyForSeconds` of admission.
+4. **It is loud.** `hostPressure.admissionReason` is `stalled assignments`, the
+   `admission` doctor row fails with `node is admitting no work: stalled
+   assignments`, and stderr logs the gate edge (`admission gate closed
+   reason="stalled assignments"`).
+
+### Self-healing and bounds
+
+- **It ends by time alone.** After 15 minutes admission reopens, and the next guest
+  is the probe. If it starts a job, the evidence and the hold count are gone. If it
+  stalls again with another job, the next hold is 30 minutes, then 60, the cap. A
+  hold more than 30 minutes before new stalls starts over at 15.
+- **A false hold costs at most 15 minutes**, the same cap ADR 0094 accepts for one
+  job, and any job running here lifts it.
+- **An instant before the hold began ends it**, so a clock correction cannot extend
+  a refusal.
+- **The state is in memory.** A daemon restart forgets a hold, and the node takes
+  work again until the next pair of stalls. That fails toward serving, as the
+  pre-#558 fleet did.
+- **It is not configurable**, like `EmptyExitBackoff`. A zero policy holds nothing.
+
+### Measured
+
+- Issue #558 replay (`TestIssue558AStalledNodeStopsTakingWorkAndSaysSo`): two stalls
+  hold the node at the first deadline, and both jobs arriving during the hold go to
+  the idle sibling instead of being captured.
+- The outage ends (`TestIssue558AStallHoldLiftsByItselfOnceGuestsWorkAgain`): the hold
+  ends after 15 minutes with no operator, the bound jobs run here, and a later job
+  is taken here.
+- ADR 0094's refused-image replay (12 jobs, two simulated hours) launches **8**
+  guests instead of 28.
+- A busy healthy node never holds (`TestIssue558AHealthyNodeNeverHolds`), and the
+  full simulation suite and fuzz corpus pass unchanged.
+
+## Consequences
+
+- **A job already bound here still waits.** Withdrawal cannot move it (ADR 0047). In
+  the incident the two captured jobs would still have needed a cancel and rerun. The
+  hold stops the next ones being captured, and names the fault.
+- **A node-wide fault pauses every platform on the node.** A Mac mini whose egress
+  is gone cannot run macOS jobs either. A one-platform fault with the other platform
+  working never holds, because the working platform's running jobs clear it.
+- **Observe and shadow modes compute the hold** as they compute an update drain, and
+  publish the refusal. They perform no effects, so it changes nothing there.
+- **`fleet.v1`**: `stalled assignments` is a new, additive `admissionReason` value.
+  No field changes.
+
+## What was deliberately not built
+
+- **No probe of guest egress.** A `tart exec` into a live guest per tick is what
+  #478 forbids. A host-side check of the route table names one cause (a VPN), is
+  per-platform, and cannot prove the guest's path.
+- **No read of GitHub's per-runner `online` status.** It would tell "never connected"
+  from "connected and idle" directly, at the cost of a REST call per runner per tick
+  against the installation budget (ADR 0065). The stall needs no new observation.
+- **No per-platform hold.** It would need a new scheduler axis, and "a job running
+  anywhere here clears it" already keeps a one-platform fault from holding a node
+  that works.
+- **No configuration knob.**

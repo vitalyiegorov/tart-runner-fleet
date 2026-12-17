@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/linux"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/macos"
@@ -197,7 +198,7 @@ func (noInstanceStore) LiveInstances(context.Context) ([]operations.Instance, er
 // machine. That pair is what "observe steady state" means on a node with no
 // backend, and it is the acceptance criterion of issue #138.
 func TestObserveOnlyInventoryStillObservesTheMachine(t *testing.T) {
-	production, ok := newDependencies("linux").inventory(nil, config.Default(), nil, nil).(app.ProductionInventory)
+	production, ok := newDependencies("linux").inventory(nil, config.Default(), nil, nil, nil).(app.ProductionInventory)
 	if !ok {
 		t.Fatal("production inventory adapter type changed")
 	}
@@ -303,5 +304,25 @@ func TestContainerBackendWiresSharedEmulatorSlots(t *testing.T) {
 	adapter := newPodmanAdapter(nil, cfg, nil)
 	if adapter.EmulatorSlotsDir != cfg.Executor.EmulatorSlotsDir {
 		t.Fatalf("shared slots wiring = %q", adapter.EmulatorSlotsDir)
+	}
+}
+
+// TestProductionInventoryReadsTheStallHold proves the gate is wired: a node whose
+// hold is standing refuses admission by name (issue #558, ADR 0105).
+func TestProductionInventoryReadsTheStallHold(t *testing.T) {
+	hold := &domain.StallHold{Policy: domain.StalledAssignmentHold}
+	production, ok := newDependencies("linux").inventory(nil, config.Default(), nil, nil, hold).(app.ProductionInventory)
+	if !ok || production.StallHold == nil {
+		t.Fatal("the production inventory does not consult the stalled-assignment hold")
+	}
+	if production.StallHold() {
+		t.Fatal("a fresh hold holds nothing")
+	}
+	stalled := func(instance string, job int64) domain.StalledAssignment {
+		return domain.StalledAssignment{Instance: instance, Demand: domain.DemandKey{Repo: "a/b", RunID: 1, Attempt: 1, JobID: job}}
+	}
+	hold.Observe(domain.StallHoldFacts{At: time.Unix(1_800_000_000, 0), Stalled: []domain.StalledAssignment{stalled("x", 1), stalled("y", 2)}})
+	if !production.StallHold() {
+		t.Fatal("the inventory gate does not read the node's hold")
 	}
 }

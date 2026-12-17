@@ -207,6 +207,10 @@ type ProductionInventory struct {
 	// everything already running finishes untouched, which is the whole reason a
 	// drain is safe. A nil gate never drains.
 	UpdateDrain func() bool
+	// StallHold reports that this node's guests have stopped starting the jobs it
+	// acquires, so it refuses new work for a bounded time (issue #558, ADR 0105).
+	// Like a drain it refuses only arrivals; a nil gate never holds.
+	StallHold func() bool
 }
 
 // ObserveHost reads the local host probe and evaluates guardrails without
@@ -216,8 +220,14 @@ func (p ProductionInventory) ObserveHost(ctx context.Context) domain.Observation
 		return domain.Unavailable[domain.Host]("inventory adapters are required")
 	}
 	hostSnapshot := p.Host.Snapshot(ctx)
-	draining := p.UpdateDrain != nil && p.UpdateDrain()
-	return hostObservation(hostSnapshot, p.Capacity, p.Guards, p.ElasticHostEnvelope, p.HostBudget, draining)
+	refusal := ""
+	switch {
+	case p.UpdateDrain != nil && p.UpdateDrain():
+		refusal = updateDrainReason
+	case p.StallHold != nil && p.StallHold():
+		refusal = domain.StallHoldAdmissionReason
+	}
+	return hostObservation(hostSnapshot, p.Capacity, p.Guards, p.ElasticHostEnvelope, p.HostBudget, refusal)
 }
 
 func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]domain.Instance], domain.Observation[domain.Host]) {
@@ -387,11 +397,17 @@ func (p ProductionInventory) recoveryConfirmationMaxAge() time.Duration {
 const updateDrainReason = "update drain"
 
 // hostHealthy reports a fresh host observation whose own guardrails admit work.
-// An update drain's refusal is not host pressure: it replaces only a decision
-// the guardrails had already allowed. Stale or unavailable evidence is never
-// healthy (Rule 4).
+// An update drain's refusal is not host pressure, and neither is a
+// stalled-assignment hold: each replaces only a decision the guardrails had
+// already allowed. Stale or unavailable evidence is never healthy (Rule 4).
 func hostHealthy(host domain.Observation[domain.Host]) bool {
-	return host.Usable() && (host.Value.Pressure.AdmissionAllowed || host.Value.Pressure.AdmissionReason == updateDrainReason)
+	return host.Usable() && (host.Value.Pressure.AdmissionAllowed || nodeRefusal(host.Value.Pressure.AdmissionReason))
+}
+
+// nodeRefusal reports an admission refusal the node imposes on itself, over a
+// host whose guardrails passed.
+func nodeRefusal(reason string) bool {
+	return reason == updateDrainReason || reason == domain.StallHoldAdmissionReason
 }
 
 // hostObservation converts a host probe into the scheduler's admission facts.
@@ -407,7 +423,7 @@ func hostHealthy(host domain.Observation[domain.Host]) bool {
 // validate` decodes a file and never probes a machine, so a budget larger than
 // the host it runs on cannot be caught until the host is observed.
 func hostObservation(snapshot executor.HostSnapshot, capacity domain.Resources, guards executor.Guardrails, elastic bool,
-	budget domain.Resources, draining bool) domain.Observation[domain.Host] {
+	budget domain.Resources, refusal string) domain.Observation[domain.Host] {
 	switch snapshot.Freshness {
 	case executor.Fresh:
 		// Continue with explicit guardrails below.
@@ -422,13 +438,15 @@ func hostObservation(snapshot executor.HostSnapshot, capacity domain.Resources, 
 		return domain.Unavailable[domain.Host](reason)
 	}
 	decision := guards.Evaluate(snapshot, executor.AdmissionRequest{})
-	// A drain outranks a healthy host: the node is refusing admission to reach a
+	// A node's own refusal outranks a healthy host. A drain refuses to reach a
 	// quiescence it cannot otherwise arrive at, and a host with capacity to spare
 	// is exactly the case that would keep replacing the instances it is waiting
-	// on. The reason is stated so `fleet status` never shows an unexplained
-	// refusal on an idle machine.
-	if draining && decision.Allowed {
-		decision = executor.AdmissionDecision{Reason: updateDrainReason}
+	// on; a stalled-assignment hold refuses because its guests are not starting
+	// the jobs it takes (ADR 0105). The reason is stated so `fleet status` never
+	// shows an unexplained refusal on an idle machine, and real pressure keeps
+	// its own name.
+	if refusal != "" && decision.Allowed {
+		decision = executor.AdmissionDecision{Reason: refusal}
 	}
 	pressure := domain.HostPressure{AvailableMemoryMB: snapshot.AvailableMemoryMB, FreeDiskGB: snapshot.FreeDiskGB,
 		FreeInodes: snapshot.FreeInodes, TotalInodes: snapshot.TotalInodes,

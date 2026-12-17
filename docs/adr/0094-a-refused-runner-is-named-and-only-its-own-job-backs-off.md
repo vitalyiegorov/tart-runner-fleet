@@ -7,6 +7,13 @@ It amends [ADR 0041](0041-a-base-image-declares-its-runner-version.md), whose
 "recurring-staleness half" it closes, and adds the case
 [ADR 0026](0026-queued-demand-expires-on-proven-absence.md) cannot reach.
 
+Amended 2026-12-17 by [ADR 0105](0105-a-node-whose-guests-stop-starting-jobs-holds.md)
+(issue #558): stalled assignments on two different jobs within 30 minutes, with no
+job running on the node, are evidence an exit is not. Dispatch elsewhere cannot
+produce them, so the node then holds admission for 15 minutes (doubling to an hour).
+That bounds a refused image too: the 12-job replay below launches 8 guests, not 28.
+Empty exits still hold only their own demand.
+
 ## Context
 
 At about 08:05Z on 2026-11-05 GitHub began refusing `actions/runner` 2.336.0. Nothing

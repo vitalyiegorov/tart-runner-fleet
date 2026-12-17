@@ -261,3 +261,22 @@ func TestMetricsPublishTheSwapTotal(t *testing.T) {
 		t.Fatalf("status host pressure lost the swap total: %+v", status)
 	}
 }
+
+// TestAStalledAssignmentHoldIsAPublishableReason is issue #558: a node whose guests
+// stopped starting its jobs refuses admission by name, and that name must reach
+// `fleet status` and fail the admission row, or the hold is the silent refusal
+// issue #286 exists to forbid.
+func TestAStalledAssignmentHoldIsAPublishableReason(t *testing.T) {
+	held := HostPressureMetric{AvailableMemoryMiB: 20_000, FreeDiskGiB: 76, AdmissionReason: "stalled assignments"}
+	health, _ := newTestHealth(t)
+	if err := health.SetHostPressure(held); err != nil {
+		t.Fatalf("a stalled-assignment hold was refused: %v", err)
+	}
+	result := admissionResult(Snapshot{HostPressure: held, AdmissionFloors: AdmissionFloors{MinFreeDiskGiB: 25}})
+	if result.OK {
+		t.Fatal("a node holding for stalled assignments admits no work and must say so")
+	}
+	if detail := strings.Join(result.Reasons, " "); !strings.HasPrefix(detail, "node is admitting no work: stalled assignments") {
+		t.Fatalf("the refusal must carry its own name: %q", detail)
+	}
+}

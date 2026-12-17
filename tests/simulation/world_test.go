@@ -1050,14 +1050,19 @@ func newWorld(t testingT, cfg worldConfig, trace simTrace) *world {
 	w.demand = app.DemandCoordinator{Store: store, Now: func() time.Time { return w.now },
 		StatisticsMaxAge: 2 * time.Minute, GhostAbsence: 15 * time.Minute, Priority: cfg.Priority,
 		Runners: w.listRunners}
+	// Wired exactly as production wires it (internal/daemon/runtime.go): the engine
+	// folds each tick into the hold and the inventory's host gate reads it back.
+	stallHold := &domain.StallHold{Policy: domain.StalledAssignmentHold}
 	w.engine = app.Engine{
-		Refusals: &app.RunnerRefusals{Now: func() time.Time { return w.now }},
-		Store:    store, Demand: w.demand, Config: cfg.Scheduler, Bindings: cfg.Bindings,
+		StallHold: stallHold,
+		Refusals:  &app.RunnerRefusals{Now: func() time.Time { return w.now }},
+		Store:     store, Demand: w.demand, Config: cfg.Scheduler, Bindings: cfg.Bindings,
 		ControllerID: simOwner, Mode: reconcile.Authority, Now: func() time.Time { return w.now },
 		Inventory: app.ProductionInventory{
 			Store: simInstances{world: w}, Executor: simTart{world: w}, Host: simHost{world: w},
 			Recovery: simRecovery{world: w}, Capacity: cfg.Scheduler.LinuxCapacity, Guards: cfg.Guards,
 			ElasticHostEnvelope: cfg.Scheduler.ElasticHostEnvelope, HostBudget: cfg.Scheduler.HostBudget,
+			StallHold: stallHold.Holding,
 			// The accumulator's clock must be the harness's virtual clock, because the
 			// scheduler judges its instants against the tick's instant. On the wall
 			// clock a run of refusals recorded thirteen real days after the simulated

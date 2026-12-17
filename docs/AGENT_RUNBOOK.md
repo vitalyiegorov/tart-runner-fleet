@@ -233,6 +233,29 @@ only the runner's status lines:
 podman exec "$INSTANCE" sh -c 'grep -E "Listening for Jobs|An error occurred" "$HOME/actions-runner/.tart-runner-fleet/runner.log"'
 ```
 
+## A node admits no work: `stalled assignments`
+
+`hostPressure.admissionReason: "stalled assignments"` and a failing `admission` row
+(`node is admitting no work: stalled assignments`) mean two different jobs reached the
+fifteen-minute assignment deadline on this node within 30 minutes with no job running
+here (ADR 0105, issue #558). The node's guests registered but never started the jobs
+it took. On 2026-12-17 the cause was a full-tunnel VPN on the MacBook host: the host
+reached GitHub, but its guests had no internet route.
+
+The hold ends by itself after 15 minutes (30, then 60, if the next guests stall
+again), and any job that runs here ends it at once. Do not restart the daemon to
+clear it. Look for the cause on the host instead, read-only:
+
+```sh
+netstat -rn -f inet | grep -E '^(default|0/1|128.0/1)'   # macOS: a VPN takes 0/1 and 128.0/1
+ip route | grep -E '^(default|0\.0\.0\.0/1|128\.0\.0\.0/1)'  # Linux
+```
+
+A VPN or route change on an owner's machine is the owner's to undo: ask, never
+change it yourself. Jobs GitHub already bound to this node do not move to a sibling
+when it holds (ADR 0047). Once the cause is gone and a job runs here, a captured job
+that is still queued needs the owner's approval to cancel and re-run.
+
 ## Analyze CI traffic
 
 To answer "which repo or workflow pulled the most bytes in the last 24 hours",

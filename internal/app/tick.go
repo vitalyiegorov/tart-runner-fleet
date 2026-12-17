@@ -41,6 +41,10 @@ type Engine struct {
 	// Images names the image generation each platform launches from, which scopes empty
 	// exits so a rebuilt image owes nothing for its predecessor's (ADR 0094).
 	Images map[domain.Platform]string
+	// StallHold is this node's stalled-assignment hold (issue #558, ADR 0105). Every
+	// tick folds its plan into it; the inventory's StallHold gate reads it back on
+	// the next. A nil hold never holds.
+	StallHold *domain.StallHold
 }
 
 type TickResult struct {
@@ -317,6 +321,7 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 		Demands: domain.Fresh(waiting, now), Instances: instances, Host: host, Prior: prior}, held, undelivered)
 	applied, err := (reconcile.Controller{Store: e.Store, ControllerID: e.ControllerID, Mode: e.Mode, Profiles: e.Config.Profiles, Images: e.Images}).Commit(ctx, plan, "", now)
 	mode, _ := domain.DeriveHostMode(instances.Value)
+	e.StallHold.Observe(stallHoldFacts(now, plan, instances.Value))
 	return TickResult{At: now, Plan: plan, Applied: applied, Demands: append([]domain.Demand(nil), demands...), Queues: queues, ScopeQueues: scopeQueues,
 			ScopeInstances: ScaleSetInstances(e.Bindings, instances),
 			Instances:      append([]domain.Instance(nil), instances.Value...), HostMode: mode, Host: host.Value,
@@ -325,4 +330,27 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 			EmptyExitBackoffs: backoffs, RunnerRefusals: readings,
 			ImageSignals: imageSignals(allQueued, emptyExits, readings, e.Images, now)},
 		classifyTick(commitFailureReason(plan.Status, err), err)
+}
+
+// stallHoldFacts is what one tick's plan says about this node's guests starting
+// jobs: the stalled-assignment reclaims it planned, named by the demand each
+// instance was reserved for, and whether any instance is executing a job.
+func stallHoldFacts(now time.Time, plan scheduler.Plan, instances []domain.Instance) domain.StallHoldFacts {
+	facts := domain.StallHoldFacts{At: now}
+	demands := make(map[string]domain.DemandKey, len(instances))
+	for _, instance := range instances {
+		demands[instance.ID] = instance.Demand
+		if instance.State == domain.InstanceRunning {
+			facts.JobRunning = true
+		}
+	}
+	for _, operation := range plan.Operations {
+		if operation.Kind != scheduler.OperationDrain || !operation.StalledAssignment {
+			continue
+		}
+		if demand, known := demands[operation.Instance]; known {
+			facts.Stalled = append(facts.Stalled, domain.StalledAssignment{Instance: operation.Instance, Demand: demand})
+		}
+	}
+	return facts
 }
