@@ -2559,7 +2559,8 @@ Actions cache and artifact calls are not affected by anything in this path excep
 | Limit | Value | What happens |
 | --- | --- | --- |
 | Size | 40 GiB in `~/.local/share/tart-runner-fleet-npm-cache/data` | evicts the least recently used files, down to 32 GiB |
-| Reserve | 100 GiB free on the filesystem (`minFreeDiskGb` plus 40 GiB) | evicts even below the size limit |
+| Reserve | 100 GiB free on the filesystem (`minFreeDiskGb` plus 40 GiB) | freezes new writes and keeps every cached file; thaws only above the reserve plus `--margin-gib` (8 GiB), so it does not flap |
+| Write floor | 60 GiB free (`--floor-gib`, the gate's write floor) | evicts the least recently used files, even below the size limit |
 | Cannot get back inside either, or cannot enforce at all | | freezes the cache and confirms it, and the prune unit reads `failed` |
 | Backstop | the node's own `disk reserve` and `inode reserve` (ADR 0083) | stops admission |
 

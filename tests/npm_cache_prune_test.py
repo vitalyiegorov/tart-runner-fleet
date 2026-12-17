@@ -56,9 +56,10 @@ class Fixture(unittest.TestCase):
         os.utime(path, (when, when))
         return path
 
-    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None):
+    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None, margin_gib=8.0, floor_gib=0.0):
         return ["--data", str(self.data if data is None else data), "--high-gib", str(gib(high_kib)),
-                "--low-gib", str(gib(low_kib)), "--reserve-gib", str(reserve_gib), "--grace-minutes", "15",
+                "--low-gib", str(gib(low_kib)), "--reserve-gib", str(reserve_gib), "--margin-gib", str(margin_gib),
+                "--floor-gib", str(floor_gib), "--grace-minutes", "15",
                 "--settle-seconds", "0"]
 
     def run_prune(self, home=None, **limits):
@@ -118,11 +119,11 @@ class Limits(Fixture):
         self.assertFalse(older.exists())
         self.assertTrue(read_lately.exists(), "last use must be the newest access, not the file's age")
 
-    def test_a_breached_reserve_evicts_even_under_the_size_limit_and_then_freezes(self):
+    def test_a_breached_floor_evicts_even_under_the_size_limit_and_then_freezes(self):
         old = self.stored(age_days=90)
-        result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9)
+        result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9, floor_gib=1e9)
         self.assertEqual(result.returncode, 1)
-        self.assertFalse(old.exists(), "the cache kept data while the disk was under its reserve")
+        self.assertFalse(old.exists(), "the cache kept data while the disk was under the write floor")
         self.assertTrue(self.frozen(), "it must stop the cache growing rather than let it refill a full disk")
         self.assertIn("reserve", result.stderr)
 
@@ -154,6 +155,71 @@ class Limits(Fixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.frozen())
         self.assertEqual(list(self.data.iterdir()), [], "it must be able to evict from a frozen cache")
+
+
+class ReserveHysteresis(Fixture):
+    """Under the reserve the cache freezes but keeps serving; it thaws only above reserve plus margin."""
+
+    RESERVE = 100.0
+    MARGIN = 8.0
+    FLOOR = 60.0
+
+    def prune_at(self, free_gib, **limits):
+        return self.run_in_process(free=lambda *_: int(free_gib * 1024**3), high_kib=1024 * 1024, low_kib=512 * 1024,
+                                   reserve_gib=self.RESERVE, margin_gib=self.MARGIN, floor_gib=self.FLOOR, **limits)
+
+    def test_under_the_reserve_but_over_the_floor_freezes_without_evicting(self):
+        kept = [self.stored(age_days=90), self.stored(age_days=60)]
+        self.assertEqual(self.prune_at(95), 1)
+        self.assertTrue(self.frozen())
+        self.assertTrue(all(path.exists() for path in kept), "evicted cached files for the reserve alone")
+
+    def test_a_cache_that_is_not_frozen_stays_so_at_the_reserve(self):
+        self.stored(age_days=90)
+        self.assertEqual(self.prune_at(100), 0)
+        self.assertFalse(self.frozen())
+
+    def test_a_frozen_cache_stays_frozen_inside_the_margin_and_thaws_above_it(self):
+        kept = self.stored(age_days=90)
+        self.data.chmod(FROZEN)
+        self.assertEqual(self.prune_at(104), 1)
+        self.assertTrue(self.frozen(), "thawed inside the margin")
+        self.assertEqual(self.prune_at(108.5), 0)
+        self.assertFalse(self.frozen())
+        self.assertTrue(kept.exists())
+
+    def test_free_space_oscillating_around_the_reserve_does_not_flap(self):
+        kept = self.stored(age_days=90)
+        history = []
+        for free in (101, 99, 101, 99.5, 103, 107, 101, 109, 99, 101):
+            self.prune_at(free)
+            history.append(self.frozen())
+        self.assertEqual(history, [False, True, True, True, True, True, True, False, True, True])
+        self.assertTrue(kept.exists())
+
+    def test_under_the_floor_the_cache_still_evicts(self):
+        old = self.stored(age_days=90)
+        self.assertEqual(self.prune_at(50), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(self.frozen())
+
+    def test_a_failed_freeze_names_free_space_and_reserve(self):
+        self.stored(age_days=90)
+
+        def fails(*_):
+            raise OSError("no")
+
+        self.assertEqual(self.prune_at(95, fchmod=fails), 3)
+
+    def test_the_error_line_carries_free_and_reserve(self):
+        self.stored(age_days=90)
+        result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9)
+        self.assertIn("error:", result.stderr)
+        self.assertIn("GiB free, under the", result.stderr)
+
+    def test_incoherent_floor_or_margin_is_refused(self):
+        self.assertEqual(self.run_prune(reserve_gib=10, floor_gib=20).returncode, 3)
+        self.assertEqual(self.run_prune(margin_gib=-1).returncode, 3)
 
 
 class StaysInsideStorage(Fixture):
@@ -396,6 +462,8 @@ class Deploy(unittest.TestCase):
         limit = lambda flag: float(service.split(f"--{flag} ")[1].split()[0])
         self.assertLess(limit("low-gib"), limit("high-gib"))
         self.assertGreater(limit("reserve-gib"), 60, "the reserve must sit above minFreeDiskGb")
+        self.assertGreaterEqual(limit("floor-gib"), 60, "the write floor must not sit under minFreeDiskGb")
+        self.assertLessEqual(limit("floor-gib"), limit("reserve-gib"))
 
 
 if __name__ == "__main__":
