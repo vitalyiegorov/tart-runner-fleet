@@ -8,8 +8,9 @@ an evicted object again on its next read, and a reader that already has it open 
 Free space under --reserve-gib only freezes new writes: every cached object stays and keeps being
 served. The freeze has hysteresis. A thawed cache freezes below the reserve, and a frozen one thaws
 only at the reserve plus --margin-gib, so free space hovering at the line does not flap. The frozen
-state is the directory's own mode. --floor-gib is the same value as the gate's --write-min-free-bytes (minFreeDiskGb); the npm route
-itself does not check free space. Below it the disk is critical and eviction is the only way to give space back.
+state is the directory's own mode. --floor-gib defaults to the same 60 GiB as the gate's --write-min-free-bytes (minFreeDiskGb), which
+the npm route enforces only when the gate's artifact write budget is configured; the standalone
+npm-cache.conf drop-in sets none, so there the route checks no free space. Below it the disk is critical and eviction is the only way to give space back.
 
 It deletes only inside the one directory it is pinned to, $HOME/.local/share/
 tart-runner-fleet-npm-cache/data, reached with no symlink and no mount at or under it, and every
@@ -139,21 +140,23 @@ def enforce(fd, args):
     oldest_allowed = time.time() - args.grace_minutes * 60
     stale = [name for name, entry in found.items() if TEMP.match(name) and last_used(entry) < oldest_allowed]
     objects = {name: entry for name, entry in found.items() if OBJECT.match(name)}
-    size = allocated(objects)
+    evictable = sorted((name for name, entry in objects.items() if last_used(entry) < oldest_allowed),
+                       key=lambda name: last_used(objects[name]))
+    size = allocated(found)
     evicting = size > high or free < floor
     reclaimed = 0
     evicted = 0
-    if stale or evicting:
+    if stale or (evicting and evictable):
         os.fchmod(fd, WRITABLE)
         reclaimed = sum(evict(fd, name, device, oldest_allowed) for name in stale)
         if evicting:
-            for name in sorted(objects, key=lambda name: last_used(objects[name])):
+            for name in evictable:
                 if size - reclaimed <= low and free + reclaimed >= floor:
                     break
                 freed = evict(fd, name, device, oldest_allowed)
                 evicted += 1 if freed else 0
                 reclaimed += freed
-        if was_frozen or free < floor:
+        if was_frozen or free < freeze_below:
             os.fchmod(fd, FROZEN)
     if reclaimed:
         # Measure again rather than trust the arithmetic. btrfs frees asynchronously, so wait a little
@@ -218,7 +221,7 @@ def main():
         fault = f"{type(error).__name__}: {error}"
     if fault is None:
         sys.exit(0)
-    print(f"npm-cache: error: freezing the cache: {fault}", file=sys.stderr)
+    print(f"<3>npm-cache: freezing the cache: {fault}", file=sys.stderr)
     sys.exit(freeze(fd))
 
 

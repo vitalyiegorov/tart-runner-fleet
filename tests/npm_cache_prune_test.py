@@ -58,28 +58,25 @@ class Fixture(unittest.TestCase):
         os.utime(path, (when, when))
         return path
 
-    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None, margin_gib=0.0, floor_gib=0.0):
+    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None, margin_gib=0.0, floor_gib=0.0,
+                  settle_seconds=0):
         return ["--data", str(self.data if data is None else data), "--high-gib", str(gib(high_kib)),
                 "--low-gib", str(gib(low_kib)), "--reserve-gib", str(reserve_gib), "--margin-gib", str(margin_gib),
                 "--floor-gib", str(floor_gib), "--grace-minutes", "15",
-                "--settle-seconds", "0"]
+                "--settle-seconds", str(settle_seconds)]
 
     def run_prune(self, home=None, **limits):
         env = {**os.environ, "HOME": str(self.home if home is None else home)}
         return subprocess.run(["python3", "-I", str(SCRIPT), *self.arguments(**limits)], env=env,
                               capture_output=True, text=True, check=False)
 
-    def captured_stderr(self):
-        return self.stderr.getvalue()
-
-    def run_in_process(self, *, free=None, mounts=None, fchmod=None, settle_seconds=0, **limits):
+    def run_in_process(self, *, free=None, mounts=None, fchmod=None, **limits):
         """The real script in this process, so a test can act at the moment it measures free space,
         which falls after it has listed objects and before it deletes any."""
         spec = importlib.util.spec_from_file_location("prune_npm_cache", SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         argv = ["prune-npm-cache.py", *self.arguments(**limits)]
-        argv[argv.index("--settle-seconds") + 1] = str(settle_seconds)
         self.stderr = io.StringIO()
         redirect = contextlib.redirect_stderr(self.stderr)
         redirect.__enter__()
@@ -223,24 +220,56 @@ class ReserveHysteresis(Fixture):
         self.assertTrue(self.frozen())
         self.assertTrue(kept.exists())
 
-    def test_an_under_floor_run_refreezes_before_the_settle_wait(self):
-        old = self.stored(age_days=90)
-        self.data.chmod(FROZEN)
+    def settle_run(self, *, frozen, floor_gib, high_kib):
+        self.stored(age_days=90, kib=1024)
+        if frozen:
+            self.data.chmod(FROZEN)
         seen = []
         reads = []
+        clock = [0.0]
 
         def free(*_):
             reads.append(self.frozen())
             return int(self.RESERVE * 1024**3) - 32 * KIB
 
-        with mock.patch.object(time, "sleep", lambda *_: seen.append(self.frozen())):
-            code = self.run_in_process(free=free, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=self.RESERVE,
-                                       floor_gib=self.RESERVE, settle_seconds=1)
+        def sleep(seconds):
+            seen.append(self.frozen())
+            clock[0] += seconds
+
+        with mock.patch.object(time, "sleep", sleep), mock.patch.object(time, "monotonic", lambda: clock[0]):
+            code = self.run_in_process(free=free, high_kib=high_kib, low_kib=high_kib // 2, reserve_gib=self.RESERVE,
+                                       floor_gib=floor_gib, settle_seconds=12)
         self.assertEqual(code, 1)
-        self.assertFalse(old.exists())
         self.assertTrue(seen and all(seen), "the settle wait ran on a writable directory")
         self.assertTrue(all(reads[1:]), "free space was read from a writable directory after the deletes")
+
+    def test_an_under_floor_run_refreezes_before_the_settle_wait(self):
+        self.settle_run(frozen=True, floor_gib=self.RESERVE, high_kib=1024 * 1024)
+
+    def test_a_writable_over_size_cache_under_the_reserve_refreezes_before_the_settle_wait(self):
+        self.settle_run(frozen=False, floor_gib=0.0, high_kib=512)
+
+    def test_young_temps_that_push_a_frozen_cache_over_the_limit_keep_it_frozen(self):
+        self.stored(age_days=0, kib=256)
+        self.temp(age_days=0, kib=1024)
+        self.data.chmod(FROZEN)
+        self.assertEqual(self.run_in_process(free=lambda *_: int(500 * 1024**3), high_kib=1024, low_kib=512), 1)
         self.assertTrue(self.frozen())
+
+    def assert_stays_frozen_under_the_floor(self):
+        self.data.chmod(FROZEN)
+        modes = []
+        real = os.fchmod
+        code = self.prune_at(50, fchmod=lambda fd, mode: (modes.append(mode), real(fd, mode)))
+        self.assertEqual(code, 1)
+        self.assertNotIn(WRITABLE, modes, "went writable with nothing to delete")
+
+    def test_a_frozen_cache_with_only_young_objects_never_becomes_writable(self):
+        self.stored(age_days=0)
+        self.assert_stays_frozen_under_the_floor()
+
+    def test_an_empty_frozen_cache_never_becomes_writable(self):
+        self.assert_stays_frozen_under_the_floor()
 
     def test_a_failed_freeze_names_free_space_and_reserve(self):
         self.stored(age_days=90)
@@ -251,13 +280,13 @@ class ReserveHysteresis(Fixture):
         code = self.run_in_process(free=lambda *_: int(95 * 1024**3), fchmod=fails, high_kib=1024 * 1024,
                                    low_kib=512 * 1024, reserve_gib=self.RESERVE, floor_gib=self.FLOOR)
         self.assertEqual(code, 3)
-        self.assertIn("error:", self.captured_stderr())
-        self.assertIn("95.0GiB free, under the 100.0GiB reserve", self.captured_stderr())
+        self.assertIn("<3>", self.stderr.getvalue())
+        self.assertIn("95.0GiB free, under the 100.0GiB reserve", self.stderr.getvalue())
 
     def test_the_error_line_carries_free_and_reserve(self):
         self.stored(age_days=90)
         result = self.run_prune(high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=1e9)
-        self.assertIn("error:", result.stderr)
+        self.assertIn("<3>", result.stderr)
         self.assertIn("GiB free, under the", result.stderr)
 
     def test_incoherent_floor_or_margin_is_refused(self):

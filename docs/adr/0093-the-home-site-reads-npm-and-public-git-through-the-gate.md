@@ -220,7 +220,7 @@ About every five minutes `prune-npm-cache.py` holds the directory to these limit
   Freezing has hysteresis (#561): a thawed cache freezes below 100 GiB, and a frozen one thaws only above
   100 GiB plus `--margin-gib` (8), so free space hovering at the line does not flap. The frozen state is the
   directory's own mode, which the prune reads at the start of each run.
-- **A write floor of 60 GiB free (`--floor-gib`)**, the same value as the gate's `--write-min-free-bytes` (`minFreeDiskGb`); the npm route itself does not check free space. Under it the disk is
+- **A write floor of 60 GiB free (`--floor-gib`)**, defaulting to the same 60 GiB as the gate's `--write-min-free-bytes` (`minFreeDiskGb`). The npm route enforces that flag only when the gate's artifact write budget is configured; the standalone `npm-cache.conf` drop-in sets none, so there the route checks no free space. Under it the disk is
   critical and the timer evicts the least recently used files, even below the size limit, until it is back above.
 - **It evicts the least recently used files.** The next read fetches them again, and a reader that already
   has one open keeps its bytes, so eviction cannot fail a running install. That removes the race the
