@@ -1,6 +1,6 @@
 module github.com/vitalyiegorov/tart-runner-fleet/tools
 
-go 1.26.11
+go 1.26.12
 
 tool (
 	github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod
