@@ -388,7 +388,7 @@ pnpm --dir apps/landing exec playwright install chromium   # once per machine
 pnpm landing:build && pnpm landing:test:e2e   # Playwright + axe smoke
 ```
 
-Requires Go 1.26.11. Coverage floor is 99% statements; changes are test-first
+Requires Go 1.26.12. Coverage floor is 99% statements; changes are test-first
 and PR titles are Conventional Commits — see [`CONTRIBUTING.md`](CONTRIBUTING.md)
 and [`AGENTS.md`](AGENTS.md). CI runs entirely on runners this fleet schedules
 for itself, under a two-generation rule: the installed generation stays
