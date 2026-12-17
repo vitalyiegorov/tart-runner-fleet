@@ -8,9 +8,10 @@ an evicted object again on its next read, and a reader that already has it open 
 Free space under --reserve-gib only freezes new writes: every cached object stays and keeps being
 served. The freeze has hysteresis. A thawed cache freezes below the reserve, and a frozen one thaws
 only at the reserve plus --margin-gib, so free space hovering at the line does not flap. The frozen
-state is the directory's own mode. --floor-gib defaults to the same 60 GiB as the gate's --write-min-free-bytes (minFreeDiskGb), which
-the npm route enforces only when the gate's artifact write budget is configured; the standalone
-npm-cache.conf drop-in sets none, so there the route checks no free space. Below it the disk is critical and eviction is the only way to give space back.
+state is the directory's own mode. --floor-gib defaults to the same 60 GiB as the gate's
+--write-min-free-bytes (minFreeDiskGb), which the npm route enforces only when the gate's artifact
+write budget is configured; the standalone npm-cache.conf drop-in sets none, so there the route
+checks no free space. Below it the disk is critical and eviction is the only way to give space back.
 
 It deletes only inside the one directory it is pinned to, $HOME/.local/share/
 tart-runner-fleet-npm-cache/data, reached with no symlink and no mount at or under it, and every
@@ -139,9 +140,8 @@ def enforce(fd, args):
     free = free_bytes(fd)
     oldest_allowed = time.time() - args.grace_minutes * 60
     stale = [name for name, entry in found.items() if TEMP.match(name) and last_used(entry) < oldest_allowed]
-    objects = {name: entry for name, entry in found.items() if OBJECT.match(name)}
-    evictable = sorted((name for name, entry in objects.items() if last_used(entry) < oldest_allowed),
-                       key=lambda name: last_used(objects[name]))
+    evictable = sorted((name for name, entry in found.items() if OBJECT.match(name) and last_used(entry) < oldest_allowed),
+                       key=lambda name: last_used(found[name]))
     size = allocated(found)
     evicting = size > high or free < floor
     reclaimed = 0
@@ -156,14 +156,13 @@ def enforce(fd, args):
                 freed = evict(fd, name, device, oldest_allowed)
                 evicted += 1 if freed else 0
                 reclaimed += freed
-        if was_frozen or free < freeze_below:
-            os.fchmod(fd, FROZEN)
+        os.fchmod(fd, FROZEN)
     if reclaimed:
         # Measure again rather than trust the arithmetic. btrfs frees asynchronously, so wait a little
         # for space the deletes could have returned, and never claim it unseen.
         size = allocated(listing(fd, device))
-        could_recover = free + reclaimed >= freeze_below
         free = free_bytes(fd)
+        could_recover = free + reclaimed >= freeze_below
         deadline = time.monotonic() + args.settle_seconds
         while could_recover and free < freeze_below and time.monotonic() < deadline:
             time.sleep(SETTLE_POLL_SECONDS)
@@ -187,8 +186,8 @@ def freeze(fd):
         if stat.S_IMODE(os.fstat(fd).st_mode) & 0o222 == 0:
             return 1
     except OSError as error:
-        print(f"npm-cache: {error}", file=sys.stderr)
-    print("npm-cache: could not freeze the cache", file=sys.stderr)
+        print(f"<3>npm-cache: {error}", file=sys.stderr)
+    print("<3>npm-cache: could not freeze the cache", file=sys.stderr)
     return 3
 
 
@@ -211,7 +210,7 @@ def main():
                           f"reserve {args.reserve_gib}, margin {args.margin_gib}")
         fd = pin_data(args.data)
     except Exception as error:  # Nothing is pinned, so nothing here can be trusted to freeze.
-        print(f"npm-cache: {type(error).__name__}: {error}", file=sys.stderr)
+        print(f"<3>npm-cache: {type(error).__name__}: {error}", file=sys.stderr)
         sys.exit(3)
     if fd is None:
         sys.exit(0)

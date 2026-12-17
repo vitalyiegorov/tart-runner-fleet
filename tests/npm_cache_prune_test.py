@@ -78,9 +78,6 @@ class Fixture(unittest.TestCase):
         spec.loader.exec_module(module)
         argv = ["prune-npm-cache.py", *self.arguments(**limits)]
         self.stderr = io.StringIO()
-        redirect = contextlib.redirect_stderr(self.stderr)
-        redirect.__enter__()
-        self.addCleanup(redirect.__exit__, None, None, None)
         patches = [mock.patch.dict(os.environ, {"HOME": str(self.home)}), mock.patch.object(sys, "argv", argv)]
         if fchmod is not None:
             patches.append(mock.patch.object(module.os, "fchmod", fchmod))
@@ -91,7 +88,7 @@ class Fixture(unittest.TestCase):
             module.free_bytes = free
         if mounts is not None:
             module.mount_points = mounts
-        with self.assertRaises(SystemExit) as finished:
+        with contextlib.redirect_stderr(self.stderr), self.assertRaises(SystemExit) as finished:
             module.main()
         return finished.exception.code
 
@@ -270,6 +267,40 @@ class ReserveHysteresis(Fixture):
 
     def test_an_empty_frozen_cache_never_becomes_writable(self):
         self.assert_stays_frozen_under_the_floor()
+
+    def test_free_space_dropping_under_the_reserve_during_eviction_ends_frozen(self):
+        self.stored(age_days=90, kib=1024)
+        reads = []
+
+        def free(*_):
+            reads.append(self.frozen())
+            return int(101 * 1024**3) if len(reads) == 1 else int(99 * 1024**3)
+
+        code = self.run_in_process(free=free, high_kib=512, low_kib=256, reserve_gib=self.RESERVE, floor_gib=self.FLOOR)
+        self.assertEqual(code, 1)
+        self.assertTrue(self.frozen())
+        self.assertTrue(all(reads[1:]), "the directory was writable while free space was re-read")
+
+    def test_a_writable_healthy_cache_that_evicts_ends_writable(self):
+        old = self.stored(age_days=90, kib=1024)
+        code = self.run_in_process(free=lambda *_: int(150 * 1024**3), high_kib=512, low_kib=256, reserve_gib=self.RESERVE,
+                                   floor_gib=self.FLOOR)
+        self.assertEqual(code, 0)
+        self.assertFalse(old.exists())
+        self.assertFalse(self.frozen())
+
+    def test_every_exit_3_line_carries_the_error_priority(self):
+        self.stored(age_days=0, kib=1024)
+
+        def fails(*_):
+            raise OSError("no")
+
+        self.run_in_process(fchmod=fails, high_kib=512, low_kib=256)
+        lines = self.stderr.getvalue().splitlines()
+        self.assertTrue(len(lines) >= 2 and all(line.startswith("<3>") for line in lines), lines)
+        refused = self.run_prune(data=self.outside)
+        self.assertEqual(refused.returncode, 3)
+        self.assertTrue(refused.stderr.startswith("<3>"), refused.stderr)
 
     def test_a_failed_freeze_names_free_space_and_reserve(self):
         self.stored(age_days=90)
