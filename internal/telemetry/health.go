@@ -1219,7 +1219,7 @@ func (h *Health) SetHostPressure(metric HostPressureMetric) error {
 func validAdmissionReason(reason string) bool {
 	switch reason {
 	case "capacity available", "disk reserve", "inode reserve", "memory reserve", "swap pressure", "swap reserve",
-		"cpu pressure":
+		"cpu pressure", "stalled assignments":
 		return true
 	default:
 		return false

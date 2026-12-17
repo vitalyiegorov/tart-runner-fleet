@@ -176,11 +176,12 @@ func TestProductionInventoryObservesLingeringRunnerEvidence(t *testing.T) {
 		name            string
 		recovery        RecoveryObserver
 		wantJobInactive bool
+		wantJobStarted  bool
 	}{
 		// A job actively executing (JobActive true) is never a lingerer, whatever
 		// its age; a terminal/absent demand (JobActive false) marks it inactive; an
 		// unreadable demand fails closed to "active job present, do not touch".
-		{name: "active job is healthy", recovery: fakeRecoveryObserver{jobActive: true}, wantJobInactive: false},
+		{name: "active job is healthy", recovery: fakeRecoveryObserver{jobActive: true}, wantJobInactive: false, wantJobStarted: true},
 		{name: "no active job is a lingerer", recovery: fakeRecoveryObserver{jobActive: false}, wantJobInactive: true},
 		{name: "unreadable demand fails closed", recovery: fakeRecoveryObserver{jobActiveErr: errors.New("uncertain")}, wantJobInactive: false},
 		{name: "absent recovery observer fails closed", recovery: nil, wantJobInactive: false},
@@ -193,8 +194,9 @@ func TestProductionInventoryObservesLingeringRunnerEvidence(t *testing.T) {
 				t.Fatalf("observation = %#v", instances)
 			}
 			got := instances.Value[0]
-			if !got.RunningSince.Equal(entered) || got.JobInactive != test.wantJobInactive {
-				t.Fatalf("runningSince=%s jobInactive=%v; want since=%s inactive=%v", got.RunningSince, got.JobInactive, entered, test.wantJobInactive)
+			if !got.RunningSince.Equal(entered) || got.JobInactive != test.wantJobInactive || got.JobStarted != test.wantJobStarted {
+				t.Fatalf("runningSince=%s jobInactive=%v jobStarted=%v; want since=%s inactive=%v started=%v", got.RunningSince,
+					got.JobInactive, got.JobStarted, entered, test.wantJobInactive, test.wantJobStarted)
 			}
 		})
 	}
@@ -224,12 +226,12 @@ func TestHostObservationCapsMemoryAndRejectsInvalidFreshness(t *testing.T) {
 	now := time.Now().UTC()
 	snapshot := healthySnapshot(now)
 	snapshot.AvailableMemoryMB = 99_999
-	got := hostObservation(snapshot, domain.Resources{CPU: 8, MemoryMB: 16_000, Slots: 4}, executor.Guardrails{}, false, domain.Resources{}, false)
+	got := hostObservation(snapshot, domain.Resources{CPU: 8, MemoryMB: 16_000, Slots: 4}, executor.Guardrails{}, false, domain.Resources{}, "")
 	if got.Value.Available.MemoryMB != 16_000 {
 		t.Fatalf("available memory = %d", got.Value.Available.MemoryMB)
 	}
 	snapshot.Freshness = "bad"
-	if got := hostObservation(snapshot, domain.Resources{}, executor.Guardrails{}, false, domain.Resources{}, false); got.State != domain.ObservationUnavailable {
+	if got := hostObservation(snapshot, domain.Resources{}, executor.Guardrails{}, false, domain.Resources{}, ""); got.State != domain.ObservationUnavailable {
 		t.Fatalf("invalid freshness = %#v", got)
 	}
 }

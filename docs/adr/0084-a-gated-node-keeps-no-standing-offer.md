@@ -14,6 +14,11 @@ Amended 2026-11-03 by [ADR 0096](0096-a-gate-reopens-only-once-it-has-held-open.
 refusals offers nothing, and a gated set advertises exactly what it holds:
 `min(configured, held)`, no longer the `held + fit` given below.
 
+Amended 2026-12-17 by [ADR 0105](0105-a-node-whose-guests-stop-starting-jobs-holds.md)
+(issue #558): a node holding for `stalled assignments` is gated too. Its guardrails
+passed, but its guests are not starting the jobs it takes, so a standing slot would
+only capture another one.
+
 ## Context
 
 ADR 0082 gave every bound scale set a standing free slot,

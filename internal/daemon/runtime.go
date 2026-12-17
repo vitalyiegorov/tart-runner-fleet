@@ -510,7 +510,7 @@ type dependencies struct {
 	loadKey         func(context.Context, string, string, string) (*credentials.Secret, error)
 	newScaleSet     func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error)
 	newRESTObserver func(githubscaleset.ObserverConfig) (queueObserver, error)
-	inventory       func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory
+	inventory       func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory
 	listen          func(string, string) (net.Listener, error)
 	adminListen     func(string) (net.Listener, error)
 	cursor          func(context.Context, runtimeStore, int64) (int64, error)
@@ -600,8 +600,10 @@ func newDependencies(goos string) dependencies {
 		newRESTObserver: func(cfg githubscaleset.ObserverConfig) (queueObserver, error) {
 			return githubscaleset.NewObserver(cfg)
 		},
-		inventory: func(store runtimeStore, cfg config.Config, recovery app.RecoveryObserver, drain *updateDrainController) app.Inventory {
-			return app.ProductionInventory{Store: store, UpdateDrain: drain.Draining,
+		inventory: func(store runtimeStore, cfg config.Config, recovery app.RecoveryObserver, drain *updateDrainController,
+			hold *domain.StallHold,
+		) app.Inventory {
+			return app.ProductionInventory{Store: store, UpdateDrain: drain.Draining, StallHold: hold.Holding,
 				Executor:                   node.executor(cfg),
 				Host:                       node.host(cfg),
 				Recovery:                   recovery,
@@ -874,7 +876,11 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	if opts.Mode != reconcile.Observe {
 		recovery = control
 	}
-	inventory := d.inventory(store, cfg, recovery, updateDrain)
+	// The engine folds each tick's plan into this hold and the inventory's host
+	// gate reads it back on the next: a node whose guests have stopped starting
+	// the jobs it takes refuses new work by name for a bounded time (ADR 0105).
+	stallHold := &domain.StallHold{Policy: domain.StalledAssignmentHold}
+	inventory := d.inventory(store, cfg, recovery, updateDrain, stallHold)
 	var advertisedReady <-chan struct{}
 	var releaseFirstPolls func()
 	var startupWithdrawReason string
@@ -1037,7 +1043,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		ingesters = append(ingesters, &runnerReleaseObserver{releases: releases, fetch: fetchRunnerReleases,
 			now: d.now, warn: reporter.logger.Warn})
 	}
-	engine := app.Engine{Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: inventory, Config: schedulerConfig,
+	engine := app.Engine{StallHold: stallHold, Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: inventory, Config: schedulerConfig,
 		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now,
 		BindingWithdrawn: func(binding app.Binding) bool {
 			source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]
