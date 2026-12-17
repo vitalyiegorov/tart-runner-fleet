@@ -2,8 +2,16 @@
 """Keep a node's npm cache inside its limits (ADR 0093).
 
 Run by tart-runner-fleet-npm-cache-prune.timer. Past --high-gib, or with the filesystem under
---reserve-gib free, it evicts the least recently used objects down to --low-gib. The gate fetches
+--floor-gib free, it evicts the least recently used objects down to --low-gib. The gate fetches
 an evicted object again on its next read, and a reader that already has it open keeps its bytes.
+
+Free space under --reserve-gib only freezes new writes: every cached object stays and keeps being
+served. The freeze has hysteresis. A thawed cache freezes below the reserve, and a frozen one thaws
+only at the reserve plus --margin-gib, so free space hovering at the line does not flap. The frozen
+state is the directory's own mode. --floor-gib defaults to the same 60 GiB as the gate's
+--write-min-free-bytes (minFreeDiskGb), which the npm route enforces only when the gate's artifact
+write budget is configured; the standalone npm-cache.conf drop-in sets none, so there the route
+checks no free space. Below it the disk is critical and eviction is the only way to give space back.
 
 It deletes only inside the one directory it is pinned to, $HOME/.local/share/
 tart-runner-fleet-npm-cache/data, reached with no symlink and no mount at or under it, and every
@@ -123,39 +131,51 @@ def allocated(found):
 
 def enforce(fd, args):
     """None when inside the limits, otherwise what is wrong."""
-    high, low, reserve = args.high_gib * GIB, args.low_gib * GIB, args.reserve_gib * GIB
-    device = os.fstat(fd).st_dev
+    high, low, floor = args.high_gib * GIB, args.low_gib * GIB, args.floor_gib * GIB
+    info = os.fstat(fd)
+    device = info.st_dev
+    was_frozen = stat.S_IMODE(info.st_mode) & 0o222 == 0
+    freeze_below = (args.reserve_gib + (args.margin_gib if was_frozen else 0)) * GIB
     found = listing(fd, device)
     free = free_bytes(fd)
     oldest_allowed = time.time() - args.grace_minutes * 60
-    # Thaw first: it cannot evict from a frozen directory, and a frozen cache has nothing to protect.
-    os.fchmod(fd, WRITABLE)
-    reclaimed = sum(evict(fd, name, device, oldest_allowed) for name in found if TEMP.match(name))
-    objects = {name: info for name, info in found.items() if OBJECT.match(name)}
-    size = allocated(objects)
+    stale = [name for name, entry in found.items() if TEMP.match(name) and last_used(entry) < oldest_allowed]
+    evictable = sorted((name for name, entry in found.items() if OBJECT.match(name) and last_used(entry) < oldest_allowed),
+                       key=lambda name: last_used(found[name]))
+    size = allocated(found)
+    evicting = size > high or free < floor
+    reclaimed = 0
     evicted = 0
-    if size > high or free < reserve:
-        for name in sorted(objects, key=lambda name: last_used(objects[name])):
-            if size - reclaimed <= low and free + reclaimed >= reserve:
-                break
-            freed = evict(fd, name, device, oldest_allowed)
-            evicted += 1 if freed else 0
-            reclaimed += freed
-    # Measure again rather than trust the arithmetic. btrfs frees asynchronously, so wait a little
-    # for space the deletes could have returned, and never claim it unseen.
-    size = allocated(listing(fd, device))
-    could_recover = free + reclaimed >= reserve
-    free = free_bytes(fd)
-    deadline = time.monotonic() + args.settle_seconds
-    while reclaimed and could_recover and free < reserve and time.monotonic() < deadline:
-        time.sleep(SETTLE_POLL_SECONDS)
+    if stale or (evicting and evictable):
+        os.fchmod(fd, WRITABLE)
+        reclaimed = sum(evict(fd, name, device, oldest_allowed) for name in stale)
+        if evicting:
+            for name in evictable:
+                if size - reclaimed <= low and free + reclaimed >= floor:
+                    break
+                freed = evict(fd, name, device, oldest_allowed)
+                evicted += 1 if freed else 0
+                reclaimed += freed
+        os.fchmod(fd, FROZEN)
+    if reclaimed:
+        # Measure again rather than trust the arithmetic. btrfs frees asynchronously, so wait a little
+        # for space the deletes could have returned, and never claim it unseen.
+        size = allocated(listing(fd, device))
         free = free_bytes(fd)
+        could_recover = free + reclaimed >= freeze_below
+        deadline = time.monotonic() + args.settle_seconds
+        while could_recover and free < freeze_below and time.monotonic() < deadline:
+            time.sleep(SETTLE_POLL_SECONDS)
+            free = free_bytes(fd)
     print(f"npm-cache: size={size / GIB:.2f}GiB free={free / GIB:.1f}GiB evicted={evicted} reclaimed={reclaimed / GIB:.2f}GiB")
     faults = []
     if size > high:
         faults.append(f"still {size / GIB:.2f}GiB, over the {args.high_gib}GiB limit")
-    if free < reserve:
-        faults.append(f"{free / GIB:.1f}GiB free, under the {args.reserve_gib}GiB reserve")
+    if free < freeze_below:
+        faults.append(f"{free / GIB:.1f}GiB free, under the {freeze_below / GIB:.1f}GiB reserve"
+                      f" ({args.reserve_gib}GiB, plus {args.margin_gib}GiB while frozen)")
+    if not faults:
+        os.fchmod(fd, WRITABLE)
     return "; ".join(faults) or None
 
 
@@ -166,8 +186,8 @@ def freeze(fd):
         if stat.S_IMODE(os.fstat(fd).st_mode) & 0o222 == 0:
             return 1
     except OSError as error:
-        print(f"npm-cache: {error}", file=sys.stderr)
-    print("npm-cache: could not freeze the cache", file=sys.stderr)
+        print(f"<3>npm-cache: {error}", file=sys.stderr)
+    print("<3>npm-cache: could not freeze the cache", file=sys.stderr)
     return 3
 
 
@@ -176,17 +196,21 @@ def main():
     parser.add_argument("--data", required=True, help="the gate's --npm-cache directory, which must be the expected one")
     parser.add_argument("--high-gib", type=float, default=40.0, help="evict past this size")
     parser.add_argument("--low-gib", type=float, default=32.0, help="evict down to this size")
-    parser.add_argument("--reserve-gib", type=float, default=100.0, help="free space the filesystem must keep")
+    parser.add_argument("--reserve-gib", type=float, default=100.0, help="freeze new writes below this much free space")
+    parser.add_argument("--margin-gib", type=float, default=8.0, help="a frozen cache thaws only above reserve plus this")
+    parser.add_argument("--floor-gib", type=float, default=60.0, help="same as the gate's minFreeDiskGb: evict below this much free space")
     parser.add_argument("--grace-minutes", type=float, default=15.0, help="never evict what was touched this recently")
     parser.add_argument("--settle-seconds", type=float, default=60.0, help="how long deleted space may take to come back")
     args = parser.parse_args()
     try:
-        limits = (args.high_gib, args.low_gib, args.reserve_gib)
-        if not all(math.isfinite(limit) for limit in limits) or not 0 < args.low_gib < args.high_gib or args.reserve_gib < 0:
-            raise Refused(f"limits make no sense: high {args.high_gib}, low {args.low_gib}, reserve {args.reserve_gib}")
+        limits = (args.high_gib, args.low_gib, args.reserve_gib, args.margin_gib, args.floor_gib)
+        if (not all(math.isfinite(limit) for limit in limits) or not 0 < args.low_gib < args.high_gib
+                or not 0 <= args.floor_gib <= args.reserve_gib or args.margin_gib < 0):
+            raise Refused(f"limits make no sense: high {args.high_gib}, low {args.low_gib}, floor {args.floor_gib}, "
+                          f"reserve {args.reserve_gib}, margin {args.margin_gib}")
         fd = pin_data(args.data)
     except Exception as error:  # Nothing is pinned, so nothing here can be trusted to freeze.
-        print(f"npm-cache: {type(error).__name__}: {error}", file=sys.stderr)
+        print(f"<3>npm-cache: {type(error).__name__}: {error}", file=sys.stderr)
         sys.exit(3)
     if fd is None:
         sys.exit(0)
@@ -196,7 +220,7 @@ def main():
         fault = f"{type(error).__name__}: {error}"
     if fault is None:
         sys.exit(0)
-    print(f"npm-cache: freezing the cache: {fault}", file=sys.stderr)
+    print(f"<3>npm-cache: freezing the cache: {fault}", file=sys.stderr)
     sys.exit(freeze(fd))
 
 

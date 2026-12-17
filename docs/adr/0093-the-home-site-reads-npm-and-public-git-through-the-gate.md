@@ -215,7 +215,13 @@ About every five minutes `prune-npm-cache.py` holds the directory to these limit
 - **40 GiB, evicting down to 32 GiB.** A full refill costs one cold round, about what one hour of CI
   already downloads, so the limit is deliberately small beside the node's disk.
 - **A reserve of 100 GiB free on the filesystem**, which is `minFreeDiskGb` (60) plus 40 GiB. Under it, the
-  timer evicts even below the size limit.
+  timer only freezes new writes (see below) and evicts nothing, so every cached file keeps being served. Emptying
+  the cache cannot help the disk much and sends every install to npmjs over the WAN.
+  Freezing has hysteresis (#561): a thawed cache freezes below 100 GiB, and a frozen one thaws only above
+  100 GiB plus `--margin-gib` (8), so free space hovering at the line does not flap. The frozen state is the
+  directory's own mode, which the prune reads at the start of each run.
+- **A write floor of 60 GiB free (`--floor-gib`)**, defaulting to the same 60 GiB as the gate's `--write-min-free-bytes` (`minFreeDiskGb`). The npm route enforces that flag only when the gate's artifact write budget is configured; the standalone `npm-cache.conf` drop-in sets none, so there the route checks no free space. Under it the disk is
+  critical and the timer evicts the least recently used files, even below the size limit, until it is back above.
 - **It evicts the least recently used files.** The next read fetches them again, and a reader that already
   has one open keeps its bytes, so eviction cannot fail a running install. That removes the race the
   Verdaccio design had to accept. The order relies on access time. On a `relatime` mount such as Omarchy's, a repeat

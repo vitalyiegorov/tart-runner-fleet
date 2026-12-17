@@ -18,3 +18,4 @@ next-env.d.ts
 /apps/*/test-results/
 /apps/*/playwright-report/
 /apps/*/blob-report/
+__pycache__/
