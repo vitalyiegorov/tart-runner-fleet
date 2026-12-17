@@ -83,8 +83,8 @@ func (s *capacityRecordingSource) Handle(ctx context.Context, _ func(context.Con
 	return ctx.Err()
 }
 
-func productionInventoryFactory(execInv app.ExecutorInventory, probe executor.HostProbe) func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
-	return func(store runtimeStore, cfg config.Config, recovery app.RecoveryObserver, drain *updateDrainController) app.Inventory {
+func productionInventoryFactory(execInv app.ExecutorInventory, probe executor.HostProbe) func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
+	return func(store runtimeStore, cfg config.Config, recovery app.RecoveryObserver, drain *updateDrainController, _ *domain.StallHold) app.Inventory {
 		return app.ProductionInventory{
 			Store:       store,
 			Executor:    execInv,

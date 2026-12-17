@@ -41,7 +41,10 @@ type ScaleSetHeadroom struct {
 	Placed int
 	// Gated is the node's own guardrails refusing admission for host pressure
 	// (hostHealthy is false): memory, swap, CPU, disk or inode. An update drain
-	// is not a gate. A gated node is offered no standing slot (issue #428).
+	// is not a gate. A stalled-assignment hold is (ADR 0105): its guests are not
+	// starting the jobs it takes, so a standing slot would only capture another
+	// job a sibling could run. A gated node is offered no standing slot (issue
+	// #428).
 	Gated bool
 	// Stranded is the set's vector not fitting this node even once every Linux
 	// guest here has drained (scheduler.FitsOnceLinuxDrains): macOS guests or
@@ -263,7 +266,7 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 	if !in.Instances.Usable() {
 		return nil
 	}
-	gated := !hostHealthy(in.Host)
+	gated := !hostHealthy(in.Host) || in.Host.Value.Pressure.AdmissionReason == domain.StallHoldAdmissionReason
 	rows := make([]ScaleSetHeadroom, 0, len(bindings))
 	claims := make([]scheduler.Claim, 0, len(bindings))
 	for _, binding := range bindings {

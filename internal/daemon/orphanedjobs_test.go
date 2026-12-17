@@ -223,7 +223,7 @@ func TestOrphanRecoveryWiringRequiresDurableActionAdapter(t *testing.T) {
 			}
 			ready := make(chan struct{})
 			var once sync.Once
-			d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController) app.Inventory {
+			d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
 				return notifyingInventory{ready: ready, once: &once}
 			}
 			ctx, cancel := context.WithCancel(context.Background())

@@ -1,6 +1,6 @@
 module github.com/vitalyiegorov/tart-runner-fleet
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/actions/scaleset v0.4.0

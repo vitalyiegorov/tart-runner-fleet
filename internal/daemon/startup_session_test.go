@@ -15,6 +15,7 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
 )
@@ -244,7 +245,7 @@ func TestRunDefersABindingTheNetworkCouldNotReach(t *testing.T) {
 	d := testDependencies(t)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController) app.Inventory {
+	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &readyOnce}
 	}
 	var calls atomic.Int32
@@ -317,7 +318,7 @@ func TestRunDefersABindingWhoseSessionIsHeld(t *testing.T) {
 	d := testDependencies(t)
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController) app.Inventory {
+	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &readyOnce}
 	}
 	var calls atomic.Int32
