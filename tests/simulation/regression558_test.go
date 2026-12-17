@@ -190,3 +190,39 @@ func TestIssue558AGuestTakenBeforeTheHoldIsNotItsProbe(t *testing.T) {
 			"taken after it could reach its deadline (held %v)", second, second-firstEnd, firstEnd, held)
 	}
 }
+
+// TestIssue558AOnePlatformFaultPausesTheOtherWhileItIsIdle pins the cost the final
+// judge of PR 560 measured and the owner accepted: the hold is node-wide, and only
+// a job running at the time lifts it. A refused Linux image on a mixed node also
+// refuses sparse macOS jobs that arrive while no macOS job is running. Each waits out
+// at most the hold it arrived in, and every one of them runs.
+func TestIssue558AOnePlatformFaultPausesTheOtherWhileItIsIdle(t *testing.T) {
+	t.Parallel()
+	cfg := defaultWorld()
+	events := linuxBacklog(12)
+	for _, tick := range []int{40, 75, 110, 150, 190} {
+		events = append(events, simEvent{Tick: tick, Kind: eventArrive, Repo: "a/repo", Profile: "maestro", Event: "push"})
+	}
+	w := newWorld(t, cfg, refusedTrace(cfg, 260, 250, events...))
+	defer w.close()
+	if findings := w.run(); len(findings) > 0 {
+		t.Fatalf("property violation: %s", findings[0])
+	}
+	if len(heldTicks(w)) == 0 {
+		t.Fatal("precondition: the refused Linux image must hold the node")
+	}
+	longest := time.Duration(0)
+	for _, job := range w.jobs {
+		if w.platformOfJob(job.requestID) != domain.PlatformMacOS {
+			continue
+		}
+		if job.status != jobDone {
+			t.Fatalf("macOS job %d never ran: %s", job.requestID, job.status)
+		}
+		longest = max(longest, job.startedAt.Sub(job.queuedAt))
+	}
+	t.Logf("the longest macOS wait behind a Linux-driven hold was %s", longest)
+	if longest > domain.StalledAssignmentHold.Cap {
+		t.Fatalf("a macOS job waited %s, past the longest hold (%s)", longest, domain.StalledAssignmentHold.Cap)
+	}
+}

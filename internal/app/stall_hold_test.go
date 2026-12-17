@@ -65,12 +65,13 @@ func TestStallHoldFactsComeFromThePlan(t *testing.T) {
 		t.Fatalf("facts = %+v", facts)
 	}
 	idle := append(instances, domain.Instance{ID: "aborted", State: domain.InstanceRunning, Power: domain.InstancePowerRunning, JobInactive: true},
-		domain.Instance{ID: "unread", State: domain.InstanceRunning, Power: domain.InstancePowerUnknown})
+		domain.Instance{ID: "unread", State: domain.InstanceRunning, Power: domain.InstancePowerUnknown},
+		domain.Instance{ID: "lookup failed", State: domain.InstanceRunning, Power: domain.InstancePowerRunning})
 	if stallHoldFacts(now, 15*time.Minute, plan, idle).JobRunning {
-		t.Fatal("a Running instance whose job is inactive (an aborted recovery drain), or whose power is unread so its job " +
-			"was never checked, proves nothing ran")
+		t.Fatal("a Running instance whose job is inactive (an aborted recovery drain), whose power is unread so its job " +
+			"was never checked, or whose job lookup failed, proves nothing ran (CodeRabbit review of PR 560)")
 	}
-	instances = append(instances, domain.Instance{ID: "busy", State: domain.InstanceRunning, Power: domain.InstancePowerRunning})
+	instances = append(instances, domain.Instance{ID: "busy", State: domain.InstanceRunning, Power: domain.InstancePowerRunning, JobStarted: true})
 	if !stallHoldFacts(now, 15*time.Minute, plan, instances).JobRunning {
 		t.Fatal("a Running instance is a job this node started")
 	}

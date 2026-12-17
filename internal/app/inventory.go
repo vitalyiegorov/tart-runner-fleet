@@ -309,12 +309,12 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 		// no active job on the durable demand. Both stay zero/false (fail-closed)
 		// for non-running instances or when the demand evidence cannot be read.
 		runningSince := time.Time{}
-		jobInactive := false
+		jobInactive, jobStarted := false, false
 		if instance.State == operations.StateRunning {
 			runningSince = instance.UpdatedAt
 			if power == domain.InstancePowerRunning && p.Recovery != nil {
 				if active, activeErr := p.Recovery.JobActive(ctx, instance); activeErr == nil {
-					jobInactive = !active
+					jobInactive, jobStarted = !active, active
 				}
 			}
 		}
@@ -337,7 +337,7 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 			// evidence issue #246 spent five reproduction attempts not having.
 			PowerUnreadable: unreadable,
 			AssignedSince:   assignedSince, RunningSince: runningSince, ProvisioningSince: provisioningSince,
-			JobInactive: jobInactive, OccupiedSince: instance.CreatedAt})
+			JobInactive: jobInactive, JobStarted: jobStarted, OccupiedSince: instance.CreatedAt})
 	}
 	for name := range byName {
 		if strings.HasPrefix(name, "trf-") {

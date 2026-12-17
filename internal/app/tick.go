@@ -344,9 +344,10 @@ func stallHoldFacts(now time.Time, assignedTimeout time.Duration, plan scheduler
 	for _, instance := range instances {
 		byID[instance.ID] = instance
 		// Running alone is not a job: an aborted recovery drain restores Running to
-		// a guest whose demand never started. Only a powered guest's job is read,
-		// so an unread one proves nothing either (council review of PR 560).
-		if instance.State == domain.InstanceRunning && instance.Power == domain.InstancePowerRunning && !instance.JobInactive {
+		// a guest whose demand never started. Only a job read as started proves one
+		// ran; an unpowered guest's job is never read and a failed read proves
+		// nothing (council and CodeRabbit reviews of PR 560).
+		if instance.State == domain.InstanceRunning && instance.JobStarted {
 			facts.JobRunning = true
 		}
 	}

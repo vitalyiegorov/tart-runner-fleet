@@ -73,10 +73,12 @@ day on the Mac mini and the MacBook. So the rule asks for more than one:
   `running` alone is not: an aborted recovery drain restores `running` to a guest
   whose job never started (`JobInactive`), and that guest proves nothing. The job is
   read only for a guest whose power reads `running`, so an unread guest proves
-  nothing either. A running job also clears the evidence, so stalls on
-  one platform cannot hold a node whose other platform is working. A Mac mini whose
-  Linux image is refused while its macOS jobs run is not held. ADR 0094 covers that
-  case per job.
+  nothing either, and neither does a read that fails: only a job read as started
+  (`JobStarted`) counts. A running job also clears the evidence and ends a hold, but only a
+  job running at that moment: it is sampled each tick. A Mac mini whose Linux image
+  is refused is not held while a macOS job runs. When macOS is idle, two Linux stalls
+  hold the whole node, macOS included, until the hold ends or a macOS job starts.
+  See Consequences for that cost.
 
 The MacBook's 2026-11-12 cluster of ten stalls in a day would probably have held.
 Its cause is not established.
@@ -108,7 +110,11 @@ everything a refusal already does:
 - **It ends by time alone.** After 15 minutes admission reopens, and the next guest
   is the probe. If it starts a job, the evidence and the hold count are gone. If it
   stalls again with another job, the next hold is 30 minutes, then 60, the cap. A
-  hold more than 30 minutes before new stalls starts over at 15.
+  hold more than 30 minutes before new stalls starts over at 15. Escalation therefore
+  needs the probe to stall within the window after the hold: it relies on the
+  assignment timeout (15 minutes by default) being shorter than the 30-minute window.
+  With a timeout of 30 minutes or more, or when the first job after a hold arrives
+  late, every hold stays at 15 minutes.
 - **Only the probe escalates.** After a hold, a stall counts only if its guest was
   taken (its durable row created) once the hold ended. A guest taken before the
   hold repeats the evidence that started it, whenever its deadline falls: during
@@ -156,8 +162,16 @@ everything a refusal already does:
   the incident the two captured jobs would still have needed a cancel and rerun. The
   hold stops the next ones being captured, and names the fault.
 - **A node-wide fault pauses every platform on the node.** A Mac mini whose egress
-  is gone cannot run macOS jobs either. A one-platform fault with the other platform
-  working never holds, because the working platform's running jobs clear it.
+  is gone cannot run macOS jobs either.
+- **A one-platform fault also pauses the other platform while it is idle.** The
+  owner accepted this cost on 2026-12-17 rather than add a per-platform axis. A
+  refused Linux image on a mixed node holds the node whenever no macOS job is
+  running at the second stall, and macOS arrivals wait out that hold (15 minutes,
+  escalating to 60 if no macOS job runs between holds) unless a sibling serves them.
+  A macOS job that does run ends the hold at once. In the simulation
+  (`TestIssue558AOnePlatformFaultPausesTheOtherWhileItIsIdle`: a refused Linux image,
+  12 Linux jobs, five macOS jobs spread over two hours) every macOS job runs, and
+  the longest waits 32.5 minutes. Before this rule, macOS was unaffected.
 - **Observe and shadow modes compute the hold** as they compute an update drain, and
   publish the refusal. They perform no effects, so it changes nothing there.
 - **`fleet.v1`**: `stalled assignments` is a new, additive `admissionReason` value.
@@ -171,7 +185,9 @@ everything a refusal already does:
 - **No read of GitHub's per-runner `online` status.** It would tell "never connected"
   from "connected and idle" directly, at the cost of a REST call per runner per tick
   against the installation budget (ADR 0065). The stall needs no new observation.
-- **No per-platform hold.** It would need a new scheduler axis, and "a job running
-  anywhere here clears it" already keeps a one-platform fault from holding a node
-  that works.
+- **No per-platform hold.** It would need a new scheduler axis: stalls, running jobs
+  and the refusal itself would all be counted per platform. The cost of not having
+  it is bounded and measured (above): an idle platform waits out at most one hold
+  per cycle, and any of its jobs that runs ends the hold. The owner chose that cost
+  over the axis on 2026-12-17.
 - **No configuration knob.**
