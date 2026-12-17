@@ -1,5 +1,7 @@
 """The npm cache's limits: stay inside storage, spare what is active, tell the truth."""
+import contextlib
 import hashlib
+import io
 import importlib.util
 import os
 import pathlib
@@ -56,7 +58,7 @@ class Fixture(unittest.TestCase):
         os.utime(path, (when, when))
         return path
 
-    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None, margin_gib=8.0, floor_gib=0.0):
+    def arguments(self, high_kib=1024, low_kib=512, reserve_gib=0.0, data=None, margin_gib=0.0, floor_gib=0.0):
         return ["--data", str(self.data if data is None else data), "--high-gib", str(gib(high_kib)),
                 "--low-gib", str(gib(low_kib)), "--reserve-gib", str(reserve_gib), "--margin-gib", str(margin_gib),
                 "--floor-gib", str(floor_gib), "--grace-minutes", "15",
@@ -67,13 +69,21 @@ class Fixture(unittest.TestCase):
         return subprocess.run(["python3", "-I", str(SCRIPT), *self.arguments(**limits)], env=env,
                               capture_output=True, text=True, check=False)
 
-    def run_in_process(self, *, free=None, mounts=None, fchmod=None, **limits):
+    def captured_stderr(self):
+        return self.stderr.getvalue()
+
+    def run_in_process(self, *, free=None, mounts=None, fchmod=None, settle_seconds=0, **limits):
         """The real script in this process, so a test can act at the moment it measures free space,
         which falls after it has listed objects and before it deletes any."""
         spec = importlib.util.spec_from_file_location("prune_npm_cache", SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         argv = ["prune-npm-cache.py", *self.arguments(**limits)]
+        argv[argv.index("--settle-seconds") + 1] = str(settle_seconds)
+        self.stderr = io.StringIO()
+        redirect = contextlib.redirect_stderr(self.stderr)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
         patches = [mock.patch.dict(os.environ, {"HOME": str(self.home)}), mock.patch.object(sys, "argv", argv)]
         if fchmod is not None:
             patches.append(mock.patch.object(module.os, "fchmod", fchmod))
@@ -203,13 +213,46 @@ class ReserveHysteresis(Fixture):
         self.assertFalse(old.exists())
         self.assertTrue(self.frozen())
 
+    def test_a_reserve_only_run_never_makes_a_frozen_cache_writable(self):
+        kept = self.stored(age_days=90)
+        self.data.chmod(FROZEN)
+        modes = []
+        real = os.fchmod
+        self.assertEqual(self.prune_at(104, fchmod=lambda fd, mode: (modes.append(mode), real(fd, mode))), 1)
+        self.assertNotIn(WRITABLE, modes, "the frozen cache was writable during the run")
+        self.assertTrue(self.frozen())
+        self.assertTrue(kept.exists())
+
+    def test_an_under_floor_run_refreezes_before_the_settle_wait(self):
+        old = self.stored(age_days=90)
+        self.data.chmod(FROZEN)
+        seen = []
+        reads = []
+
+        def free(*_):
+            reads.append(self.frozen())
+            return int(50 * 1024**3)
+
+        with mock.patch.object(time, "sleep", lambda *_: seen.append(self.frozen())):
+            code = self.run_in_process(free=free, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=self.RESERVE,
+                                       margin_gib=self.MARGIN, floor_gib=self.FLOOR, settle_seconds=1)
+        self.assertEqual(code, 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(seen and all(seen), "the settle wait ran on a writable directory")
+        self.assertTrue(all(reads[1:]), "free space was read from a writable directory after the deletes")
+        self.assertTrue(self.frozen())
+
     def test_a_failed_freeze_names_free_space_and_reserve(self):
         self.stored(age_days=90)
 
         def fails(*_):
             raise OSError("no")
 
-        self.assertEqual(self.prune_at(95, fchmod=fails), 3)
+        code = self.run_in_process(free=lambda *_: int(95 * 1024**3), fchmod=fails, high_kib=1024 * 1024,
+                                   low_kib=512 * 1024, reserve_gib=self.RESERVE, floor_gib=self.FLOOR)
+        self.assertEqual(code, 3)
+        self.assertIn("error:", self.captured_stderr())
+        self.assertIn("95.0GiB free, under the 100.0GiB reserve", self.captured_stderr())
 
     def test_the_error_line_carries_free_and_reserve(self):
         self.stored(age_days=90)
@@ -348,7 +391,10 @@ class TellsTheTruth(Fixture):
         self.stored(age_days=90, kib=1024)
         reserve = 1024**3 * 10.0
         free_now = int(reserve * 1024**3) - 1024 * KIB
-        code = self.run_in_process(free=lambda *_: free_now, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=reserve)
+        old = next(self.data.iterdir())
+        code = self.run_in_process(free=lambda *_: free_now, high_kib=1024 * 1024, low_kib=512 * 1024, reserve_gib=reserve,
+                                   floor_gib=reserve)
+        self.assertFalse(old.exists(), "nothing was evicted, so recovery was never attempted")
         self.assertEqual(code, 1, "it reported recovery the filesystem never showed")
         self.assertTrue(self.frozen())
 

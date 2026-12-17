@@ -8,8 +8,8 @@ an evicted object again on its next read, and a reader that already has it open 
 Free space under --reserve-gib only freezes new writes: every cached object stays and keeps being
 served. The freeze has hysteresis. A thawed cache freezes below the reserve, and a frozen one thaws
 only at the reserve plus --margin-gib, so free space hovering at the line does not flap. The frozen
-state is the directory's own mode. --floor-gib is the gate's write floor (--write-min-free-bytes);
-below it the disk is critical and eviction is the only way to give space back.
+state is the directory's own mode. --floor-gib is the same value as the gate's --write-min-free-bytes (minFreeDiskGb); the npm route
+itself does not check free space. Below it the disk is critical and eviction is the only way to give space back.
 
 It deletes only inside the one directory it is pinned to, $HOME/.local/share/
 tart-runner-fleet-npm-cache/data, reached with no symlink and no mount at or under it, and every
@@ -130,34 +130,41 @@ def allocated(found):
 def enforce(fd, args):
     """None when inside the limits, otherwise what is wrong."""
     high, low, floor = args.high_gib * GIB, args.low_gib * GIB, args.floor_gib * GIB
-    was_frozen = stat.S_IMODE(os.fstat(fd).st_mode) & 0o222 == 0
+    info = os.fstat(fd)
+    device = info.st_dev
+    was_frozen = stat.S_IMODE(info.st_mode) & 0o222 == 0
     freeze_below = (args.reserve_gib + (args.margin_gib if was_frozen else 0)) * GIB
-    device = os.fstat(fd).st_dev
     found = listing(fd, device)
     free = free_bytes(fd)
     oldest_allowed = time.time() - args.grace_minutes * 60
-    # Thaw first: it cannot evict from a frozen directory, and a frozen cache has nothing to protect.
-    os.fchmod(fd, WRITABLE)
-    reclaimed = sum(evict(fd, name, device, oldest_allowed) for name in found if TEMP.match(name))
-    objects = {name: info for name, info in found.items() if OBJECT.match(name)}
+    stale = [name for name, entry in found.items() if TEMP.match(name) and last_used(entry) < oldest_allowed]
+    objects = {name: entry for name, entry in found.items() if OBJECT.match(name)}
     size = allocated(objects)
+    evicting = size > high or free < floor
+    reclaimed = 0
     evicted = 0
-    if size > high or free < floor:
-        for name in sorted(objects, key=lambda name: last_used(objects[name])):
-            if size - reclaimed <= low and free + reclaimed >= floor:
-                break
-            freed = evict(fd, name, device, oldest_allowed)
-            evicted += 1 if freed else 0
-            reclaimed += freed
-    # Measure again rather than trust the arithmetic. btrfs frees asynchronously, so wait a little
-    # for space the deletes could have returned, and never claim it unseen.
-    size = allocated(listing(fd, device))
-    could_recover = free + reclaimed >= floor
-    free = free_bytes(fd)
-    deadline = time.monotonic() + args.settle_seconds
-    while reclaimed and could_recover and free < floor and time.monotonic() < deadline:
-        time.sleep(SETTLE_POLL_SECONDS)
+    if stale or evicting:
+        os.fchmod(fd, WRITABLE)
+        reclaimed = sum(evict(fd, name, device, oldest_allowed) for name in stale)
+        if evicting:
+            for name in sorted(objects, key=lambda name: last_used(objects[name])):
+                if size - reclaimed <= low and free + reclaimed >= floor:
+                    break
+                freed = evict(fd, name, device, oldest_allowed)
+                evicted += 1 if freed else 0
+                reclaimed += freed
+        if was_frozen or free < floor:
+            os.fchmod(fd, FROZEN)
+    if reclaimed:
+        # Measure again rather than trust the arithmetic. btrfs frees asynchronously, so wait a little
+        # for space the deletes could have returned, and never claim it unseen.
+        size = allocated(listing(fd, device))
+        could_recover = free + reclaimed >= freeze_below
         free = free_bytes(fd)
+        deadline = time.monotonic() + args.settle_seconds
+        while could_recover and free < freeze_below and time.monotonic() < deadline:
+            time.sleep(SETTLE_POLL_SECONDS)
+            free = free_bytes(fd)
     print(f"npm-cache: size={size / GIB:.2f}GiB free={free / GIB:.1f}GiB evicted={evicted} reclaimed={reclaimed / GIB:.2f}GiB")
     faults = []
     if size > high:
@@ -165,6 +172,8 @@ def enforce(fd, args):
     if free < freeze_below:
         faults.append(f"{free / GIB:.1f}GiB free, under the {freeze_below / GIB:.1f}GiB reserve"
                       f" ({args.reserve_gib}GiB, plus {args.margin_gib}GiB while frozen)")
+    if not faults:
+        os.fchmod(fd, WRITABLE)
     return "; ".join(faults) or None
 
 
@@ -187,7 +196,7 @@ def main():
     parser.add_argument("--low-gib", type=float, default=32.0, help="evict down to this size")
     parser.add_argument("--reserve-gib", type=float, default=100.0, help="freeze new writes below this much free space")
     parser.add_argument("--margin-gib", type=float, default=8.0, help="a frozen cache thaws only above reserve plus this")
-    parser.add_argument("--floor-gib", type=float, default=60.0, help="the gate's write floor: evict below this much free space")
+    parser.add_argument("--floor-gib", type=float, default=60.0, help="same as the gate's minFreeDiskGb: evict below this much free space")
     parser.add_argument("--grace-minutes", type=float, default=15.0, help="never evict what was touched this recently")
     parser.add_argument("--settle-seconds", type=float, default=60.0, help="how long deleted space may take to come back")
     args = parser.parse_args()
