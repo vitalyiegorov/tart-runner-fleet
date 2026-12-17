@@ -157,3 +157,36 @@ func TestIssue558StallsDuringAHoldDoNotRenewIt(t *testing.T) {
 		t.Fatalf("the first hold lasted %d ticks: stalls from inside it renewed it with no probe (held %v)", first, held)
 	}
 }
+
+// TestIssue558AGuestTakenBeforeTheHoldIsNotItsProbe (council round 2 on PR 560):
+// with a 25-minute assignment deadline, guests taken shortly before the hold reach
+// it only after the hold has ended. They were taken before it, so they are not the
+// probe: the node takes a new guest and waits out its deadline before it holds again.
+func TestIssue558AGuestTakenBeforeTheHoldIsNotItsProbe(t *testing.T) {
+	t.Parallel()
+	cfg := stalledNodeWorld()
+	cfg.Scheduler.AssignedTimeout = 25 * time.Minute
+	const deadlineTicks = 50
+	w := newWorld(t, cfg, refusedTrace(cfg, 240, 230,
+		simEvent{Tick: 2, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
+		simEvent{Tick: 3, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "pull_request"},
+		simEvent{Tick: 40, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "pull_request"},
+		simEvent{Tick: 41, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "push"},
+		simEvent{Tick: 42, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
+		simEvent{Tick: 43, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "pull_request"},
+	))
+	defer w.close()
+	if findings := w.run(); len(findings) > 0 {
+		t.Fatalf("property violation: %s", findings[0])
+	}
+	held := heldTicks(w)
+	first := firstHold(held)
+	if first == 0 || first == len(held) {
+		t.Fatalf("precondition: a first hold and a later one (held %v)", held)
+	}
+	firstEnd, second := held[first-1], held[first]
+	if second <= firstEnd+deadlineTicks {
+		t.Fatalf("the node held again at tick %d, %d ticks after its first hold ended at %d: sooner than a guest "+
+			"taken after it could reach its deadline (held %v)", second, second-firstEnd, firstEnd, held)
+	}
+}

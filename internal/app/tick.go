@@ -337,21 +337,23 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 // instance was reserved for, and whether any instance is executing a job.
 func stallHoldFacts(now time.Time, plan scheduler.Plan, instances []domain.Instance) domain.StallHoldFacts {
 	facts := domain.StallHoldFacts{At: now}
-	demands := make(map[string]domain.DemandKey, len(instances))
+	byID := make(map[string]domain.Instance, len(instances))
 	for _, instance := range instances {
-		demands[instance.ID] = instance.Demand
+		byID[instance.ID] = instance
 		// Running alone is not a job: an aborted recovery drain restores Running to
-		// a guest whose demand never started (council finding on PR 560).
-		if instance.State == domain.InstanceRunning && !instance.JobInactive {
+		// a guest whose demand never started. Only a powered guest's job is read,
+		// so an unread one proves nothing either (council review of PR 560).
+		if instance.State == domain.InstanceRunning && instance.Power == domain.InstancePowerRunning && !instance.JobInactive {
 			facts.JobRunning = true
 		}
 	}
 	for _, operation := range plan.Operations {
-		if operation.Kind != scheduler.OperationDrain || !operation.StalledAssignment {
+		if !operation.StalledAssignment {
 			continue
 		}
-		if demand, known := demands[operation.Instance]; known {
-			facts.Stalled = append(facts.Stalled, domain.StalledAssignment{Instance: operation.Instance, Demand: demand})
+		if instance, known := byID[operation.Instance]; known {
+			facts.Stalled = append(facts.Stalled, domain.StalledAssignment{Instance: operation.Instance,
+				Demand: instance.Demand, Taken: instance.OccupiedSince})
 		}
 	}
 	return facts

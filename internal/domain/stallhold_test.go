@@ -7,8 +7,14 @@ import (
 
 var stallEpoch = time.Date(2026, 12, 17, 13, 34, 0, 0, time.UTC)
 
+// stalledOn is a guest the node took an hour before stallEpoch.
 func stalledOn(instance string, job int64) StalledAssignment {
-	return StalledAssignment{Instance: instance, Demand: DemandKey{Repo: "budgie-at/budgie", RunID: 50060342356, Attempt: 1, JobID: job}}
+	return takenAt(instance, job, stallEpoch.Add(-time.Hour))
+}
+
+func takenAt(instance string, job int64, taken time.Time) StalledAssignment {
+	return StalledAssignment{Instance: instance, Taken: taken,
+		Demand: DemandKey{Repo: "budgie-at/budgie", RunID: 50060342356, Attempt: 1, JobID: job}}
 }
 
 func newStallHold() *StallHold { return &StallHold{Policy: StalledAssignmentHold} }
@@ -26,14 +32,14 @@ func TestStalledAssignmentsOnTwoJobsWithNoJobRunningHoldTheNode(t *testing.T) {
 	if !hold.Holding() {
 		t.Fatal("two jobs stalled with nothing running: the node must stop taking work")
 	}
-	if got := hold.Until().Sub(at); got != StalledAssignmentHold.Base {
+	if got := hold.until.Sub(at); got != StalledAssignmentHold.Base {
 		t.Fatalf("first hold lasts %s, want %s", got, StalledAssignmentHold.Base)
 	}
-	hold.Observe(StallHoldFacts{At: hold.Until().Add(-time.Second)})
+	hold.Observe(StallHoldFacts{At: hold.until.Add(-time.Second)})
 	if !hold.Holding() {
 		t.Fatal("the hold lasts its time")
 	}
-	hold.Observe(StallHoldFacts{At: hold.Until()})
+	hold.Observe(StallHoldFacts{At: hold.until})
 	if hold.Holding() {
 		t.Fatal("the hold ends by time alone, with no operator")
 	}
@@ -84,14 +90,16 @@ func TestRepeatedHoldsDoubleToTheCapAndAJobResetsThem(t *testing.T) {
 	at := stallEpoch
 	var lengths []time.Duration
 	for range 5 {
-		hold.Observe(StallHoldFacts{At: at, Stalled: []StalledAssignment{stalledOn("x"+at.String(), 1), stalledOn("y"+at.String(), 2)}})
+		// The probe guests were taken when the previous hold ended.
+		taken := hold.until
+		hold.Observe(StallHoldFacts{At: at, Stalled: []StalledAssignment{takenAt("x"+at.String(), 1, taken), takenAt("y"+at.String(), 2, taken)}})
 		if !hold.Holding() {
 			t.Fatalf("%s: the probe after a hold stalled again and must hold again", at)
 		}
-		lengths = append(lengths, hold.Until().Sub(at))
+		lengths = append(lengths, hold.until.Sub(at))
 		// The probe guests stall at the deadline after the hold ends.
-		at = hold.Until().Add(StalledAssignmentHold.Base)
-		hold.Observe(StallHoldFacts{At: hold.Until()})
+		at = hold.until.Add(StalledAssignmentHold.Base)
+		hold.Observe(StallHoldFacts{At: hold.until})
 	}
 	want := []time.Duration{15 * time.Minute, 30 * time.Minute, 60 * time.Minute, 60 * time.Minute, 60 * time.Minute}
 	for index := range want {
@@ -102,7 +110,7 @@ func TestRepeatedHoldsDoubleToTheCapAndAJobResetsThem(t *testing.T) {
 	hold.Observe(StallHoldFacts{At: at, JobRunning: true})
 	at = at.Add(time.Minute)
 	hold.Observe(StallHoldFacts{At: at, Stalled: []StalledAssignment{stalledOn("p", 1), stalledOn("q", 2)}})
-	if got := hold.Until().Sub(at); got != StalledAssignmentHold.Base {
+	if got := hold.until.Sub(at); got != StalledAssignmentHold.Base {
 		t.Fatalf("after a job ran the next hold starts over: %s", got)
 	}
 }
@@ -124,7 +132,7 @@ func TestAZeroPolicyNeverHolds(t *testing.T) {
 	}
 	var absent *StallHold
 	absent.Observe(StallHoldFacts{At: stallEpoch})
-	if absent.Holding() || !absent.Until().IsZero() {
+	if absent.Holding() {
 		t.Fatal("a node without the mechanism never holds")
 	}
 }
@@ -136,17 +144,17 @@ func TestAZeroPolicyNeverHolds(t *testing.T) {
 func TestStallsThatSurfaceDuringAHoldDoNotRenewIt(t *testing.T) {
 	hold := newStallHold()
 	hold.Observe(StallHoldFacts{At: stallEpoch, Stalled: []StalledAssignment{stalledOn("a", 1), stalledOn("b", 2)}})
-	end := hold.Until()
+	end := hold.until
 	hold.Observe(StallHoldFacts{At: stallEpoch.Add(2 * time.Minute), Stalled: []StalledAssignment{stalledOn("c", 3), stalledOn("d", 4)}})
 	hold.Observe(StallHoldFacts{At: end, Stalled: []StalledAssignment{stalledOn("e", 5), stalledOn("f", 6)}})
 	hold.Observe(StallHoldFacts{At: end.Add(10 * time.Second)})
 	if hold.Holding() {
-		t.Fatalf("evidence from inside the hold renewed it until %v with no probe", hold.Until())
+		t.Fatalf("evidence from inside the hold renewed it until %v with no probe", hold.until)
 	}
 	probe := end.Add(StalledAssignmentHold.Base)
-	hold.Observe(StallHoldFacts{At: probe, Stalled: []StalledAssignment{stalledOn("g", 7), stalledOn("h", 8)}})
-	if !hold.Holding() || hold.Until().Sub(probe) != 2*StalledAssignmentHold.Base {
-		t.Fatalf("a failed probe must escalate: holding=%v until %v", hold.Holding(), hold.Until())
+	hold.Observe(StallHoldFacts{At: probe, Stalled: []StalledAssignment{takenAt("g", 7, end), takenAt("h", 8, end)}})
+	if !hold.Holding() || hold.until.Sub(probe) != 2*StalledAssignmentHold.Base {
+		t.Fatalf("a failed probe must escalate: holding=%v until %v", hold.Holding(), hold.until)
 	}
 }
 
@@ -157,11 +165,46 @@ func TestAStalledReclaimPlannedAgainIsNotNewEvidence(t *testing.T) {
 	hold := newStallHold()
 	pair := []StalledAssignment{stalledOn("a", 1), stalledOn("b", 2)}
 	hold.Observe(StallHoldFacts{At: stallEpoch, Stalled: pair})
-	end := hold.Until()
-	for at := stallEpoch.Add(10 * time.Second); !at.After(end.Add(time.Minute)); at = at.Add(10 * time.Second) {
+	end := hold.until
+	for at := stallEpoch.Add(10 * time.Second); !at.After(end.Add(3 * time.Hour)); at = at.Add(10 * time.Second) {
 		hold.Observe(StallHoldFacts{At: at, Stalled: pair})
+		if at.After(end) && hold.Holding() {
+			t.Fatalf("%s: the same two reclaims, planned again, renewed the hold until %v", at, hold.until)
+		}
 	}
+}
+
+// Council round 2 on PR 560: a guest taken before the hold whose deadline falls
+// after it (it registered late, or the assignment timeout is longer than the hold)
+// is not the probe. Only a guest taken once the hold ended can escalate it.
+func TestAGuestTakenBeforeTheHoldIsNotItsProbe(t *testing.T) {
+	hold := newStallHold()
+	hold.Observe(StallHoldFacts{At: stallEpoch, Stalled: []StalledAssignment{stalledOn("a", 1), stalledOn("b", 2)}})
+	end := hold.until
+	late := []StalledAssignment{takenAt("c", 3, stallEpoch.Add(-30*time.Second)), takenAt("d", 4, stallEpoch.Add(-30*time.Second))}
+	hold.Observe(StallHoldFacts{At: end})
+	hold.Observe(StallHoldFacts{At: end.Add(2 * time.Minute), Stalled: late})
 	if hold.Holding() {
-		t.Fatalf("the same two reclaims, planned again, renewed the hold until %v", hold.Until())
+		t.Fatalf("guests taken before the hold renewed it until %v", hold.until)
+	}
+	unknown := []StalledAssignment{takenAt("e", 5, time.Time{}), takenAt("f", 6, time.Time{})}
+	hold.Observe(StallHoldFacts{At: end.Add(3 * time.Minute), Stalled: unknown})
+	if hold.Holding() {
+		t.Fatal("a guest of unknown age is not proof it was taken after the hold")
+	}
+}
+
+// Council round 2 on PR 560: one reclaim planned again for longer than the window is
+// one stall, so it cannot pair with an unrelated stall an hour later.
+func TestOneReclaimPlannedPastTheWindowIsStillOneStall(t *testing.T) {
+	hold := newStallHold()
+	lone := []StalledAssignment{stalledOn("a", 1)}
+	at := stallEpoch
+	for ; at.Before(stallEpoch.Add(55 * time.Minute)); at = at.Add(10 * time.Second) {
+		hold.Observe(StallHoldFacts{At: at, Stalled: lone})
+	}
+	hold.Observe(StallHoldFacts{At: at, Stalled: append(lone, stalledOn("b", 2))})
+	if hold.Holding() {
+		t.Fatal("a stall from 55 minutes ago, still being reclaimed, paired with a new one")
 	}
 }

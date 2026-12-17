@@ -244,7 +244,7 @@ reached GitHub, but its guests had no internet route.
 
 The hold ends by itself after 15 minutes (30, then 60, if the next guests stall
 again), and any job that runs here ends it at once. Only a guest taken after a hold
-ends can escalate it; stalls of guests taken before it never renew it. Do not restart the daemon to
+ends can escalate it; stalls of guests taken before it never renew it, whenever their deadline falls. Do not restart the daemon to
 clear it. Look for the cause on the host instead, read-only:
 
 ```sh

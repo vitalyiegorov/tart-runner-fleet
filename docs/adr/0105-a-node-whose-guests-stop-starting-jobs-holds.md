@@ -52,7 +52,8 @@ provision acquires one job from this node's own scale set first
 held an acquired job for fifteen minutes and never started it. Dispatch elsewhere
 cannot produce one: an acquired job is bound to this node's set, and no sibling can
 take it (ADR 0047's 2026-08-27 measurement). A cancelled job ends its runner
-through `JobCompleted` (`cause=event`), not a stall. A job handed to another of this
+through `JobCompleted` (`cause=event`), not a stall. The rule relies on that
+abort: a cancelled job whose abort was missed would reach the deadline and count. A job handed to another of this
 node's runners rebinds the runner it left (ADR 0016), so that runner is not charged
 for it.
 
@@ -66,7 +67,9 @@ day on the Mac mini and the MacBook. So the rule asks for more than one:
 - **Nothing running on this node.** A `running` instance whose demand shows an
   active job is a job this node started, which proves its guests can reach GitHub.
   `running` alone is not: an aborted recovery drain restores `running` to a guest
-  whose job never started (`JobInactive`), and that guest proves nothing. It also clears the evidence, so stalls on
+  whose job never started (`JobInactive`), and that guest proves nothing. The job is
+  read only for a guest whose power reads `running`, so an unread guest proves
+  nothing either. A running job also clears the evidence, so stalls on
   one platform cannot hold a node whose other platform is working. A Mac mini whose
   Linux image is refused while its macOS jobs run is not held. ADR 0094 covers that
   case per job.
@@ -102,13 +105,17 @@ everything a refusal already does:
   is the probe. If it starts a job, the evidence and the hold count are gone. If it
   stalls again with another job, the next hold is 30 minutes, then 60, the cap. A
   hold more than 30 minutes before new stalls starts over at 15.
-- **Only the probe escalates.** A stall that surfaces while the node holds, the tick
-  the hold ends included, is a guest taken before the hold. It repeats the evidence
-  that started it, so it is spent on arrival and never renews or extends the hold.
-  Evidence is kept by instance after it starts a hold, so a reclaim the scheduler
-  plans again on a later tick (its commit failed) is never counted twice.
-- **A false hold costs at most 15 minutes**, the same cap ADR 0094 accepts for one
-  job, and any job running here lifts it.
+- **Only the probe escalates.** After a hold, a stall counts only if its guest was
+  taken (its durable row created) once the hold ended. A guest taken before the
+  hold repeats the evidence that started it, whenever its deadline falls: during
+  the hold, on the tick it ends, or later because the guest registered late or the
+  assignment timeout is longer than the hold. A guest of unknown age counts for
+  nothing. A record lives as long as its reclaim is still planned, so a reclaim the
+  scheduler plans again tick after tick (its commit failed) is one stall, however
+  long it lasts.
+- **A false first hold costs 15 minutes**, the same cap ADR 0094 accepts for one
+  job. A false hold that follows an earlier one, with no job run between them, can
+  last 30 minutes and then 60, because it escalates. Any job running here lifts it.
 - **An instant before the hold began ends it**, so a clock correction cannot extend
   a refusal.
 - **The state is in memory.** A daemon restart forgets a hold, and the node takes
@@ -132,6 +139,9 @@ everything a refusal already does:
   two holds.
 - A busy healthy node never holds (`TestIssue558AHealthyNodeNeverHolds`), and the
   full simulation suite and fuzz corpus pass unchanged.
+- With a 25-minute assignment deadline, guests taken just before the first hold
+  stall after it ends (`TestIssue558AGuestTakenBeforeTheHoldIsNotItsProbe`): the
+  node takes a new guest and holds again only once that guest reaches its deadline.
 
 ## Consequences
 

@@ -9,6 +9,9 @@ import "time"
 type StalledAssignment struct {
 	Instance string
 	Demand   DemandKey
+	// Taken is when the node took the guest: its durable row's creation. Zero is
+	// unknown.
+	Taken time.Time
 }
 
 // StallHoldAdmissionReason is the admission refusal a stalled-assignment hold
@@ -53,12 +56,8 @@ type StallHoldFacts struct {
 }
 
 type stallRecord struct {
-	demand DemandKey
-	at     time.Time
-	// spent marks evidence that can no longer start a hold: it already started one,
-	// or it surfaced while the node held. The record stays, so the same reclaim
-	// planned again on a later tick is still recognized and never counts afresh.
-	spent bool
+	demand    DemandKey
+	at, taken time.Time
 }
 
 // StallHold is a node's stalled-assignment hold (issue #558, ADR 0105): pure, fed
@@ -84,11 +83,6 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 		h.since, h.until = time.Time{}, time.Time{}
 		return
 	}
-	// A stall that surfaces while the node holds, the tick the hold ends included,
-	// is a guest the node took before it held. It repeats the evidence that started
-	// the hold and says nothing about whether the fault outlived it: only a guest
-	// taken after the hold ends is the probe.
-	duringHold := h.holding
 	if h.holding {
 		// An instant before the hold began establishes nothing, so it can neither
 		// keep a refusal standing nor put its end further away.
@@ -96,24 +90,33 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 			h.holding = false
 		}
 	}
-	if h.Policy.MinDemands <= 0 || h.Policy.Base <= 0 {
+	if h.Policy.MinDemands <= 0 || h.Policy.Base <= 0 || h.Policy.Cap <= 0 {
 		return
 	}
 	if h.stalls == nil {
 		h.stalls = map[string]stallRecord{}
 	}
+	// A reclaim is planned again every tick until its drain runs, so a record lives
+	// as long as its reclaim is still planned: the same stall never counts afresh.
+	planned := make(map[string]bool, len(facts.Stalled))
 	for _, stalled := range facts.Stalled {
+		planned[stalled.Instance] = true
 		if _, seen := h.stalls[stalled.Instance]; !seen {
-			h.stalls[stalled.Instance] = stallRecord{demand: stalled.Demand, at: facts.At, spent: duringHold}
+			h.stalls[stalled.Instance] = stallRecord{demand: stalled.Demand, at: facts.At, taken: stalled.Taken}
 		}
 	}
 	demands := map[DemandKey]bool{}
 	for instance, record := range h.stalls {
 		if record.at.After(facts.At) || facts.At.Sub(record.at) > h.Policy.Window {
-			delete(h.stalls, instance)
+			if !planned[instance] {
+				delete(h.stalls, instance)
+			}
 			continue
 		}
-		if !record.spent {
+		// After a hold only a guest taken once it ended is the probe. A guest taken
+		// before it repeats the evidence that started it, whenever its deadline falls,
+		// and a guest of unknown age proves nothing.
+		if h.until.IsZero() || !record.taken.Before(h.until) {
 			demands[record.demand] = true
 		}
 	}
@@ -126,33 +129,10 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 	if !h.until.IsZero() && facts.At.Sub(h.until) > h.Policy.Window {
 		h.holds = 0
 	}
-	length := h.Policy.Base
-	for range h.holds {
-		if length >= h.Policy.Cap {
-			break
-		}
-		length *= 2
-	}
-	if h.Policy.Cap > 0 {
-		length = min(length, h.Policy.Cap)
-	}
+	length := doubledWithin(h.Policy.Base, h.Policy.Cap, h.holds)
 	h.holds++
 	h.since, h.until, h.holding = facts.At, facts.At.Add(length), true
-	// The evidence is spent: the next hold needs fresh stalls from the probe.
-	for instance, record := range h.stalls {
-		record.spent = true
-		h.stalls[instance] = record
-	}
 }
 
 // Holding reports whether the node refuses new work, as of the last tick observed.
 func (h *StallHold) Holding() bool { return h != nil && h.holding }
-
-// Until is when the current or most recent hold ends. Zero when none has been taken
-// since a job last ran.
-func (h *StallHold) Until() time.Time {
-	if h == nil {
-		return time.Time{}
-	}
-	return h.until
-}
