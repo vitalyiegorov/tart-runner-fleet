@@ -409,7 +409,8 @@ returned. If the job is still queued once a matching node has been admitting for
 a few minutes, re-run it. A node holding for `stalled assignments` (its guests registered but never started
 two different jobs it took, [ADR 0105](adr/0105-a-node-whose-guests-stop-starting-jobs-holds.md),
 issue #558) is gated the same way for up to an hour, so the jobs go to a sibling. An
-`update drain` keeps the slot. On a node that also runs macOS guests, a Linux
+`update drain` keeps the slot, unless the node is also holding: the hold then names
+itself and the node stays gated. On a node that also runs macOS guests, a Linux
 set keeps the slot only if its vector could start here once every Linux guest
 and queued Linux job on the node has finished. macOS guests and queued macOS
 work stay charged. On the Mac mini (10 CPU budget), two maestro guests hold 8

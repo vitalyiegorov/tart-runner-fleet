@@ -63,8 +63,10 @@ day on the Mac mini and the MacBook. So the rule asks for more than one:
 - **Two different jobs.** A single job's repeated stalls are that job's affair and
   stay under ADR 0094's per-demand backoff.
 - **Within 30 minutes.** The background rate is far sparser.
-- **Nothing running on this node.** A `running` instance is a job this node started,
-  which proves its guests can reach GitHub. It also clears the evidence, so stalls on
+- **Nothing running on this node.** A `running` instance whose demand shows an
+  active job is a job this node started, which proves its guests can reach GitHub.
+  `running` alone is not: an aborted recovery drain restores `running` to a guest
+  whose job never started (`JobInactive`), and that guest proves nothing. It also clears the evidence, so stalls on
   one platform cannot hold a node whose other platform is working. A Mac mini whose
   Linux image is refused while its macOS jobs run is not held. ADR 0094 covers that
   case per job.
@@ -76,8 +78,10 @@ Its cause is not established.
 
 It is an admission refusal on a host whose guardrails passed, exactly as an update
 drain is (`app.ProductionInventory.StallHold`, beside `UpdateDrain`). Real pressure
-keeps its own name; a drain names itself first. So it reuses everything a refusal
-already does:
+keeps its own name, and the hold names itself before an update drain. Both refuse
+only arrivals, but a drained node keeps its standing offer and a held one must not,
+so a drain that overlaps a hold must not hand the node its offer back. So it reuses
+everything a refusal already does:
 
 1. **No new instance starts.** Running work finishes untouched.
 2. **No standing offer** (ADR 0084): the hold counts as gated for advertisement, so
@@ -98,6 +102,11 @@ already does:
   is the probe. If it starts a job, the evidence and the hold count are gone. If it
   stalls again with another job, the next hold is 30 minutes, then 60, the cap. A
   hold more than 30 minutes before new stalls starts over at 15.
+- **Only the probe escalates.** A stall that surfaces while the node holds, the tick
+  the hold ends included, is a guest taken before the hold. It repeats the evidence
+  that started it, so it is spent on arrival and never renews or extends the hold.
+  Evidence is kept by instance after it starts a hold, so a reclaim the scheduler
+  plans again on a later tick (its commit failed) is never counted twice.
 - **A false hold costs at most 15 minutes**, the same cap ADR 0094 accepts for one
   job, and any job running here lifts it.
 - **An instant before the hold began ends it**, so a clock correction cannot extend
@@ -115,8 +124,12 @@ already does:
 - The outage ends (`TestIssue558AStallHoldLiftsByItselfOnceGuestsWorkAgain`): the hold
   ends after 15 minutes with no operator, the bound jobs run here, and a later job
   is taken here.
-- ADR 0094's refused-image replay (12 jobs, two simulated hours) launches **8**
-  guests instead of 28.
+- Guests taken a few ticks apart, so a second pair stalls inside the first hold
+  (`TestIssue558StallsDuringAHoldDoNotRenewIt`): the first hold ends at 15 minutes
+  and the node probes before it holds again.
+- ADR 0094's refused-image replay (12 jobs, two simulated hours) launches **12**
+  guests instead of 28: the first wave and one probe wave after each of the first
+  two holds.
 - A busy healthy node never holds (`TestIssue558AHealthyNodeNeverHolds`), and the
   full simulation suite and fuzz corpus pass unchanged.
 

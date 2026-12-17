@@ -124,7 +124,44 @@ func TestAZeroPolicyNeverHolds(t *testing.T) {
 	}
 	var absent *StallHold
 	absent.Observe(StallHoldFacts{At: stallEpoch})
-	if absent.Holding() || !absent.Since().IsZero() {
+	if absent.Holding() || !absent.Until().IsZero() {
 		t.Fatal("a node without the mechanism never holds")
+	}
+}
+
+// Council finding on PR 560: guests assigned a minute apart stall in two pairs, the
+// second pair while the first pair's hold stands. Those stalls are guests the node
+// took before it held, so they say nothing about whether the fault is still there:
+// the hold must end at fifteen minutes and wait for a guest assigned after it.
+func TestStallsThatSurfaceDuringAHoldDoNotRenewIt(t *testing.T) {
+	hold := newStallHold()
+	hold.Observe(StallHoldFacts{At: stallEpoch, Stalled: []StalledAssignment{stalledOn("a", 1), stalledOn("b", 2)}})
+	end := hold.Until()
+	hold.Observe(StallHoldFacts{At: stallEpoch.Add(2 * time.Minute), Stalled: []StalledAssignment{stalledOn("c", 3), stalledOn("d", 4)}})
+	hold.Observe(StallHoldFacts{At: end, Stalled: []StalledAssignment{stalledOn("e", 5), stalledOn("f", 6)}})
+	hold.Observe(StallHoldFacts{At: end.Add(10 * time.Second)})
+	if hold.Holding() {
+		t.Fatalf("evidence from inside the hold renewed it until %v with no probe", hold.Until())
+	}
+	probe := end.Add(StalledAssignmentHold.Base)
+	hold.Observe(StallHoldFacts{At: probe, Stalled: []StalledAssignment{stalledOn("g", 7), stalledOn("h", 8)}})
+	if !hold.Holding() || hold.Until().Sub(probe) != 2*StalledAssignmentHold.Base {
+		t.Fatalf("a failed probe must escalate: holding=%v until %v", hold.Holding(), hold.Until())
+	}
+}
+
+// Council finding on PR 560: a stalled reclaim whose drain is planned again on a
+// later tick (its commit failed, or the mode never moves it to Draining) is the same
+// evidence, not new evidence, so it cannot renew the hold when it expires.
+func TestAStalledReclaimPlannedAgainIsNotNewEvidence(t *testing.T) {
+	hold := newStallHold()
+	pair := []StalledAssignment{stalledOn("a", 1), stalledOn("b", 2)}
+	hold.Observe(StallHoldFacts{At: stallEpoch, Stalled: pair})
+	end := hold.Until()
+	for at := stallEpoch.Add(10 * time.Second); !at.After(end.Add(time.Minute)); at = at.Add(10 * time.Second) {
+		hold.Observe(StallHoldFacts{At: at, Stalled: pair})
+	}
+	if hold.Holding() {
+		t.Fatalf("the same two reclaims, planned again, renewed the hold until %v", hold.Until())
 	}
 }

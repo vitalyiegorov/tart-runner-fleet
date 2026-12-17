@@ -3,6 +3,8 @@ package simulation_test
 import (
 	"testing"
 	"time"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 )
 
 // ---------------------------------------------------------------------------
@@ -20,18 +22,19 @@ import (
 // eventRunnerRefused is the same shape in this world: for its window no Linux
 // runner ever receives its job, and each idles to the assignment deadline.
 
-const stalledAssignmentsReason = "stalled assignments"
-
-func stalledNodeTrace(ticks, refusedFor int, arrivals ...simEvent) simTrace {
-	events := []simEvent{{Tick: 1, Kind: eventRunnerRefused, Count: refusedFor}}
-	return simTrace{Seed: 558, Ticks: ticks, Config: "linux-gated-and-flapping", Events: append(events, arrivals...)}
+func stalledNodeWorld() worldConfig {
+	cfg := containerNodeWorld()
+	cfg.Name = "linux-gated-and-flapping"
+	cfg.BrokerHonorsAdvertisedCapacity = true
+	cfg.AdmissionReopen = 2 * time.Minute
+	return cfg
 }
 
 func heldTicks(w *world) []int {
 	var ticks []int
 	for _, observation := range w.observations {
 		pressure := observation.Host.Pressure
-		if !pressure.AdmissionAllowed && pressure.AdmissionReason == stalledAssignmentsReason {
+		if !pressure.AdmissionAllowed && pressure.AdmissionReason == domain.StallHoldAdmissionReason {
 			ticks = append(ticks, observation.Tick)
 		}
 	}
@@ -44,11 +47,8 @@ func heldTicks(w *world) []int {
 // captured and stalled in turn.
 func TestIssue558AStalledNodeStopsTakingWorkAndSaysSo(t *testing.T) {
 	t.Parallel()
-	cfg := containerNodeWorld()
-	cfg.Name = "linux-gated-and-flapping"
-	cfg.BrokerHonorsAdvertisedCapacity = true
-	cfg.AdmissionReopen = 2 * time.Minute
-	w := newWorld(t, cfg, stalledNodeTrace(120, 100,
+	cfg := stalledNodeWorld()
+	w := newWorld(t, cfg, refusedTrace(cfg, 120, 100,
 		simEvent{Tick: 2, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
 		simEvent{Tick: 3, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "pull_request"},
 		simEvent{Tick: 45, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "pull_request"},
@@ -75,11 +75,8 @@ func TestIssue558AStalledNodeStopsTakingWorkAndSaysSo(t *testing.T) {
 // jobs already bound here run, and a job arriving afterwards is taken here.
 func TestIssue558AStallHoldLiftsByItselfOnceGuestsWorkAgain(t *testing.T) {
 	t.Parallel()
-	cfg := containerNodeWorld()
-	cfg.Name = "linux-gated-and-flapping"
-	cfg.BrokerHonorsAdvertisedCapacity = true
-	cfg.AdmissionReopen = 2 * time.Minute
-	w := newWorld(t, cfg, stalledNodeTrace(240, 4,
+	cfg := stalledNodeWorld()
+	w := newWorld(t, cfg, refusedTrace(cfg, 240, 4,
 		simEvent{Tick: 2, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
 		simEvent{Tick: 3, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "pull_request"},
 		simEvent{Tick: 150, Kind: eventArrive, Repo: "a/repo", Profile: "large", Event: "push"},
@@ -117,5 +114,46 @@ func TestIssue558AHealthyNodeNeverHolds(t *testing.T) {
 	}
 	if held := heldTicks(w); len(held) != 0 {
 		t.Fatalf("a healthy node held at ticks %v", held)
+	}
+}
+
+// firstHold is how many ticks the first unbroken run of held ticks lasted.
+func firstHold(held []int) int {
+	run := 0
+	for index := range held {
+		if index > 0 && held[index] != held[index-1]+1 {
+			break
+		}
+		run++
+	}
+	return run
+}
+
+// TestIssue558StallsDuringAHoldDoNotRenewIt (council finding on PR 560): guests
+// are taken a few ticks apart, so the second pair reaches the assignment
+// deadline while the first pair's hold stands. Those guests were taken before the
+// hold, so their stalls cannot prove the fault outlived it: the first hold ends at
+// fifteen minutes and the node probes before it holds again.
+func TestIssue558StallsDuringAHoldDoNotRenewIt(t *testing.T) {
+	t.Parallel()
+	cfg := stalledNodeWorld()
+	w := newWorld(t, cfg, refusedTrace(cfg, 160, 150,
+		simEvent{Tick: 2, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
+		simEvent{Tick: 3, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "pull_request"},
+		simEvent{Tick: 8, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "pull_request"},
+		simEvent{Tick: 9, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "push"},
+		simEvent{Tick: 10, Kind: eventArrive, Repo: "a/repo", Profile: "small", Event: "push"},
+		simEvent{Tick: 11, Kind: eventArrive, Repo: "b/repo", Profile: "small", Event: "pull_request"},
+	))
+	defer w.close()
+	if findings := w.run(); len(findings) > 0 {
+		t.Fatalf("property violation: %s", findings[0])
+	}
+	held := heldTicks(w)
+	if len(held) == 0 {
+		t.Fatal("precondition: the first pair's stalls must have held the node")
+	}
+	if first := firstHold(held); first > 31 {
+		t.Fatalf("the first hold lasted %d ticks: stalls from inside it renewed it with no probe (held %v)", first, held)
 	}
 }

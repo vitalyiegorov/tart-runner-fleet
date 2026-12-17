@@ -55,6 +55,10 @@ type StallHoldFacts struct {
 type stallRecord struct {
 	demand DemandKey
 	at     time.Time
+	// spent marks evidence that can no longer start a hold: it already started one,
+	// or it surfaced while the node held. The record stays, so the same reclaim
+	// planned again on a later tick is still recognized and never counts afresh.
+	spent bool
 }
 
 // StallHold is a node's stalled-assignment hold (issue #558, ADR 0105): pure, fed
@@ -80,6 +84,11 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 		h.since, h.until = time.Time{}, time.Time{}
 		return
 	}
+	// A stall that surfaces while the node holds, the tick the hold ends included,
+	// is a guest the node took before it held. It repeats the evidence that started
+	// the hold and says nothing about whether the fault outlived it: only a guest
+	// taken after the hold ends is the probe.
+	duringHold := h.holding
 	if h.holding {
 		// An instant before the hold began establishes nothing, so it can neither
 		// keep a refusal standing nor put its end further away.
@@ -95,7 +104,7 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 	}
 	for _, stalled := range facts.Stalled {
 		if _, seen := h.stalls[stalled.Instance]; !seen {
-			h.stalls[stalled.Instance] = stallRecord{demand: stalled.Demand, at: facts.At}
+			h.stalls[stalled.Instance] = stallRecord{demand: stalled.Demand, at: facts.At, spent: duringHold}
 		}
 	}
 	demands := map[DemandKey]bool{}
@@ -104,7 +113,9 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 			delete(h.stalls, instance)
 			continue
 		}
-		demands[record.demand] = true
+		if !record.spent {
+			demands[record.demand] = true
+		}
 	}
 	if h.holding || len(demands) < h.Policy.MinDemands {
 		return
@@ -128,7 +139,10 @@ func (h *StallHold) Observe(facts StallHoldFacts) {
 	h.holds++
 	h.since, h.until, h.holding = facts.At, facts.At.Add(length), true
 	// The evidence is spent: the next hold needs fresh stalls from the probe.
-	h.stalls = nil
+	for instance, record := range h.stalls {
+		record.spent = true
+		h.stalls[instance] = record
+	}
 }
 
 // Holding reports whether the node refuses new work, as of the last tick observed.
@@ -141,12 +155,4 @@ func (h *StallHold) Until() time.Time {
 		return time.Time{}
 	}
 	return h.until
-}
-
-// Since is when the current hold began. Zero when the node is not holding.
-func (h *StallHold) Since() time.Time {
-	if h == nil || !h.holding {
-		return time.Time{}
-	}
-	return h.since
 }

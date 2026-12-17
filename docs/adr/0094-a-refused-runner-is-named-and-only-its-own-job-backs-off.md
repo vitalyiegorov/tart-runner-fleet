@@ -11,7 +11,7 @@ Amended 2026-12-17 by [ADR 0105](0105-a-node-whose-guests-stop-starting-jobs-hol
 (issue #558): stalled assignments on two different jobs within 30 minutes, with no
 job running on the node, are evidence an exit is not. Dispatch elsewhere cannot
 produce them, so the node then holds admission for 15 minutes (doubling to an hour).
-That bounds a refused image too: the 12-job replay below launches 8 guests, not 28.
+That bounds a refused image too: the 12-job replay below launches 12 guests, not 28.
 Empty exits still hold only their own demand.
 
 ## Context

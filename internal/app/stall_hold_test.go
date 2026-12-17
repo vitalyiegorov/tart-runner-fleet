@@ -28,8 +28,9 @@ func TestAStallHoldRefusesAdmissionByNameAndNeverMasksPressure(t *testing.T) {
 	}
 }
 
-// The inventory consults the hold exactly as it consults an update drain, and a
-// drain names itself first.
+// The inventory consults the hold exactly as it consults an update drain. The hold
+// names itself first: an update drain keeps the node's standing offer, a hold must
+// not (council finding on PR 560).
 func TestTheInventoryReadsTheStallHoldGate(t *testing.T) {
 	inventory := ProductionInventory{Host: fakeHost{value: productionSnapshot()}, Capacity: configuredCapacity(),
 		Guards: productionGuards(), StallHold: func() bool { return true }}
@@ -37,8 +38,9 @@ func TestTheInventoryReadsTheStallHoldGate(t *testing.T) {
 		t.Fatalf("admission reason = %q", reason)
 	}
 	inventory.UpdateDrain = func() bool { return true }
-	if reason := inventory.ObserveHost(t.Context()).Value.Pressure.AdmissionReason; reason != updateDrainReason {
-		t.Fatalf("admission reason = %q, want the drain", reason)
+	if reason := inventory.ObserveHost(t.Context()).Value.Pressure.AdmissionReason; reason != domain.StallHoldAdmissionReason {
+		t.Fatalf("admission reason = %q: an overlapping update drain masked the hold, and with it the gating that "+
+			"withdraws the node's standing offer", reason)
 	}
 }
 
@@ -59,6 +61,10 @@ func TestStallHoldFactsComeFromThePlan(t *testing.T) {
 	facts := stallHoldFacts(now, plan, instances)
 	if facts.JobRunning || len(facts.Stalled) != 1 || facts.Stalled[0] != (domain.StalledAssignment{Instance: "stalled", Demand: demand}) {
 		t.Fatalf("facts = %+v", facts)
+	}
+	idle := append(instances, domain.Instance{ID: "aborted", State: domain.InstanceRunning, JobInactive: true})
+	if stallHoldFacts(now, plan, idle).JobRunning {
+		t.Fatal("a Running instance whose demand shows no active job (an aborted recovery drain) proves nothing ran")
 	}
 	instances = append(instances, domain.Instance{ID: "busy", State: domain.InstanceRunning})
 	if !stallHoldFacts(now, plan, instances).JobRunning {

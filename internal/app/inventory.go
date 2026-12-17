@@ -221,11 +221,14 @@ func (p ProductionInventory) ObserveHost(ctx context.Context) domain.Observation
 	}
 	hostSnapshot := p.Host.Snapshot(ctx)
 	refusal := ""
+	// A hold names itself before an update drain: both refuse only arrivals, but a
+	// drained node keeps its standing offer and a held one must not (ADR 0105), so
+	// a drain that overlaps a hold must not hand the node its offer back.
 	switch {
-	case p.UpdateDrain != nil && p.UpdateDrain():
-		refusal = updateDrainReason
 	case p.StallHold != nil && p.StallHold():
 		refusal = domain.StallHoldAdmissionReason
+	case p.UpdateDrain != nil && p.UpdateDrain():
+		refusal = updateDrainReason
 	}
 	return hostObservation(hostSnapshot, p.Capacity, p.Guards, p.ElasticHostEnvelope, p.HostBudget, refusal)
 }

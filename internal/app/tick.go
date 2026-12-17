@@ -340,7 +340,9 @@ func stallHoldFacts(now time.Time, plan scheduler.Plan, instances []domain.Insta
 	demands := make(map[string]domain.DemandKey, len(instances))
 	for _, instance := range instances {
 		demands[instance.ID] = instance.Demand
-		if instance.State == domain.InstanceRunning {
+		// Running alone is not a job: an aborted recovery drain restores Running to
+		// a guest whose demand never started (council finding on PR 560).
+		if instance.State == domain.InstanceRunning && !instance.JobInactive {
 			facts.JobRunning = true
 		}
 	}
