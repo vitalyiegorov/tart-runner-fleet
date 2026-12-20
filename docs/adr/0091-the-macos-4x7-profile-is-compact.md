@@ -73,3 +73,28 @@ The `maestro` read stays until no node file carries the old key. The fleet.v1 ke
 does not change. The ordered live-state plan, with a rollback for each step, is
 [`COMPACT_PROFILE_MIGRATION.md`](../COMPACT_PROFILE_MIGRATION.md). It changes no live
 state by itself. Authority limits are unchanged.
+
+## Amendment 2026-12-20b: macstudio leaves the fleet
+
+The owner decided that macstudio is no longer a fleet node. It now serves the
+simlock simulator farm. Its node file `config/nodes/mac-studio.json` is removed.
+A read-only `fleet scale-sets audit` from macmini on 2026-12-20 lists every set
+registered at the seven scopes the two Macs shared. None of them is a
+`trf-*-maestro-studio` set, so nothing remains on GitHub to retire. Its stopped
+v0.1.838 install is left untouched and never restarted. It therefore no longer
+weakens the writer flip above: no node that runs keeps a release that refuses
+`compact`.
+
+The owner also decided:
+
+- **Profile ID and scale-set names stay.** Steps 5 and 6 of the migration plan
+  are dropped. Consumers route on labels, and each step carried a job-loss or
+  durable-state risk for a cosmetic gain.
+- **`trf-fleet-maestro` and `trf-hotel-maestro` are retired.** Neither repository
+  has a workflow that asks for a macOS label (checked 2026-12-20), and both sets
+  read zero assigned jobs and zero runners. They leave macmini's file in the same
+  idle window as step 1. hotel-repo carries no other set on macmini, so the scope
+  goes too. Deleting the GitHub objects is out of reach: `scale-sets retire`
+  reaches only a scope's former configUrl (ADR 0090), and these sets sit at a URL
+  sibling nodes still serve. The unbound sets stay registered and attract nothing,
+  because nothing asks for their labels.

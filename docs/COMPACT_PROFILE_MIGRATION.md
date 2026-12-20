@@ -3,8 +3,10 @@
 [ADR 0091](adr/0091-the-macos-4x7-profile-is-compact.md) renamed the macOS
 4 vCPU / 7 GiB profile `compact` in code. This is the operational plan for the
 live state the code change did not touch: node files, scale-set labels and names,
-and macmini's profile ID. **Every step needs the owner's approval. None has been
-executed.** Each step leaves the fleet routing, so the plan can stop after any of
+and macmini's profile ID. **Every step needs the owner's approval.** On 2026-12-20
+the owner approved step 1, dropped steps 5 and 6, and retired macstudio and two
+idle sets (see [Decisions](#decisions-2026-12-20)). No step had run when this was
+written. Each step leaves the fleet routing, so the plan can stop after any of
 them.
 
 ## State on 2026-12-20 (read-only inspection)
@@ -12,7 +14,7 @@ them.
 | Node | Daemon | Releases on disk | `macosBurst` key | 4x7 profile ID | 4x7 scale sets |
 | --- | --- | --- | --- | --- | --- |
 | macmini | v0.1.1025, authority | 1007, 1016, 1025 | `maestro` | `maestro` | `trf-{fleet,knee,hotel,sudoku,budgie,rnw,pony}-maestro` |
-| macstudio | **stopped since 2026-11-03** (no socket, no launchd job) | 823, 836, 838 | `maestro` | `macos-4x7` | `trf-*-maestro-studio` (7) |
+| macstudio | **left the fleet**; stopped since 2026-11-03 | 823, 836, 838 | `maestro` | `macos-4x7` | none on GitHub (its file names 7 `trf-*-maestro-studio`) |
 | macbook | v0.1.1025, macOS disabled | 1016, 1023, 1025 | `maestro` | `maestro` (unused) | none |
 | ubuntu-vitalii, omarchy | v0.1.1025, Linux only | 1016, 1023, 1025 | `maestro` (empty) | none | none |
 
@@ -41,8 +43,7 @@ Consumers:
 - A step that recreates or deletes a scale set loses the jobs assigned to it. Do
   it per set, only while `fleet queues` shows that set with nothing assigned or
   busy and `fleet instances` shows no instance for it.
-- Never edit macstudio's file while it runs v0.1.838: that release refuses the
-  `compact` key and no release it keeps reads it.
+- macstudio is not a fleet node. Leave its stopped install alone.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
@@ -52,10 +53,16 @@ the canonical label. If the plan shows anything else, stop. Apply in place with
 the old labels and reports the write uncertain (#135), use `scale-sets recreate`
 on one quiet set at a time and restart the daemon after each.
 
+In the same window, remove `trf-fleet-maestro` from the fleet-repo scope, remove the
+hotel-repo scope (its only set on macmini is `trf-hotel-maestro`), and drop
+`vitalyiegorov/hotel-provence` from `targets` if it is listed. Do this by hand before
+the guarded write, then run `fleet config validate --mode authority`. Both sets must
+still show zero assigned jobs and zero runners in `fleet scale-sets audit`.
+
 This is the first guarded write. On a release with ADR 0091's 2026-12-20 amendment,
 it also moves the file to the `compact` key. Step 4 is then already done for macmini.
 
-Done when the plan reports `reuse` for all seven sets.
+Done when the plan reports `reuse` for the five remaining sets.
 **Rollback:** nothing routes differently, because `macos-maestro` is still
 advertised. Restore the backup file if the write is wrong. A recreated set cannot be
 un-recreated, but it keeps its name and holds a superset of its labels.
@@ -75,7 +82,7 @@ alias still routes.
 
 ## Step 3: retire the `macos-maestro` alias
 
-Wait until no job queued or run in the last 7 days across the seven scopes names
+Wait until no job queued or run in the last 7 days across the five scopes names
 `macos-maestro`. Then remove it from `macosBurst.compact.aliases` and from every
 4x7 set's `labels` in macmini's file, validate, and reconcile as in step 1,
 recreating quiet sets where GitHub keeps the labels. A repository PR then removes
@@ -97,7 +104,7 @@ node's `releases/` is v0.1.855 or later. macstudio does not meet it (see
 
 **Rollback:** restore the backup. Any release from v0.1.855 on reads either key.
 
-## Step 5 (optional): macmini's profile ID `maestro` becomes `macos-4x7`
+## Step 5 (dropped by the owner, 2026-12-20): macmini's profile ID `maestro` becomes `macos-4x7`
 
 The ID appears in instance names (`trf-maestro-<hash>`), in durable instance and
 operation rows, in every 4x7 set's `profile`, and in the published policy. No test
@@ -109,7 +116,7 @@ the name.
 
 **Rollback:** restore the backup while the node is still drained.
 
-## Step 6 (optional): scale-set names
+## Step 6 (dropped by the owner, 2026-12-20): scale-set names
 
 GitHub scale-set names cannot be renamed. A new name is a new set beside the old
 one, then a hand deletion of the old one: there is no `fleet scale-sets retire`.
@@ -127,11 +134,19 @@ set is deleted, the step is irreversible.
 2. After step 3, remove `macos-maestro` from the repository's files and docs.
 3. The fleet.v1 `policy.macosBurst.maestro` key stays until a `fleet.v2`.
 
-## Open decisions
+## Decisions 2026-12-20
 
-- **macstudio.** Its daemon has been stopped since 2026-11-03 on a release that
-  refuses `compact`. If it returns to the fleet, it must update before any guarded
-  write and before its file is renamed. If it has left the fleet, its seven
-  `trf-*-maestro-studio` GitHub sets and its node file are inventory to retire.
-- **Steps 5 and 6.** Both are cosmetic, and each carries a job-loss or durable-state
-  risk that steps 1 to 4 do not.
+- **macstudio has left the fleet.** It now serves the simlock farm. A read-only
+  `fleet scale-sets audit` from macmini lists no `trf-*-maestro-studio` set at any
+  of the seven scopes, so GitHub holds nothing of it to retire. Its node file is
+  removed from `config/nodes/`, and its stopped install stays as it is.
+- **Steps 5 and 6 are dropped.** Both are cosmetic, and each carries a job-loss or
+  durable-state risk that steps 1 to 4 do not.
+- **`trf-fleet-maestro` and `trf-hotel-maestro` are retired** from macmini's file
+  in step 1's window. No workflow in either repository asks for a macOS label. The
+  GitHub objects stay registered and unbound: no guarded command deletes a set at a
+  URL that sibling nodes still serve ([ADR 0090](adr/0090-a-scope-kind-change-retires-its-old-scale-sets.md)
+  reaches only a former configUrl), and nothing asks for their labels.
+- **Step 1 is approved** for an idle window on macmini, after the release with the
+  `compact` writer is installed there. Each of steps 2 to 4 still needs its own
+  approval.

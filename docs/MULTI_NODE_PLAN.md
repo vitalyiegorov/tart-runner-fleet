@@ -6,6 +6,12 @@ one-session-per-scale-set rule. This document carries the placement decisions,
 the executor choice, the phased delivery, and the bring-up checklists. The ADR
 carries the architecture and its non-goals.
 
+> **2026-12-20: mac-studio has left the fleet.** Its daemon has been stopped
+> since 2026-11-03, the machine now serves the simlock simulator farm, and its
+> node file was removed from `config/nodes/` (issue #486, ADR 0091's amendment
+> of that date). GitHub holds none of its scale sets. The rest of this document
+> is the plan as it was written, kept for its measurements and decisions.
+
 **Two machines run today: mac-mini and mac-studio, both Apple silicon.** A
 third, geekom (x86_64), is ordered and **has not arrived yet — expected in
 about two weeks.** Its code (executor port, linux/amd64 host support, the

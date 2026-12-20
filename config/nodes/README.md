@@ -44,31 +44,37 @@ result. That step is **not built**. When it lands, its rendered files belong in
 this directory, and the contract test above starts guarding them on the same
 commit with no edit to the test.
 
-## The three files here today
+## The two files here today
 
-`mac-mini.json` and `mac-studio.json` are hand-written examples that model the
-real topology: two nodes that both advertise `linux-xl` and `trf-macos-arm64-4x7`,
-which *Amendment 2026-08-04b* of ADR 0034 permits and which the parity rule then
-qualifies. Their `baseImageCapabilities` are equal on both nodes, per platform,
-which is the whole point — make one of them leaner and the contract test fails.
+`mac-mini.json` is a hand-written example that models the real macOS node: it
+advertises `linux-xl` and `trf-macos-arm64-4x7`, with `baseImageCapabilities`
+stated per platform.
 
-They carry **no credentials**, in the style of
+Until 2026-12-20 a second Mac, `mac-studio.json`, advertised the same labels,
+which is the shared-label topology *Amendment 2026-08-04b* of ADR 0034 permits
+and the parity rule qualifies. mac-studio left the fleet (its daemon stopped on
+2026-11-03 and the machine now runs the simlock simulator farm), so its file was
+removed (issue #486). The parity rule is still proved: the deliberately broken
+fixtures under `tests/contract/testdata` show it rejecting unequal capabilities
+behind one label, and it starts guarding this directory again the day a second
+node shares a label.
+
+The file carries **no credentials**, in the style of
 [`config/fleet.example.json`](../fleet.example.json): `github.app` names blank
 Keychain and client fields, no installation ID is real, and the scale-set IDs are
-placeholders. They therefore validate in observe mode, which is what the contract
-test asserts, and they are not runnable as-is. A node's real file supplies its own
+placeholders. It therefore validates in observe mode, which is what the contract
+test asserts, and it is not runnable as-is. A node's real file supplies its own
 credential source, its own installation ID, and the scale-set IDs
 `fleet scale-sets provision` writes back.
 
-Their `baseImageRunnerVersion` values are **measured, not aspirational**: on
-2026-08-17 node A's two images carried `actions/runner` 2.335.1 and node C's
-carried 2.336.0, which is why the two files disagree. `runnerVersionFloor` is
-`2.336.0` on both because 2.336.0 was published 2026-07-20 and GitHub's rolling
-rule gives 30 days to install a new release. Node A is therefore declared below
-its own floor on purpose: `fleet doctor` fails the `runner version` check there
-until the image is refreshed. Raising the floor is what an operator does when a
-new `actions/runner` release ships; it is stated per node so it can be raised
-without cutting a fleet release.
+Its `baseImageRunnerVersion` values are **measured, not aspirational**: on
+2026-08-17 mac-mini's two images carried `actions/runner` 2.335.1.
+`runnerVersionFloor` is `2.336.0` because 2.336.0 was published 2026-07-20 and
+GitHub's rolling rule gives 30 days to install a new release. The node is
+therefore declared below its own floor on purpose: `fleet doctor` fails the
+`runner version` check there until the image is refreshed. Raising the floor is
+what an operator does when a new `actions/runner` release ships; it is stated
+per node so it can be raised without cutting a fleet release.
 
 `geekom.json` is node B — a GEEKOM A9 (Ryzen AI 9 HX 470, 12c/24t, ~27 GiB
 usable, x86_64) running Omarchy 4 — and it is the one file here that describes a
@@ -87,7 +93,7 @@ racing mac-mini for a label.
 
 One of its values is worth reading as the placeholder it is: its
 `baseImageRunnerVersion` is the release the runner image *will* be built from —
-that image does not exist yet, so unlike the two Macs' it is aspirational rather
+that image does not exist yet, so unlike mac-mini's it is aspirational rather
 than measured, and it must be re-measured the day the image is sealed.
 
 Its `guestArch` is `amd64`, which is what makes its profile labels the canonical
@@ -96,8 +102,7 @@ key is new (issue #269, ADR 0032's amendment of 2026-08-25); before it, the
 architecture component was the package constant `arm64` and a configured
 `trf-linux-amd64-2x4` was refused as a label describing a vector it does not
 have, so this file shipped with plain `linux-amd64-*` aliases instead. Omitting
-the key means `arm64`, which is why `mac-mini.json` and `mac-studio.json` do not
-carry it.
+the key means `arm64`, which is why `mac-mini.json` does not carry it.
 
 The capability vocabulary these files draw from is documented at the seal step of
 [`docs/LINUX_BASE_IMAGE.md`](../../docs/LINUX_BASE_IMAGE.md) and

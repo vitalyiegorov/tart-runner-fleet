@@ -367,8 +367,8 @@ func wideLinuxNodeWorld() worldConfig {
 func macOSOnlyNodeWorld() worldConfig {
 	cfg := defaultWorld()
 	cfg.Name = "mac-mini-macos-only"
-	// Both relaxations are off, which is what both Macs actually run today
-	// (neither `mac-mini.json` nor `mac-studio.json` sets either key), so this
+	// Both relaxations are off, which is what the fleet's Mac actually runs
+	// today (`mac-mini.json` sets neither key), so this
 	// world models production rather than an aspiration. There is no Linux cohort
 	// left to mix with in any case.
 	//
