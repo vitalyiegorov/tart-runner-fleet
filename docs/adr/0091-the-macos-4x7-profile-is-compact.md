@@ -5,7 +5,7 @@
 Accepted. Amends the profile vocabulary of
 [ADR 0032](0032-resource-explicit-runner-labels.md) and the recipe in
 [`BASE_IMAGE.md`](../BASE_IMAGE.md). Changes no admission rule: the scheduler reads
-the configured vector, never a name.
+the configured vector, never a name. Amended 2026-12-20: writes use `compact`.
 
 ## Context
 
@@ -50,3 +50,26 @@ to that set. No image is built or promoted. Authority limits are unchanged.
 Until those operational steps run, `maestro` survives in node files, the fleet.v1 key,
 macmini's profile ID, scale-set names and simulation fixtures. In those fixtures it is
 an opaque test ID; earlier ADRs keep it as history.
+
+## Amendment 2026-12-20: writes use `compact`
+
+Decision 2's condition now holds on every running node. The dual read shipped in
+v0.1.855. Read-only inspection on 2026-12-20 found that macmini keeps releases
+1007, 1016 and 1025, and that macbook, ubuntu-vitalii and omarchy keep 1016, 1023
+and 1025. Each of those releases reads `compact`. So `Encode` writes
+`macosBurst.compact` and omits `maestro`. A file still on `maestro` moves to the new
+key on its first guarded write (`scale-sets provision --write`,
+`scale-sets recreate`) and reads back as the same profile. Before this, such a write
+silently reverted an operator's hand rename to the old key. The repository's example
+files spell `compact` too.
+
+One installation does not meet the condition. macstudio's daemon has been stopped
+since 2026-11-03 on v0.1.838, and it keeps only 823, 836 and 838, all of which refuse
+`compact`. Nothing writes its file while it is stopped. If it returns, it updates
+before any guarded write. A rollback to 838 after such a write fails closed at
+decode. It does not misroute work.
+
+The `maestro` read stays until no node file carries the old key. The fleet.v1 key
+does not change. The ordered live-state plan, with a rollback for each step, is
+[`COMPACT_PROFILE_MIGRATION.md`](../COMPACT_PROFILE_MIGRATION.md). It changes no live
+state by itself. Authority limits are unchanged.
