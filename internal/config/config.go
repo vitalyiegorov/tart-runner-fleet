@@ -767,11 +767,12 @@ type wireConfig struct {
 		BaseImageTools         []string             `json:"baseImageTools,omitempty"`
 		VMPrefix               string               `json:"vmPrefix"`
 		Builder                Profile              `json:"builder"`
-		// Compact is the 4 vCPU profile. A file spells it `compact` or, for a
-		// release older than ADR 0091, `maestro`; Encode writes `maestro` until no
-		// release in rollback reach refuses `compact`.
+		// Compact is the 4 vCPU profile. A file spells it `compact` or, as files
+		// written before ADR 0091's amendment of 2026-12-20 still do, `maestro`.
+		// Encode writes `compact`; the `maestro` read goes once no node file
+		// carries it.
 		Compact              *Profile `json:"compact,omitempty"`
-		Maestro              *Profile `json:"maestro"`
+		Maestro              *Profile `json:"maestro,omitempty"`
 		RootDiskOptions      string   `json:"rootDiskOptions,omitempty"`
 		SharedDirectoryPath  string   `json:"sharedDirectoryPath,omitempty"`
 		NestedVirtualization bool     `json:"nestedVirtualization,omitempty"`
@@ -1014,8 +1015,8 @@ func Encode(w io.Writer, cfg Config) error {
 	wire.MacOSBurst.BaseImageTools = append([]string(nil), cfg.MacOS.BaseImageTools...)
 	wire.MacOSBurst.VMPrefix = cfg.MacOS.VMPrefix
 	wire.MacOSBurst.Builder = encodeProfile(cfg.MacOS.Builder)
-	maestro := encodeProfile(cfg.MacOS.Compact)
-	wire.MacOSBurst.Maestro = &maestro
+	compact := encodeProfile(cfg.MacOS.Compact)
+	wire.MacOSBurst.Compact = &compact
 	wire.MacOSBurst.RootDiskOptions = cfg.MacOS.RootDiskOptions
 	wire.MacOSBurst.SharedDirectoryPath = cfg.MacOS.SharedDirectoryPath
 	wire.LinuxNestedVirtualization = cfg.Linux.NestedVirtualization

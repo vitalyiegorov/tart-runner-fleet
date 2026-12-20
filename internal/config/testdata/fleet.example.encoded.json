@@ -89,7 +89,7 @@
       "memoryMb": 12288,
       "maxActive": 1
     },
-    "maestro": {
+    "compact": {
       "id": "macos-4x7",
       "label": "trf-macos-arm64-4x7",
       "aliases": [
