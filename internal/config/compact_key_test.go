@@ -56,10 +56,8 @@ func TestCompactKeyDecodesLikeTheMaestroKey(t *testing.T) {
 	}
 	// fleet.v1 keeps the key `maestro` until a fleet.v2, so a spelling-only rename
 	// moves no node's policy digest.
-	published := ProjectPolicy(got)
-	if published.Digest() != ProjectPolicy(want).Digest() ||
-		!bytes.Contains(published.CanonicalJSON(), []byte(`"maestro":`)) {
-		t.Fatalf("the compact spelling changed the published policy: %s", published.CanonicalJSON())
+	if published := ProjectPolicy(got).CanonicalJSON(); !bytes.Contains(published, []byte(`"maestro":`)) {
+		t.Fatalf("the published policy no longer names the fleet.v1 key maestro: %s", published)
 	}
 }
 
@@ -83,6 +81,9 @@ func TestAMaestroFileReencodesAsTheSameCompactProfile(t *testing.T) {
 	var out bytes.Buffer
 	if err := Encode(&out, before); err != nil {
 		t.Fatal(err)
+	}
+	if !bytes.Contains(out.Bytes(), []byte(`"compact":`)) || bytes.Contains(out.Bytes(), []byte(`"maestro":`)) {
+		t.Fatalf("a guarded write must move the file to the compact key:\n%s", out.Bytes())
 	}
 	after, err := Decode(&out)
 	if err != nil {

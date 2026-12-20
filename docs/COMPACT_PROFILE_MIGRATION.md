@@ -41,13 +41,15 @@ Consumers:
   before and after, and copy `fleet.json` to `fleet.json.bak-compact-<UTC time>`.
 - Run `fleet config validate --mode authority` on an edited file before restarting.
 - A step that recreates a scale set or drops one from the file needs fresh
-  evidence for that exact id: `fleet scale-sets audit --config PATH --output json`
-  reads zero assigned jobs, busy runners and registered runners, `fleet queues`
-  is coherent (exit 0), and `fleet instances` shows no instance for it. Unavailable
-  evidence (exit 4) stops the step. Act on one set at a time.
+  evidence for that exact id, read with the file that still carries the set:
+  the audit opens only the sets its file names. `fleet scale-sets audit --config PATH --output json`
+  reads zero assigned jobs, busy runners and registered runners. The `scopes` row
+  of `fleet queues --output json` for that `scaleSetId` reads zero `jobs`.
+  `fleet instances` reads no instance of the 4x7 profile at all, because instances
+  are counted per profile, not per set. Missing, unavailable (exit 4) or degraded
+  (exit 5) evidence stops the step. Act on one set at a time.
 - A file edit takes effect only after an idle daemon restart. Verify the bindings
   afterwards with `fleet scale-sets audit`.
-- macstudio is not a fleet node. Leave its stopped install alone.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
@@ -56,8 +58,8 @@ Then, in one idle window:
 
 1. Remove `trf-fleet-maestro` from the fleet-repo scope, and remove the hotel-repo
    scope (its only set on macmini is `trf-hotel-maestro`) along with its
-   `targets` entry if there is one. Both sets must pass the evidence rule above.
-   Validate.
+   `targets` entry if there is one. Both sets must pass the evidence rule above
+   first, read with the unedited file. Then edit and validate.
 2. Plan with `fleet scale-sets provision --config PATH --reconcile-drift`. The plan
    names the action per set but not which dimension drifted. `--reconcile-drift`
    moves a set's labels, runner group and runner setting to what the file states,
@@ -88,8 +90,10 @@ scope set. Otherwise the job matches no set and waits on GitHub. pony-labirinth
 already uses the label. Its `trf-pony-maestro` name pin goes with its move off
 macOS VMs.
 
-Done when a macOS job from each repository runs on the scope's 4x7 set and
-`fleet queues` shows no unmatched demand. **Rollback:** revert the PR. The old
+Done when a macOS job from each repository runs on the scope's 4x7 set, and
+GitHub's jobs API shows no queued job in that repository whose `labels` no set
+advertises. `fleet queues` cannot show such a job: it counts only demand a
+configured set receives. **Rollback:** revert the PR. The old
 alias still routes.
 
 ## Step 3: retire the `macos-maestro` alias
@@ -99,9 +103,9 @@ Wait until no job queued or run in the last 7 days across the five scopes names
 `trf-macos-arm64-4x7` in every 4x7 set's `labels` (once, if a set already lists it)
 and remove it from `macosBurst.compact.aliases`. A set must carry a label of its
 profile, so dropping the alias without the replacement fails validation. Validate,
-then reconcile and restart as in step 1. A repository PR then removes
-the alias from `config/nodes/*.json` and `config/fleet.example.json`, and from the
-README and USAGE tables.
+then reconcile and restart as in step 1. Check that `macosBurst.compact.label` is
+the canonical label too, because a profile's primary label is advertised as well.
+The repository follow-up is step 7.2.
 
 **Rollback:** put the alias back and reconcile again. A job that names the alias in
 the meantime waits on GitHub. It is not lost.
@@ -122,8 +126,11 @@ were dropped by the owner on 2026-12-20. See [Decisions](#decisions-2026-12-20).
 
 ## Step 7: code follow-ups, each its own PR
 
-1. Once no node file carries `macosBurst.maestro`, drop the `maestro` read. A file
-   that still names it then fails closed at decode.
+1. Drop the `maestro` read only once no node file carries `macosBurst.maestro`
+   and no release in any node's rollback reach still writes it. A release up to
+   v0.1.1025 writes `maestro`, so a rollback and guarded write followed by a
+   re-upgrade would otherwise leave a file the new release refuses. A file that
+   still names it then fails closed at decode.
 2. After step 3, remove `macos-maestro` from the repository's files and docs.
 3. The fleet.v1 `policy.macosBurst.maestro` key stays until a `fleet.v2`.
 
