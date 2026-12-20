@@ -55,9 +55,19 @@ Consumers:
   job assigned in the gap is lost and must be re-run. An interrupted `recreate` is
   resumed by running it again with the same file: it adopts a replacement it
   already created, and creates one if the delete went through first.
-- A file edit takes effect only after an idle daemon restart. A binding is live
-  when the restarted daemon's `fleet queues --output json` carries a `scopes` row
-  for that `scaleSetId`. `fleet scale-sets audit` only matches ids to the file.
+- A file edit takes effect only after an idle daemon restart. A `scopes` row in
+  `fleet queues --output json` proves only that the set is configured: the row is
+  written for a binding whose session open was deferred, for a daemon that started
+  withdrawn, and for a withdrawn binding. A binding is live only when all of these
+  hold after the restart: the restarted daemon's `fleet queues` carries a `scopes`
+  row for that `scaleSetId`; `fleet status --output json` reports `sessionYield`
+  with `yielded` false; if `fleet status` reports `membership`, its `state` is
+  `serving` and its `bindings` (the sets that are not serving) do not list that
+  id; and the daemon's log since the restart has no `scale-set session deferred`
+  line for that `scaleSet`. fleet.v1 does not report a deferred session that
+  opened later, so a deferred line means the binding is unproven: restart again in
+  an idle window and recheck. Missing, unavailable or degraded evidence stops the
+  step. `fleet scale-sets audit` only matches ids to the file.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
@@ -75,9 +85,11 @@ Then, in one idle window:
    moves a set's labels, runner group and runner setting to what the file states,
    so first confirm with `diff` against the backup that step 1.1 is the only file
    change, and that every label GitHub lists for a set is one the file derives
-   for it. The repair then only adds labels. Stop if a set lists a label the
-   file does not derive, or if the plan shows `create` or anything for a set not
-   in the file.
+   for it. Then the repair only adds labels, or sets `DisableUpdate` to true,
+   because the provisioner also compares the runner setting and each label's
+   type, and rewrites a label whose type is not `System`. Stop if a set lists a
+   label the file does not derive, or if the plan shows `create` or anything for
+   a set not in the file. A set in another runner group shows up as `create`.
 3. Apply in place:
    `--reconcile-drift --apply --write --confirm provision-scale-sets --reason TEXT`.
    The write also moves the file to the `compact` key, which completes step 4 for
@@ -87,7 +99,7 @@ Then, in one idle window:
    still listens on the two removed sets until then.
 
 Done when the plan reports `reuse` for the five remaining sets and the audit
-shows them bound, with a live `scopes` row each after the restart. **Rollback:**
+shows them bound, each one live after the restart (see the rules above). **Rollback:**
 nothing routes differently, because the step only adds the canonical label and
 `macos-maestro` is still advertised, so GitHub keeps no state worth reverting.
 Before any recreation, restoring the backup undoes the step. After a recreation,
@@ -108,7 +120,7 @@ Done when a macOS job from each repository runs on the scope's 4x7 set, and
 GitHub's jobs API shows no queued job in that repository whose `labels` no set
 advertises. `fleet queues` cannot show such a job: it counts only demand a
 configured set receives. Merge a consumer PR only while the running daemon carries
-a live `scopes` row for that scope's 4x7 set (see the rules above), so the label
+a live binding for that scope's 4x7 set (see the rules above), so the label
 GitHub matches has a listener. **Rollback:** revert the PR. The old
 alias still routes.
 
@@ -119,7 +131,11 @@ Wait until no job queued or run in the last 7 days across the five scopes names
 `trf-macos-arm64-4x7` in every 4x7 set's `labels` (once, if a set already lists it)
 and remove it from `macosBurst.compact.aliases`. A set must carry a label of its
 profile, so dropping the alias without the replacement fails validation. Validate,
-then reconcile and restart as in step 1. Check that `macosBurst.compact.label` is
+then reconcile and restart as in step 1, with one change to the label check of
+step 1.2. This step removes a label, so the check is exact: `diff` against the
+backup shows only the edits above, and for every set the only label GitHub lists
+that the file no longer derives is `macos-maestro`. Stop on any other difference.
+Check that `macosBurst.compact.label` is
 the canonical label too, because a profile's primary label is advertised as well.
 The repository follow-up is step 7.2.
 
