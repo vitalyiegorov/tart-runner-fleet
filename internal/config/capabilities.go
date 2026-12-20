@@ -134,8 +134,8 @@ func capabilitySet(owner string, capabilities []string) (map[string]struct{}, er
 // capabilityPlatform answers which of the node's two base images boots a given
 // profile. The answer is the existing profile resolution and nothing new: a
 // scale set's profile is a Linux profile, the macOS builder, or the macOS
-// maestro, and on a node with `macosBurst.enabled: false` the last two do not
-// exist at all.
+// compact profile, and on a node with `macosBurst.enabled: false` the last two
+// do not exist at all.
 func (c Config) capabilityPlatform(profile string) (string, bool) {
 	for _, declared := range c.Linux.Profiles {
 		if declared.ID == profile {

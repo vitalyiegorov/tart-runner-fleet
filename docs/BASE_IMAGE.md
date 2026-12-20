@@ -950,6 +950,9 @@ every layer was renamed rather than overwritten.
 
 ## Wire it to the mac-studio configuration
 
+> mac-studio left the fleet on 2026-12-20 (issue #486), and its node file was
+> removed. This section stands as the record of how its image was wired.
+
 `macosBurst.baseVm` must equal the Tart name exactly:
 
 ```json
@@ -960,7 +963,7 @@ every layer was renamed rather than overwritten.
     "baseVm": "macos-compact-base",
     "baseImageCapabilities": ["cocoapods", "ios-simulator-prewarmed", "jvm", "node-runtime", "xcode"],
     "vmPrefix": "trf-macos",
-    "maestro": { "id": "maestro", "label": "trf-macos-arm64-4x7",
+    "compact": { "id": "macos-4x7", "label": "trf-macos-arm64-4x7",
                  "cpu": 4, "memoryMb": 7168, "maxActive": 2,
                  "aliases": ["macos-maestro"] }
   }

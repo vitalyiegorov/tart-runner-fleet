@@ -70,7 +70,7 @@ would demand that every node in a deliberately heterogeneous fleet declare every
 capability in it.
 
 ```sh
-fleet config validate config/nodes/mac-mini.json config/nodes/mac-studio.json
+fleet config validate config/nodes/mac-mini.json config/nodes/geekom.json
 fleet config validate --output json config/nodes/*.json
 ```
 

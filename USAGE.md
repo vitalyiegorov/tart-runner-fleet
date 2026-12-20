@@ -101,6 +101,13 @@ configuration exposes this variant matrix:
 | `trf-macos-arm64-6x12` | 6 | 12 GiB | 1 | `macos-builder` |
 | `trf-macos-arm64-4x7` | 4 | 7 GiB | 2 | `macos-maestro` (retiring, ADR 0091) |
 
+The 4 vCPU macOS profile is `macosBurst.compact` in the file. A file last written by
+a release before [ADR 0091](docs/adr/0091-the-macos-4x7-profile-is-compact.md)'s
+2026-12-20 amendment spells it `maestro`.
+Either spelling is read, a file naming both is refused, and every write uses
+`compact`. The live rename of labels and scale sets follows
+[`COMPACT_PROFILE_MIGRATION.md`](docs/COMPACT_PROFILE_MIGRATION.md).
+
 Aliases are the retired role and tier names. They resolve to the same profile
 and are advertised on the same scale set, so a workflow that still asks for
 `linux-large` keeps routing while it migrates to `trf-linux-arm64-4x8`.

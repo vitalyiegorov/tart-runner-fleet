@@ -138,6 +138,8 @@ func TestEveryNodeNamesItsShapesInTheArchitectureItBoots(t *testing.T) {
 //
 // The fixture lives in testdata rather than in config/nodes because it must stay
 // broken: it is the evidence that the gate catches this, not a node anyone runs.
+// Its two files keep the legacy `macosBurst.maestro` key on purpose, so the old
+// spelling's read stays covered until ADR 0091's migration drops it.
 func TestSharedLabelWithUnequalCapabilitiesIsRejected(t *testing.T) {
 	nodes := loadNodeConfigs(t, filepath.Join(documentationRoot(t), "tests", "contract", "testdata",
 		"capability-parity-regression"))
