@@ -58,16 +58,19 @@ Consumers:
 - A file edit takes effect only after an idle daemon restart. A `scopes` row in
   `fleet queues --output json` proves only that the set is configured: the row is
   written for a binding whose session open was deferred, for a daemon that started
-  withdrawn, and for a withdrawn binding. A binding is live only when all of these
-  hold after the restart: the restarted daemon's `fleet queues` carries a `scopes`
-  row for that `scaleSetId`; `fleet status --output json` reports `sessionYield`
-  with `yielded` false; if `fleet status` reports `membership`, its `state` is
-  `serving` and its `bindings` (the sets that are not serving) do not list that
-  id; and the daemon's log since the restart has no `scale-set session deferred`
-  line for that `scaleSet`. fleet.v1 does not report a deferred session that
-  opened later, so a deferred line means the binding is unproven: restart again in
-  an idle window and recheck. Missing, unavailable or degraded evidence stops the
-  step. `fleet scale-sets audit` only matches ids to the file.
+  withdrawn, for a withdrawn binding, and for a session that broke after it
+  opened. A binding is live only when its session has polled GitHub since the
+  restart. Each binding publishes that as an observation named `github-<digits>`
+  (the digits are a per-binding key, not the `scaleSetId`; `github-rest-*` and
+  `github-jobs` are other lanes). After the restart, `fleet observations --output
+  json` must list as many `github-<digits>` observations as there are `scopes`
+  rows, every one with `freshness` `fresh` and `observedAt` after the restart.
+  A yielded or suspended binding reads `stale` (detail `session_yielded`), and a
+  failed open or poll reads `unavailable`. Also, `fleet status --output json`
+  reports `sessionYield` with `yielded` false and no `withdrawn` count, and
+  `membership.state` is `serving` when `membership` is reported. Missing,
+  unavailable or degraded evidence stops the step. `fleet scale-sets audit` only
+  matches ids to the file.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
@@ -137,7 +140,10 @@ backup shows only the edits above, and for every set the only label GitHub lists
 that the file no longer derives is `macos-maestro`. Stop on any other difference.
 Check that `macosBurst.compact.label` is
 the canonical label too, because a profile's primary label is advertised as well.
-The repository follow-up is step 7.2.
+GitHub usually keeps a set's labels on an in-place update (#135), so expect the
+`scale-sets recreate` path of step 1.3. Done when the plan reports `reuse` for every
+4x7 set, the audit lists `trf-macos-arm64-4x7` and no `macos-maestro` for each,
+and each binding is live after the restart. The repository follow-up is step 7.2.
 
 Save the audit's `labels` first, as in step 1. **Rollback:** put the alias back and
 reconcile again, then check that the audit lists it for every set. If GitHub kept a
