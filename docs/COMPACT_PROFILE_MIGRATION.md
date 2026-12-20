@@ -61,16 +61,26 @@ Consumers:
   -u)"/<label>`, as in OPERATIONS.md, and confirm that `fleet status --endpoint
   ...` exits 4. Use the set only if the audit on every other node reads it
   `parked` and that node's daemon has restarted since its file last named the
-  set. Immediately before the command, read `fleet scale-sets audit --config
-  PATH`, which asks GitHub directly, for the same four counters at zero, and
-  GitHub's jobs API for no queued or in-progress run in any repository the scope
-  targets. With no listener, this fleet acquires no job, so its counters cannot
-  grow from there. GitHub can still count a job as assigned to a set nobody
-  acquired for (ADR 0056), so a job queued against the old id in the seconds
-  before the delete may be lost: check the jobs API after the restart and re-run
-  any such job. An interrupted `recreate` is resumed by running it again with
-  the same file: it adopts a replacement it already created, and creates one if
-  the delete went through first.
+  set. A stopped listener does not stop GitHub: it can still queue a job
+  against the old set and count it as assigned with nobody acquiring it (ADR
+  0056), and deleting the set loses that job. So quiesce the work itself: with
+  `gh workflow disable`, disable every workflow in the scope's repositories
+  that names a label the set advertises (see the consumer table above), and keep
+  them disabled until the replacement is bound and live. Then, immediately
+  before the command, read `fleet scale-sets audit --config PATH --output json`
+  (the table omits `running`), which asks GitHub directly, for the same four
+  counters at zero, and GitHub's jobs API for no queued or in-progress run in
+  any repository the scope targets. With the workflows disabled and no
+  listener, nothing can be assigned to the set from there. After the restart
+  proves the replacement live, enable the workflows again with `gh workflow
+  enable`. An interrupted `recreate` is resumed by running it again with the
+  same file: it adopts a replacement it already created, and creates one if
+  the delete went through first. Once the delete went through, the audit has no
+  row for the old id, so the zero-counter read cannot pass. Resume instead only
+  when that JSON audit lists no set under the old id, every non-observe daemon
+  and the updater are still booted out (`fleet status` exits 4), the workflows
+  are still disabled, and the jobs API still shows no queued or in-progress run
+  in the scope's repositories.
 - A file edit takes effect only after an idle daemon restart. A `scopes` row in
   `fleet queues --output json` proves only that the set is configured: the row
   is written for a binding whose session open was deferred, for a daemon that
@@ -80,8 +90,10 @@ Consumers:
   (in a scoped file the digits are a hash of scope and id, not the `scaleSetId`;
   `github-rest-*` is the REST inventory lane). After the restart, `fleet
   observations --output json` must list as many `github-<digits>` observations
-  as there are `scopes` rows, every one with `freshness` `fresh` and
-  `observedAt` after the restart. A yielded or suspended binding reads `stale`
+  as there are `scopes` rows, every one with `freshness` `fresh`,
+  `observedAt` after the restart and `ageSeconds` under 120 (the
+  critical-observation TTL; an older `fresh` record means the session stopped
+  polling), and `fleet status --output json` reads `ready.ok` true. A yielded or suspended binding reads `stale`
   (detail `session_yielded`), and a failed open or poll reads `unavailable`.
   Also, `fleet status --output json` reports `sessionYield` with `yielded` false
   and no `withdrawn` count, and `membership.state` is `serving` when
@@ -170,7 +182,11 @@ and each binding is live after the restart. The repository follow-up is step 7.2
 Save the audit's `labels` first, as in step 1. **Rollback:** put the alias back and
 reconcile again, then check that the audit lists it for every set. If GitHub kept a
 set's labels (#135), recreate that set under the evidence rule. A job that names
-the alias in the meantime waits on GitHub. It is not lost.
+the alias in the meantime waits on GitHub. It is not lost, but it also blocks the
+recreation, whose rule requires no queued run: cancel that waiting (never a
+running) run with `gh run cancel`, recreate under the rule (workflows disabled),
+restart as in step 1.4, prove the binding live, enable the workflows, then
+`gh run rerun` it.
 
 ## Step 4: every node file spells `compact`
 
