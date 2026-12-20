@@ -50,27 +50,43 @@ Consumers:
   are counted per profile, not per set. Missing, unavailable (exit 4) or degraded
   (exit 5) evidence stops the step. Act on one set at a time.
 - The counters are a snapshot, and `scale-sets recreate` does not reread them
-  before it deletes. Take the snapshot immediately before the command, and also
-  check GitHub's jobs API for no queued or in-progress run in that repository. A
-  job assigned in the gap is lost and must be re-run. An interrupted `recreate` is
-  resumed by running it again with the same file: it adopts a replacement it
-  already created, and creates one if the delete went through first.
+  before it deletes. Narrow the gap this way. While the daemon is idle, take the
+  `fleet queues` and `fleet instances` snapshot. Then stop every fleet process
+  on macmini that is not in observe mode, because any other mode opens scale-set
+  sessions, and stop it so it stays down: a plain stop that exits non-zero is
+  relaunched by launchd, and the automatic updater restarts the daemon on an
+  update. Boot out the updater (`com.vitalyiegorov.tart-runner-fleet.updater`,
+  and `.updater-handoff` if it is loaded) first, then each non-observe daemon
+  label (`.authority`, `.canary`, `.shadow`) with `launchctl bootout gui/"$(id
+  -u)"/<label>`, as in OPERATIONS.md, and confirm that `fleet status --endpoint
+  ...` exits 4. Use the set only if the audit on every other node reads it
+  `parked` and that node's daemon has restarted since its file last named the
+  set. Immediately before the command, read `fleet scale-sets audit --config
+  PATH`, which asks GitHub directly, for the same four counters at zero, and
+  GitHub's jobs API for no queued or in-progress run in any repository the scope
+  targets. With no listener, this fleet acquires no job, so its counters cannot
+  grow from there. GitHub can still count a job as assigned to a set nobody
+  acquired for (ADR 0056), so a job queued against the old id in the seconds
+  before the delete may be lost: check the jobs API after the restart and re-run
+  any such job. An interrupted `recreate` is resumed by running it again with
+  the same file: it adopts a replacement it already created, and creates one if
+  the delete went through first.
 - A file edit takes effect only after an idle daemon restart. A `scopes` row in
-  `fleet queues --output json` proves only that the set is configured: the row is
-  written for a binding whose session open was deferred, for a daemon that started
-  withdrawn, for a withdrawn binding, and for a session that broke after it
-  opened. A binding is live only when its session has polled GitHub since the
+  `fleet queues --output json` proves only that the set is configured: the row
+  is written for a binding whose session open was deferred, for a daemon that
+  started withdrawn, for a withdrawn binding, and for a session that broke after
+  it opened. A binding is live only when its session has polled GitHub since the
   restart. Each binding publishes that as an observation named `github-<digits>`
-  (the digits are a per-binding key, not the `scaleSetId`; `github-rest-*` and
-  `github-jobs` are other lanes). After the restart, `fleet observations --output
-  json` must list as many `github-<digits>` observations as there are `scopes`
-  rows, every one with `freshness` `fresh` and `observedAt` after the restart.
-  A yielded or suspended binding reads `stale` (detail `session_yielded`), and a
-  failed open or poll reads `unavailable`. Also, `fleet status --output json`
-  reports `sessionYield` with `yielded` false and no `withdrawn` count, and
-  `membership.state` is `serving` when `membership` is reported. Missing,
-  unavailable or degraded evidence stops the step. `fleet scale-sets audit` only
-  matches ids to the file.
+  (in a scoped file the digits are a hash of scope and id, not the `scaleSetId`;
+  `github-rest-*` is the REST inventory lane). After the restart, `fleet
+  observations --output json` must list as many `github-<digits>` observations
+  as there are `scopes` rows, every one with `freshness` `fresh` and
+  `observedAt` after the restart. A yielded or suspended binding reads `stale`
+  (detail `session_yielded`), and a failed open or poll reads `unavailable`.
+  Also, `fleet status --output json` reports `sessionYield` with `yielded` false
+  and no `withdrawn` count, and `membership.state` is `serving` when
+  `membership` is reported. Missing, unavailable or degraded evidence stops the
+  step. `fleet scale-sets audit` only matches ids to the file.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
@@ -97,9 +113,15 @@ Then, in one idle window:
    `--reconcile-drift --apply --write --confirm provision-scale-sets --reason TEXT`.
    The write also moves the file to the `compact` key, which completes step 4 for
    macmini. If GitHub keeps the old labels and the write reports uncertain (#135),
-   run `scale-sets recreate` on one set at a time that passes the evidence rule.
+   stop the daemon while it is idle, then run `scale-sets recreate` on one set at
+   a time that passes the evidence rule, then start the daemon as in step 4.
 4. Restart the daemon while it is idle, even if nothing was recreated, because it
-   still listens on the two removed sets until then.
+   still listens on the two removed sets until then. If step 3 booted it out,
+   bootstrap the plist the updater wrote, `launchctl bootstrap gui/"$(id -u)"
+   ~/Library/LaunchAgents/com.vitalyiegorov.tart-runner-fleet.plist` (its label
+   is `.authority`; the repo's `launchd/` templates are not it), then
+   `com.vitalyiegorov.tart-runner-fleet.updater.plist` from the same directory.
+   Do not bootstrap `.updater-handoff`: the updater loads it only during an update.
 
 Done when the plan reports `reuse` for the five remaining sets and the audit
 shows them bound, each one live after the restart (see the rules above). **Rollback:**
