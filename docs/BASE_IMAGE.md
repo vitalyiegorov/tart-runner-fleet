@@ -950,6 +950,9 @@ every layer was renamed rather than overwritten.
 
 ## Wire it to the mac-studio configuration
 
+> mac-studio left the fleet on 2026-12-20 (issue #486), and its node file was
+> removed. This section stands as the record of how its image was wired.
+
 `macosBurst.baseVm` must equal the Tart name exactly:
 
 ```json

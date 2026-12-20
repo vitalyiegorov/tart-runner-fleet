@@ -69,7 +69,8 @@ since 2026-11-03 on v0.1.838, and it keeps only 823, 836 and 838, all of which r
 before any guarded write. A rollback to 838 after such a write fails closed at
 decode. It does not misroute work.
 
-The `maestro` read stays until no node file carries the old key. The fleet.v1 key
+The `maestro` read stays until no node file carries the old key and no release
+in any node's rollback reach still writes it (migration step 7.1). The fleet.v1 key
 does not change. The ordered live-state plan, with a rollback for each step, is
 [`COMPACT_PROFILE_MIGRATION.md`](../COMPACT_PROFILE_MIGRATION.md). It changes no live
 state by itself. Authority limits are unchanged.

@@ -41,9 +41,10 @@ Consumers:
   before and after, and copy `fleet.json` to `fleet.json.bak-compact-<UTC time>`.
 - Run `fleet config validate --mode authority` on an edited file before restarting.
 - A step that recreates a scale set or drops one from the file needs fresh
-  evidence for that exact id, read with the file that still carries the set:
-  the audit opens only the sets its file names. `fleet scale-sets audit --config PATH --output json`
-  reads zero assigned jobs, busy runners and registered runners. The `scopes` row
+  evidence for that exact id, read with the file that still carries the set's
+  scope: the audit opens only the scopes its file names, so a dropped scope's sets
+  have no row at all. `fleet scale-sets audit --config PATH --output json` reads
+  zero `assigned`, `running`, `busy` and `registered` for it. The `scopes` row
   of `fleet queues --output json` for that `scaleSetId` reads zero `jobs`.
   `fleet instances` reads no instance of the 4x7 profile at all, because instances
   are counted per profile, not per set. Missing, unavailable (exit 4) or degraded

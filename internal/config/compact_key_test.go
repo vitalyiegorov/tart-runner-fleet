@@ -66,7 +66,7 @@ func TestBothProfileKeysFailClosed(t *testing.T) {
 	doc := exampleSpelled(t, "compact")
 	burst := doc["macosBurst"].(map[string]any)
 	burst["maestro"] = burst["compact"]
-	if _, err := decodeDoc(t, doc); err == nil || !strings.Contains(err.Error(), "compact") {
+	if _, err := decodeDoc(t, doc); err == nil || !strings.Contains(err.Error(), "names both compact and maestro") {
 		t.Fatalf("a file naming both keys must fail closed, got %v", err)
 	}
 }
