@@ -176,6 +176,11 @@ the only way to read another node's settings was to open its file over SSH, and
 one node running for weeks without `macosBurst.mixedPlatformAdmission` while its
 peer had it was invisible to every check either node ran.
 
+`policy.macosBurst.maestro` is the 4 vCPU `compact` profile. Its key keeps the
+old name because the contract preserves field names and the policy digest covers
+them; the configuration file spells it `compact`
+([ADR 0091](adr/0091-the-macos-4x7-profile-is-compact.md)).
+
 Three rules hold for everything inside it, and a consumer may rely on all three:
 
 - **It is bounded and load-bearing.** Only settings a scheduling, admission, or

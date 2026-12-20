@@ -1565,7 +1565,7 @@ func (c Config) Validate() error {
 // starving queue. Only profiles this node actually exposes are checked, because
 // a profile with no scale set anywhere receives no jobs -- which is what lets a
 // budgeted node keep the mandatory macosBurst.builder in its file while serving
-// maestro alone.
+// compact alone.
 func (c Config) validateHostBudget() error {
 	if c.HostBudget == (Resources{}) {
 		return nil

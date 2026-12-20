@@ -960,7 +960,7 @@ every layer was renamed rather than overwritten.
     "baseVm": "macos-compact-base",
     "baseImageCapabilities": ["cocoapods", "ios-simulator-prewarmed", "jvm", "node-runtime", "xcode"],
     "vmPrefix": "trf-macos",
-    "maestro": { "id": "maestro", "label": "trf-macos-arm64-4x7",
+    "compact": { "id": "macos-4x7", "label": "trf-macos-arm64-4x7",
                  "cpu": 4, "memoryMb": 7168, "maxActive": 2,
                  "aliases": ["macos-maestro"] }
   }

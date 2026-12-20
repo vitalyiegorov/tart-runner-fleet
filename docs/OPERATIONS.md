@@ -508,7 +508,7 @@ A base image also carries its own account of what it provides, sealed at
 
 ```json
 {"schemaVersion": 1, "image": "macos-tartelet-base", "sealedAt": "2026-08-05T04:00:00Z",
- "capabilities": ["android-build-sdk", "ios-simulator-prewarmed", "jvm", "maestro-cli", "node-runtime"]}
+ "capabilities": ["android-build-sdk", "ios-simulator-prewarmed", "jvm", "node-runtime"]}
 ```
 
 The daemon passes the capabilities the assigned scale sets require to the

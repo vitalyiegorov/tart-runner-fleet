@@ -31,7 +31,7 @@
     "rootDiskOptions": "sync=none",
     "sharedDirectoryPath": "/Users/runner/ci-shared",
     "builder": { "id": "macos-6x12", "label": "trf-macos-arm64-6x12", "aliases": ["macos-builder"], "cpu": 6, "memoryMb": 12288, "maxActive": 1 },
-    "maestro": { "id": "macos-4x7", "label": "trf-macos-arm64-4x7", "aliases": ["macos-maestro"], "cpu": 4, "memoryMb": 7168, "maxActive": 2 }
+    "compact": { "id": "macos-4x7", "label": "trf-macos-arm64-4x7", "aliases": ["macos-maestro"], "cpu": 4, "memoryMb": 7168, "maxActive": 2 }
   },
   "targets": [
     { "type": "repo", "slug": "vitalyiegorov/tart-runner-fleet", "maxActive": 3, "schedulingClass": "control-plane" },
