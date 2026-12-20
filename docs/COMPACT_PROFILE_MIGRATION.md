@@ -49,8 +49,15 @@ Consumers:
   `fleet instances` reads no instance of the 4x7 profile at all, because instances
   are counted per profile, not per set. Missing, unavailable (exit 4) or degraded
   (exit 5) evidence stops the step. Act on one set at a time.
-- A file edit takes effect only after an idle daemon restart. Verify the bindings
-  afterwards with `fleet scale-sets audit`.
+- The counters are a snapshot, and `scale-sets recreate` does not reread them
+  before it deletes. Take the snapshot immediately before the command, and also
+  check GitHub's jobs API for no queued or in-progress run in that repository. A
+  job assigned in the gap is lost and must be re-run. An interrupted `recreate` is
+  resumed by running it again with the same file: it adopts a replacement it
+  already created, and creates one if the delete went through first.
+- A file edit takes effect only after an idle daemon restart. A binding is live
+  when the restarted daemon's `fleet queues --output json` carries a `scopes` row
+  for that `scaleSetId`. `fleet scale-sets audit` only matches ids to the file.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
@@ -61,13 +68,16 @@ Then, in one idle window:
    scope (its only set on macmini is `trf-hotel-maestro`) along with its
    `targets` entry if there is one. Both sets must pass the evidence rule above
    first, read with the unedited file. Then edit and validate.
-2. Plan with `fleet scale-sets provision --config PATH --reconcile-drift`. The plan
+2. Save `fleet scale-sets audit --config PATH --output json`. Its `labels` are
+   what GitHub advertises per set today, and they are the rollback record. Plan
+   with `fleet scale-sets provision --config PATH --reconcile-drift`. The plan
    names the action per set but not which dimension drifted. `--reconcile-drift`
    moves a set's labels, runner group and runner setting to what the file states,
    so first confirm with `diff` against the backup that step 1.1 is the only file
-   change. Any drift it repairs is then a move toward the configuration macmini
-   already runs. If the plan shows `create` or anything for a set not in the file,
-   stop.
+   change, and that every label GitHub lists for a set is one the file derives
+   for it. The repair then only adds labels. Stop if a set lists a label the
+   file does not derive, or if the plan shows `create` or anything for a set not
+   in the file.
 3. Apply in place:
    `--reconcile-drift --apply --write --confirm provision-scale-sets --reason TEXT`.
    The write also moves the file to the `compact` key, which completes step 4 for
@@ -77,10 +87,13 @@ Then, in one idle window:
    still listens on the two removed sets until then.
 
 Done when the plan reports `reuse` for the five remaining sets and the audit
-shows them bound. **Rollback:** nothing routes differently, because
-`macos-maestro` is still advertised. Before any recreation, restoring the backup
-undoes the step. After a recreation, the backup holds an id GitHub has deleted:
-copy each recreated set's new id into the restored file, validate, and restart.
+shows them bound, with a live `scopes` row each after the restart. **Rollback:**
+nothing routes differently, because the step only adds the canonical label and
+`macos-maestro` is still advertised, so GitHub keeps no state worth reverting.
+Before any recreation, restoring the backup undoes the step. After a recreation,
+the backup holds an id GitHub has deleted: finish any interrupted `recreate`
+first, copy each recreated set's new id into the restored file, validate, and
+restart.
 
 ## Step 2: consumers ask for `["self-hosted","trf-macos-arm64-4x7"]`
 
@@ -94,7 +107,9 @@ macOS VMs.
 Done when a macOS job from each repository runs on the scope's 4x7 set, and
 GitHub's jobs API shows no queued job in that repository whose `labels` no set
 advertises. `fleet queues` cannot show such a job: it counts only demand a
-configured set receives. **Rollback:** revert the PR. The old
+configured set receives. Merge a consumer PR only while the running daemon carries
+a live `scopes` row for that scope's 4x7 set (see the rules above), so the label
+GitHub matches has a listener. **Rollback:** revert the PR. The old
 alias still routes.
 
 ## Step 3: retire the `macos-maestro` alias
@@ -108,8 +123,10 @@ then reconcile and restart as in step 1. Check that `macosBurst.compact.label` i
 the canonical label too, because a profile's primary label is advertised as well.
 The repository follow-up is step 7.2.
 
-**Rollback:** put the alias back and reconcile again. A job that names the alias in
-the meantime waits on GitHub. It is not lost.
+Save the audit's `labels` first, as in step 1. **Rollback:** put the alias back and
+reconcile again, then check that the audit lists it for every set. If GitHub kept a
+set's labels (#135), recreate that set under the evidence rule. A job that names
+the alias in the meantime waits on GitHub. It is not lost.
 
 ## Step 4: every node file spells `compact`
 
