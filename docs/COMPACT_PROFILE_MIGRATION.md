@@ -14,7 +14,7 @@ them.
 | Node | Daemon | Releases on disk | `macosBurst` key | 4x7 profile ID | 4x7 scale sets |
 | --- | --- | --- | --- | --- | --- |
 | macmini | v0.1.1025, authority | 1007, 1016, 1025 | `maestro` | `maestro` | `trf-{fleet,knee,hotel,sudoku,budgie,rnw,pony}-maestro` |
-| macstudio | **left the fleet**; stopped since 2026-11-03 | 823, 836, 838 | `maestro` | `macos-4x7` | none on GitHub (its file names 7 `trf-*-maestro-studio`) |
+| macstudio | **left the fleet**; stopped since 2026-11-03 | 823, 836, 838 | `maestro` | `macos-4x7` | none on GitHub |
 | macbook | v0.1.1025, macOS disabled | 1016, 1023, 1025 | `maestro` | `maestro` (unused) | none |
 | ubuntu-vitalii, omarchy | v0.1.1025, Linux only | 1016, 1023, 1025 | `maestro` (empty) | none | none |
 
@@ -40,32 +40,44 @@ Consumers:
 - Capture `fleet status`, `fleet queues` and `fleet instances` (`--output json`)
   before and after, and copy `fleet.json` to `fleet.json.bak-compact-<UTC time>`.
 - Run `fleet config validate --mode authority` on an edited file before restarting.
-- A step that recreates or deletes a scale set loses the jobs assigned to it. Do
-  it per set, only while `fleet queues` shows that set with nothing assigned or
-  busy and `fleet instances` shows no instance for it.
+- A step that recreates a scale set or drops one from the file needs fresh
+  evidence for that exact id: `fleet scale-sets audit --config PATH --output json`
+  reads zero assigned jobs, busy runners and registered runners, `fleet queues`
+  is coherent (exit 0), and `fleet instances` shows no instance for it. Unavailable
+  evidence (exit 4) stops the step. Act on one set at a time.
+- A file edit takes effect only after an idle daemon restart. Verify the bindings
+  afterwards with `fleet scale-sets audit`.
 - macstudio is not a fleet node. Leave its stopped install alone.
 
 ## Step 1: every macmini 4x7 set advertises `trf-macos-arm64-4x7`
 
-Plan with `scale-sets provision --reconcile-drift` and confirm the only drift is
-the canonical label. If the plan shows anything else, stop. Apply in place with
-`--reconcile-drift --apply --write --confirm provision-scale-sets`. If GitHub keeps
-the old labels and reports the write uncertain (#135), use `scale-sets recreate`
-on one quiet set at a time and restart the daemon after each.
+Install the release that carries ADR 0091's 2026-12-20 amendment on macmini first.
+Then, in one idle window:
 
-In the same window, remove `trf-fleet-maestro` from the fleet-repo scope, remove the
-hotel-repo scope (its only set on macmini is `trf-hotel-maestro`), and drop
-`vitalyiegorov/hotel-provence` from `targets` if it is listed. Do this by hand before
-the guarded write, then run `fleet config validate --mode authority`. Both sets must
-still show zero assigned jobs and zero runners in `fleet scale-sets audit`.
+1. Remove `trf-fleet-maestro` from the fleet-repo scope, and remove the hotel-repo
+   scope (its only set on macmini is `trf-hotel-maestro`) along with its
+   `targets` entry if there is one. Both sets must pass the evidence rule above.
+   Validate.
+2. Plan with `fleet scale-sets provision --config PATH --reconcile-drift`. The plan
+   names the action per set but not which dimension drifted. `--reconcile-drift`
+   moves a set's labels, runner group and runner setting to what the file states,
+   so first confirm with `diff` against the backup that step 1.1 is the only file
+   change. Any drift it repairs is then a move toward the configuration macmini
+   already runs. If the plan shows `create` or anything for a set not in the file,
+   stop.
+3. Apply in place:
+   `--reconcile-drift --apply --write --confirm provision-scale-sets --reason TEXT`.
+   The write also moves the file to the `compact` key, which completes step 4 for
+   macmini. If GitHub keeps the old labels and the write reports uncertain (#135),
+   run `scale-sets recreate` on one set at a time that passes the evidence rule.
+4. Restart the daemon while it is idle, even if nothing was recreated, because it
+   still listens on the two removed sets until then.
 
-This is the first guarded write. On a release with ADR 0091's 2026-12-20 amendment,
-it also moves the file to the `compact` key. Step 4 is then already done for macmini.
-
-Done when the plan reports `reuse` for the five remaining sets.
-**Rollback:** nothing routes differently, because `macos-maestro` is still
-advertised. Restore the backup file if the write is wrong. A recreated set cannot be
-un-recreated, but it keeps its name and holds a superset of its labels.
+Done when the plan reports `reuse` for the five remaining sets and the audit
+shows them bound. **Rollback:** nothing routes differently, because
+`macos-maestro` is still advertised. Before any recreation, restoring the backup
+undoes the step. After a recreation, the backup holds an id GitHub has deleted:
+copy each recreated set's new id into the restored file, validate, and restart.
 
 ## Step 2: consumers ask for `["self-hosted","trf-macos-arm64-4x7"]`
 
@@ -83,9 +95,11 @@ alias still routes.
 ## Step 3: retire the `macos-maestro` alias
 
 Wait until no job queued or run in the last 7 days across the five scopes names
-`macos-maestro`. Then remove it from `macosBurst.compact.aliases` and from every
-4x7 set's `labels` in macmini's file, validate, and reconcile as in step 1,
-recreating quiet sets where GitHub keeps the labels. A repository PR then removes
+`macos-maestro`. Then, in macmini's file, replace `macos-maestro` with
+`trf-macos-arm64-4x7` in every 4x7 set's `labels` (once, if a set already lists it)
+and remove it from `macosBurst.compact.aliases`. A set must carry a label of its
+profile, so dropping the alias without the replacement fails validation. Validate,
+then reconcile and restart as in step 1. A repository PR then removes
 the alias from `config/nodes/*.json` and `config/fleet.example.json`, and from the
 README and USAGE tables.
 
@@ -99,33 +113,12 @@ On a node whose first guarded write has not already moved its file, rename
 ubuntu-vitalii and omarchy, plus macmini if step 1 did not write. Validate the
 file. The policy digest does not move, because the fleet.v1 key stays `maestro`,
 so a restart is needed only to load the file. Precondition: every release in that
-node's `releases/` is v0.1.855 or later. macstudio does not meet it (see
-[Open decisions](#open-decisions)).
+node's `releases/` is v0.1.855 or later.
 
 **Rollback:** restore the backup. Any release from v0.1.855 on reads either key.
 
-## Step 5 (dropped by the owner, 2026-12-20): macmini's profile ID `maestro` becomes `macos-4x7`
-
-The ID appears in instance names (`trf-maestro-<hash>`), in durable instance and
-operation rows, in every 4x7 set's `profile`, and in the published policy. No test
-today proves that a restart is safe with a renamed ID while rows still carry the old
-one. Do not take this step until a repository PR adds that proof, in the
-deterministic simulation where it can. Then take it only with the node drained of
-4x7 instances. The ID is invisible to consumers, so skipping this step costs only
-the name.
-
-**Rollback:** restore the backup while the node is still drained.
-
-## Step 6 (dropped by the owner, 2026-12-20): scale-set names
-
-GitHub scale-set names cannot be renamed. A new name is a new set beside the old
-one, then a hand deletion of the old one: there is no `fleet scale-sets retire`.
-Each deletion loses whatever is assigned to that set. The names are visible only to
-a consumer that pins one, which today is only pony's `trf-pony-maestro`, and that
-pin is going away. Skip this step unless the owner wants the names changed.
-
-**Rollback:** keep the old set until the new one has served the scope. Once the old
-set is deleted, the step is irreversible.
+Steps 5 (rename macmini's profile ID `maestro`) and 6 (rename the scale sets)
+were dropped by the owner on 2026-12-20. See [Decisions](#decisions-2026-12-20).
 
 ## Step 7: code follow-ups, each its own PR
 
@@ -141,7 +134,10 @@ set is deleted, the step is irreversible.
   of the seven scopes, so GitHub holds nothing of it to retire. Its node file is
   removed from `config/nodes/`, and its stopped install stays as it is.
 - **Steps 5 and 6 are dropped.** Both are cosmetic, and each carries a job-loss or
-  durable-state risk that steps 1 to 4 do not.
+  durable-state risk that steps 1 to 4 do not. The profile ID appears in instance
+  names and durable rows, and no test proves a restart safe across a rename.
+  GitHub cannot rename a scale set, and `scale-sets retire` deletes only a set at
+  a scope's former configUrl, so a renamed set would mean a hand deletion.
 - **`trf-fleet-maestro` and `trf-hotel-maestro` are retired** from macmini's file
   in step 1's window. No workflow in either repository asks for a macOS label. The
   GitHub objects stay registered and unbound: no guarded command deletes a set at a

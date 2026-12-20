@@ -168,7 +168,9 @@ func TestCapabilityDeclarationsRoundTrip(t *testing.T) {
 // asks for: a configuration that does not use the feature must encode to exactly
 // the bytes it encoded to before the feature existed, so a release older than
 // this one still decodes it with DisallowUnknownFields. The golden file was
-// produced by the encoder as it stood before this change.
+// produced by the encoder as it stood before this change, with one deliberate
+// divergence since: it spells the 4 vCPU profile `macosBurst.compact` (ADR 0091,
+// amendment 2026-12-20), which every release from v0.1.855 on decodes.
 func TestUnusedCapabilityFieldsEncodeByteForByte(t *testing.T) {
 	file, err := os.Open("../../config/fleet.example.json") // #nosec G304 -- fixed repository fixture.
 	if err != nil {

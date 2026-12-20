@@ -54,6 +54,13 @@ func TestCompactKeyDecodesLikeTheMaestroKey(t *testing.T) {
 	if !reflect.DeepEqual(got.MacOS.Compact, want.MacOS.Compact) {
 		t.Fatalf("compact decoded as %+v, want %+v", got.MacOS.Compact, want.MacOS.Compact)
 	}
+	// fleet.v1 keeps the key `maestro` until a fleet.v2, so a spelling-only rename
+	// moves no node's policy digest.
+	published := ProjectPolicy(got)
+	if published.Digest() != ProjectPolicy(want).Digest() ||
+		!bytes.Contains(published.CanonicalJSON(), []byte(`"maestro":`)) {
+		t.Fatalf("the compact spelling changed the published policy: %s", published.CanonicalJSON())
+	}
 }
 
 // Two spellings in one file could disagree, and neither may silently win.
@@ -63,24 +70,6 @@ func TestBothProfileKeysFailClosed(t *testing.T) {
 	burst["maestro"] = burst["compact"]
 	if _, err := decodeDoc(t, doc); err == nil || !strings.Contains(err.Error(), "compact") {
 		t.Fatalf("a file naming both keys must fail closed, got %v", err)
-	}
-}
-
-// `scale-sets provision --write` and `scale-sets recreate` re-encode a live file.
-// Every release in rollback reach on every running node now reads `compact`
-// (v0.1.855 added the read; ADR 0091, amendment 2026-12-20), so a write moves the
-// file to the new key instead of reverting an operator's rename to the old one.
-func TestEncodeWritesTheCompactKey(t *testing.T) {
-	cfg, err := decodeDoc(t, exampleSpelled(t, "maestro"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	burst := encodedBurst(t, cfg)
-	if _, ok := burst["compact"]; !ok {
-		t.Error("encode did not write the compact key")
-	}
-	if _, ok := burst["maestro"]; ok {
-		t.Error("encode still writes the maestro key, and a file naming both fails closed")
 	}
 }
 
@@ -102,17 +91,4 @@ func TestAMaestroFileReencodesAsTheSameCompactProfile(t *testing.T) {
 	if !reflect.DeepEqual(after.MacOS.Compact, before.MacOS.Compact) {
 		t.Fatalf("compact re-encoded as %+v, want %+v", after.MacOS.Compact, before.MacOS.Compact)
 	}
-}
-
-func encodedBurst(t *testing.T, cfg Config) map[string]any {
-	t.Helper()
-	var out bytes.Buffer
-	if err := Encode(&out, cfg); err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	return doc["macosBurst"].(map[string]any)
 }
