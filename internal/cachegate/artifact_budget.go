@@ -2,12 +2,16 @@ package cachegate
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
 )
 
 var errArtifactSpace = errors.New("artifact write budget unavailable")
+
+// errArtifactInodes is a filesystem whose free inodes are below the 5% floor.
+var errArtifactInodes = fmt.Errorf("%w: free inodes below 5%%", errArtifactSpace)
 
 // writeBudget is shared by cache, artifact and npm writes on one filesystem.
 // reserve includes a conservative journal/copy peak. Unknown space fails closed.
@@ -22,12 +26,48 @@ func (b *writeBudget) reserve(size int64) (func(), error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	free, err := b.probe()
-	if size < 0 || err != nil || size > free || b.reserved > free-size || b.floor > free-size-b.reserved {
+	if refusal := b.refusal(size, free, err); refusal != nil {
 		b.refused.Add(1)
-		return nil, errArtifactSpace
+		return nil, refusal
 	}
 	b.reserved += size
 	return func() { b.mu.Lock(); b.reserved -= size; b.mu.Unlock() }, nil
+}
+
+// refusal says why a write of size cannot be reserved, or nil when it can. Caller
+// holds mu. A guest reads the reason in its upload's error, so a full disk on the
+// owner is not mistaken for GitHub's service (issue #559).
+func (b *writeBudget) refusal(size, free int64, err error) error {
+	switch {
+	case size < 0:
+		return errArtifactSpace
+	case errors.Is(err, errArtifactInodes):
+		return budgetRefusal("disk below its 5% free-inode floor")
+	case err != nil:
+		return budgetRefusal("free disk space unreadable")
+	case free < b.floor:
+		return budgetRefusal(fmt.Sprintf("disk below write floor (%s free < %s)", gigabytes(free), gigabytes(b.floor)))
+	case size > free || b.reserved > free-size || b.floor > free-size-b.reserved:
+		return budgetRefusal(fmt.Sprintf("write would cross the disk's write floor (%s free, %s pending, %s floor)",
+			gigabytes(free), gigabytes(b.reserved, size), gigabytes(b.floor)))
+	}
+	return nil
+}
+
+// budgetRefusal is a refused reservation with its cause. It is errArtifactSpace, so
+// every caller still answers the retryable 503 the actions toolkit backs off on.
+type budgetRefusal string
+
+func (r budgetRefusal) Error() string      { return "artifact store: " + string(r) }
+func (budgetRefusal) Is(target error) bool { return target == errArtifactSpace }
+
+// gigabytes renders the sum of bytes in decimal gigabytes, as df -H does.
+func gigabytes(bytes ...int64) string {
+	var total float64
+	for _, n := range bytes {
+		total += float64(n)
+	}
+	return fmt.Sprintf("%.1f GB", total/1e9)
 }
 
 // budgetWriter reserves before every write, retaining reservations until the

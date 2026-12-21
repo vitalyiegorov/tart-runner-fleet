@@ -141,7 +141,7 @@ func withArtifacts(next, artifacts http.Handler, budget *writeBudget, cachePeak 
 			}
 			release, err := budget.reserve(peak)
 			if err != nil {
-				artifactError(w, 503)
+				artifactStoreError(w, err)
 				return
 			}
 			defer release()

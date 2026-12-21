@@ -18,7 +18,10 @@ func artifactFreeSpace(path string) (int64, error) {
 }
 
 func artifactDiskBytes(stat unix.Statfs_t) (int64, error) {
-	if stat.Files > 0 && float64(stat.Ffree)*100 < 5*float64(stat.Files) || stat.Bsize <= 0 {
+	if stat.Files > 0 && float64(stat.Ffree)*100 < 5*float64(stat.Files) {
+		return 0, errArtifactInodes
+	}
+	if stat.Bsize <= 0 {
 		return 0, errArtifactSpace
 	}
 	high, available := bits.Mul64(stat.Bavail, uint64(stat.Bsize))

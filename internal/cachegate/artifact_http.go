@@ -408,6 +408,10 @@ func artifactStoreError(w http.ResponseWriter, err error) {
 		artifactErrorMessage(w, http.StatusBadRequest, "artifact service: "+errArtifactMIME.Error())
 		return
 	}
+	if refusal, ok := errors.AsType[budgetRefusal](err); ok {
+		artifactErrorMessage(w, http.StatusServiceUnavailable, refusal.Error())
+		return
+	}
 	status := http.StatusServiceUnavailable
 	if errors.Is(err, errArtifactMissing) {
 		status = 404
