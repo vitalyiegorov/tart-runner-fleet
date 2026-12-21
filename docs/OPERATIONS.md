@@ -2779,7 +2779,9 @@ Owner flags, added to its existing gate command after operational approval:
   `free disk space unreadable`. Guests see it in `upload-artifact`'s and the cache
   save's error. Before issue #559 it read `artifact service: Service Unavailable`,
   which looks like GitHub. Free space on the write-budget filesystem fixes it; the
-  floor is not lowered.
+  floor is not lowered. A forwarding gate whose SSH forward to the owner is down
+  answers `artifact store: owner unreachable through this node's forward`: check
+  the node's `tart-runner-fleet-artifacts-tunnel`.
 - `--cache-write-peak-bytes 64424509440`: required cache commit-copy peak (no default),
   at least the sidecar's `CACHE_MAX_SIZE_BYTES`. Match any later cap increase.
 

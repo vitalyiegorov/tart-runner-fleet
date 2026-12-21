@@ -118,3 +118,16 @@ func TestArtifactMetricsShowTheFloorBeforeWritesFail(t *testing.T) {
 		t.Fatalf("an unreadable disk exported a free figure:\n%s", output)
 	}
 }
+
+// TestArtifactForwarderNamesAnUnreachableOwner: a forwarding gate whose SSH forward
+// to the owner is down answered the same bare 503 as a GitHub outage (issue #559).
+func TestArtifactForwarderNamesAnUnreachableOwner(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	target, _ := url.Parse(closed.URL)
+	closed.Close()
+	w := httptest.NewRecorder()
+	artifactForwarder(target).ServeHTTP(w, httptest.NewRequest(http.MethodPost, artifactService+"CreateArtifact", strings.NewReader("{}")))
+	if _, msg := twirpMessage(t, w); w.Code != http.StatusServiceUnavailable || msg != errArtifactOwnerUnreachable {
+		t.Fatalf("%d %q", w.Code, msg)
+	}
+}

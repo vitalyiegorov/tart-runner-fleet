@@ -458,8 +458,10 @@ stays. The message is `artifact store: disk below write floor (59.9 GB free <
 64.4 GB)`, `write would cross the disk's write floor (… free, … pending, … floor)`,
 `disk below its 5% free-inode floor` or `free disk space unreadable`, in decimal
 GB as `df -H` prints. It reaches the guest on artifact RPCs, artifact blocks and
-signed cache writes alike, and forwarding gates relay it unchanged. Other 503s
-(busy slots, the logical cap) are unchanged.
+signed cache writes alike, and forwarding gates relay it unchanged. A forwarding
+gate that cannot reach the owner at all answers `artifact store: owner unreachable
+through this node's forward`. Other 503s (busy slots, the logical cap) are
+unchanged.
 
 The loopback metrics add `fleet_cache_gate_write_free_bytes` and
 `fleet_cache_gate_write_floor_bytes`, so free space can be compared with the floor

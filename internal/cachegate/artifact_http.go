@@ -32,11 +32,21 @@ func artifactRoute(path string) bool {
 	return strings.HasPrefix(path, artifactService) || strings.HasPrefix(path, artifactBlob)
 }
 
+// errArtifactOwnerUnreachable answers a guest whose forwarding gate cannot reach the
+// artifact owner over its forward, so the refusal is not read as GitHub's (issue #559).
+const errArtifactOwnerUnreachable = "artifact store: owner unreachable through this node's forward"
+
 // artifactForwarder makes no authorization or storage decision. Its target is
 // an operator-configured loopback SSH forward; redirects are never followed.
 func artifactForwarder(target *url.URL) http.Handler {
 	p := resultsProxy(target)
-	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) { artifactError(w, http.StatusServiceUnavailable) }
+	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		if errors.Is(err, errArtifactInput) {
+			artifactError(w, http.StatusServiceUnavailable)
+			return
+		}
+		artifactErrorMessage(w, http.StatusServiceUnavailable, errArtifactOwnerUnreachable)
+	}
 	p.ModifyResponse = func(r *http.Response) error {
 		if r.StatusCode >= 300 && r.StatusCode < 400 {
 			_ = r.Body.Close()
