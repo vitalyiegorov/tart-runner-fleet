@@ -11,7 +11,7 @@ import (
 var errArtifactSpace = errors.New("artifact write budget unavailable")
 
 // errArtifactInodes is a filesystem whose free inodes are below the 5% floor.
-var errArtifactInodes = fmt.Errorf("%w: free inodes below 5%%", errArtifactSpace)
+var errArtifactInodes = errors.New("free inodes below 5%")
 
 // writeBudget is shared by cache, artifact and npm writes on one filesystem.
 // reserve includes a conservative journal/copy peak. Unknown space fails closed.
@@ -49,7 +49,7 @@ func (b *writeBudget) refusal(size, free int64, err error) error {
 		return budgetRefusal(fmt.Sprintf("disk below write floor (%s free < %s)", gigabytes(free), gigabytes(b.floor)))
 	case size > free || b.reserved > free-size || b.floor > free-size-b.reserved:
 		return budgetRefusal(fmt.Sprintf("write would cross the disk's write floor (%s free, %s pending, %s floor)",
-			gigabytes(free), gigabytes(b.reserved, size), gigabytes(b.floor)))
+			gigabytes(free), gigabytes(b.reserved+size), gigabytes(b.floor)))
 	}
 	return nil
 }
@@ -61,14 +61,8 @@ type budgetRefusal string
 func (r budgetRefusal) Error() string      { return "artifact store: " + string(r) }
 func (budgetRefusal) Is(target error) bool { return target == errArtifactSpace }
 
-// gigabytes renders the sum of bytes in decimal gigabytes, as df -H does.
-func gigabytes(bytes ...int64) string {
-	var total float64
-	for _, n := range bytes {
-		total += float64(n)
-	}
-	return fmt.Sprintf("%.1f GB", total/1e9)
-}
+// gigabytes renders bytes in decimal gigabytes, as df -H does.
+func gigabytes(bytes int64) string { return fmt.Sprintf("%.1f GB", float64(bytes)/1e9) }
 
 // budgetWriter reserves before every write, retaining reservations until the
 // entire publication finishes. It protects unknown-length npm streams too.

@@ -285,9 +285,12 @@ Decision: a proof is up to three attempts, each under the existing 2 s timeout,
 published to the doctor row and decides the guest. Every failed attempt is logged
 with the gate, the attempt number and the cause, which is the client's own error
 (the dial error with the gate's address) and not the challenge URL. The launch's
-deadline ends the retry early. A gate that is really down costs a launch about
-7 s of its 30 s bootstrap deadline, and a guest still goes to GitHub, or to the
-roaming gate, exactly as before. The npm route's probe is not retried: its failure
+deadline ends the retry early, and a retry is taken only if 20 s of that deadline
+(`timeouts.tart`, 45 s by default) would remain for the fallback and the runner
+bootstrap, so a short configured deadline keeps the single probe. A gate that is
+really down costs a launch about 7 s, and a guest still goes to GitHub, or to the
+roaming gate, exactly as before. The daemon's startup probe, which only seeds the
+doctor row, stays a single attempt. The npm route's probe is not retried: its failure
 costs a cold job, not a split artifact store.
 
 Rejected: a longer timeout, which delays every launch on a roaming node by the
@@ -296,7 +299,8 @@ which would let a guest trust a gate that left the LAN since.
 
 Owner's three questions: no new state, knob or protocol; one fixed schedule and
 one loop in the daemon's existing probe. Tested by deterministic daemon tests (one
-failure then proof, a gate that never answers, cancellation during the wait) and
+failure then proof, a gate that never answers, cancellation during the wait, a
+short deadline that keeps one probe, a one-probe startup) and
 a gate test that the logged cause omits the challenge. Lifecycle and wiring only,
 so the simulation is unchanged. No fleet.v1 or fleet.db change; authority limits
 are unchanged.

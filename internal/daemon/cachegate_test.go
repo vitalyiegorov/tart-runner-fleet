@@ -227,28 +227,56 @@ func provenGateConfig(public ed25519.PublicKey) config.Config {
 	return config.Config{CacheGate: config.CacheGate{URL: "http://192.168.1.64:3017/", PublicKey: cachegate.PublicKeyString(public)}}
 }
 
-// TestOneFailedProofDoesNotSendAGuestToGitHub is issue #538: macmini's daemon failed a
-// single identity probe and its guest went to GitHub's results service, so a workflow
-// mixing that guest with LAN guests lost its artifacts. One failed probe is retried
-// after a short, bounded wait, and the doctor row and the launch see the proof.
-func TestOneFailedProofDoesNotSendAGuestToGitHub(t *testing.T) {
+// TestStartupSeedsTheGateRowWithOneProbe: the daemon's start only seeds the doctor
+// row, so it probes once and logs the cause (issue #538); every launch proves again.
+func TestStartupSeedsTheGateRowWithOneProbe(t *testing.T) {
 	fetch, public, calls := signingFetch(t, 1)
 	clock := &proofClock{}
 	var logged []string
 	warn := func(message string, args ...any) { logged = append(logged, message+" "+fmt.Sprint(args...)) }
 	health := gateTestHealth(t)
+	// The startup row is one probe, so the daemon does not wait out the schedule.
 	gate := newCacheGate(context.Background(), provenGateConfig(public), health, time.Now, fetch, clock.after, warn)
-	if !health.Snapshot().CacheGate.Verified {
-		t.Fatalf("one failed probe published the gate as unproven: %+v", health.Snapshot().CacheGate)
-	}
-	if *calls != 2 || len(clock.waits) != 1 || clock.waits[0] != gateProofBackoff[0] {
-		t.Fatalf("calls = %d, waits = %v", *calls, clock.waits)
+	if health.Snapshot().CacheGate.Verified || *calls != 1 || len(clock.waits) != 0 {
+		t.Fatalf("startup: calls = %d, waits = %v, row = %+v", *calls, clock.waits, health.Snapshot().CacheGate)
 	}
 	if len(logged) != 1 || !strings.Contains(logged[0], "no route to host") || !strings.Contains(logged[0], "192.168.1.64:3017") {
 		t.Fatalf("logged %q", logged)
 	}
-	if !gate.Verified(context.Background()) || *calls != 3 {
-		t.Fatalf("a launch after a recovered probe did not prove the gate: calls = %d", *calls)
+	// The next launch proves the gate, and the row follows it.
+	if !gate.Verified(context.Background()) || !health.Snapshot().CacheGate.Verified {
+		t.Fatalf("a launch did not prove the gate: calls = %d", *calls)
+	}
+}
+
+// TestALaunchRetriesALostProof is issue #538: macmini's daemon failed a single identity
+// probe and its guest went to GitHub's results service, so a workflow mixing that guest
+// with LAN guests lost its artifacts. A launch retries a lost probe after a short wait.
+func TestALaunchRetriesALostProof(t *testing.T) {
+	fetch, public, calls := signingFetch(t, 1)
+	clock := &proofClock{}
+	cfg := provenGateConfig(public)
+	gate := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
+		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: time.Now, after: clock.after}
+	if !gate.Verified(context.Background()) || *calls != 2 || fmt.Sprint(clock.waits) != fmt.Sprint(gateProofBackoff[:1]) {
+		t.Fatalf("calls = %d, waits = %v", *calls, clock.waits)
+	}
+}
+
+// TestAShortLaunchDeadlineKeepsTheSingleProbe: a retry never spends the part of the
+// launch's deadline the fallback and bootstrap need, so timeouts.tart: 5 behaves as
+// before the retry existed.
+func TestAShortLaunchDeadlineKeepsTheSingleProbe(t *testing.T) {
+	fetch, public, calls := signingFetch(t, 1_000)
+	clock := &proofClock{}
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	cfg := provenGateConfig(public)
+	gate := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
+		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: func() time.Time { return now }, after: clock.after}
+	ctx, cancel := context.WithDeadline(context.Background(), now.Add(5*time.Second))
+	defer cancel()
+	if gate.Verified(ctx) || *calls != 1 || len(clock.waits) != 0 {
+		t.Fatalf("calls = %d, waits = %v", *calls, clock.waits)
 	}
 }
 
@@ -260,9 +288,10 @@ func TestAGateThatNeverAnswersFailsAfterABoundedRetry(t *testing.T) {
 	clock := &proofClock{}
 	var logged int
 	health := gateTestHealth(t)
-	newCacheGate(context.Background(), provenGateConfig(public), health, time.Now, fetch, clock.after,
+	gate := newCacheGate(context.Background(), provenGateConfig(public), health, time.Now, fetch, clock.after,
 		func(string, ...any) { logged++ })
-	if health.Snapshot().CacheGate.Verified {
+	*calls, logged = 0, 0
+	if gate.Verified(context.Background()) || health.Snapshot().CacheGate.Verified {
 		t.Fatal("a gate that never answered was proven")
 	}
 	if *calls != len(gateProofBackoff)+1 || logged != *calls || fmt.Sprint(clock.waits) != fmt.Sprint(gateProofBackoff) {

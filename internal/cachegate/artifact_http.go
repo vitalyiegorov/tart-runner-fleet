@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -41,11 +42,11 @@ const errArtifactOwnerUnreachable = "artifact store: owner unreachable through t
 func artifactForwarder(target *url.URL) http.Handler {
 	p := resultsProxy(target)
 	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
-		if errors.Is(err, errArtifactInput) {
-			artifactError(w, http.StatusServiceUnavailable)
+		if dial, ok := errors.AsType[*net.OpError](err); ok && dial.Op == "dial" {
+			artifactErrorMessage(w, http.StatusServiceUnavailable, errArtifactOwnerUnreachable)
 			return
 		}
-		artifactErrorMessage(w, http.StatusServiceUnavailable, errArtifactOwnerUnreachable)
+		artifactError(w, http.StatusServiceUnavailable)
 	}
 	p.ModifyResponse = func(r *http.Response) error {
 		if r.StatusCode >= 300 && r.StatusCode < 400 {

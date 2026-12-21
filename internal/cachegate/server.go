@@ -208,7 +208,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	counters := &Counters{}
 	artifactHTTP, budget, closeArtifacts, artifactErr := artifacts.open(npm, counters)
 	if artifactErr != nil {
-		_, _ = fmt.Fprintln(stderr, "cache-gate: artifact storage or write budget unavailable")
+		_, _ = fmt.Fprintf(stderr, "cache-gate: artifact storage or write budget unavailable: %v\n", artifactErr)
 		return 1
 	}
 	defer closeArtifacts()

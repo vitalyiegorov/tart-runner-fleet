@@ -1655,8 +1655,11 @@ grep 'identity public key' ~/.local/share/tart-runner-fleet/state/cache-gate.log
 ADR 0078's 2026-11-04 amendment gives the rollout order. To turn the check off,
 remove `cacheGate` from the node's config and restart its daemon.
 
-The row fails only when every attempt of one proof failed: the daemon asks up to
-three times, 250 ms and 750 ms apart, before it moves a guest (issue #538). Each
+The row fails only when every attempt of one proof failed: at each launch the
+daemon asks up to three times, 250 ms and 750 ms apart, before it moves a guest
+(issue #538). A retry is skipped when it would leave less than 20 s of
+`timeouts.tart`, and the daemon's startup probe is a single attempt, so a row
+read right after a restart can show one lost probe. Each
 failed attempt logs `cache gate did not prove its identity` with the gate, the
 attempt number and the cause, for example `dial tcp 192.168.1.64:3017: connect: no
 route to host`. Read the cause before the gate: "no route to host" from a Mac whose

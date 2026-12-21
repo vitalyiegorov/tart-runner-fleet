@@ -4,11 +4,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // Replay of ubuntu-vitalii, 2026-12-16 to 2026-12-17, issue #559. The owner ran with
@@ -128,6 +130,20 @@ func TestArtifactForwarderNamesAnUnreachableOwner(t *testing.T) {
 	w := httptest.NewRecorder()
 	artifactForwarder(target).ServeHTTP(w, httptest.NewRequest(http.MethodPost, artifactService+"CreateArtifact", strings.NewReader("{}")))
 	if _, msg := twirpMessage(t, w); w.Code != http.StatusServiceUnavailable || msg != errArtifactOwnerUnreachable {
+		t.Fatalf("%d %q", w.Code, msg)
+	}
+}
+
+// TestArtifactForwarderKeepsAGuestFailureGeneric: only a failed dial names the owner;
+// a guest whose own upload stalls must not send the operator to the SSH forward.
+func TestArtifactForwarderKeepsAGuestFailureGeneric(t *testing.T) {
+	owner := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { _, _ = io.ReadAll(r.Body) }))
+	defer owner.Close()
+	target, _ := url.Parse(owner.URL)
+	w := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, artifactService+"CreateArtifact", iotest.ErrReader(errors.New("guest stalled")))
+	artifactForwarder(target).ServeHTTP(w, request)
+	if _, msg := twirpMessage(t, w); w.Code != http.StatusServiceUnavailable || msg == errArtifactOwnerUnreachable {
 		t.Fatalf("%d %q", w.Code, msg)
 	}
 }
