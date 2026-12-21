@@ -269,14 +269,21 @@ func TestALaunchRetriesALostProof(t *testing.T) {
 func TestAShortLaunchDeadlineKeepsTheSingleProbe(t *testing.T) {
 	fetch, public, calls := signingFetch(t, 1_000)
 	clock := &proofClock{}
-	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
 	cfg := provenGateConfig(public)
 	gate := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
-		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: func() time.Time { return now }, after: clock.after}
-	ctx, cancel := context.WithDeadline(context.Background(), now.Add(5*time.Second))
+		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: time.Now, after: clock.after}
+	// A context deadline is on the real clock, so the test's clock is too: with the
+	// context still live, only the reserve can stop the retry.
+	short, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if gate.Verified(ctx) || *calls != 1 || len(clock.waits) != 0 {
-		t.Fatalf("calls = %d, waits = %v", *calls, clock.waits)
+	if gate.Verified(short) || *calls != 1 || len(clock.waits) != 0 {
+		t.Fatalf("5 s deadline: calls = %d, waits = %v", *calls, clock.waits)
+	}
+	*calls = 0
+	long, cancelLong := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancelLong()
+	if gate.Verified(long) || *calls != len(gateProofBackoff)+1 {
+		t.Fatalf("45 s deadline: calls = %d, waits = %v", *calls, clock.waits)
 	}
 }
 

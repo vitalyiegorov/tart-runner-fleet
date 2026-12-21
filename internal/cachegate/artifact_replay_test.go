@@ -1,6 +1,7 @@
 package cachegate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -109,5 +110,31 @@ func TestArtifactFullExecuteOwnerAndForwardingLifecycle(t *testing.T) {
 				t.Fatalf("exit %d", code)
 			}
 		})
+	}
+}
+
+// TestAGateRefusedAtStartupSaysWhyOnlyForTheFloor: an owner whose disk is below its
+// floor at start prints the cause (issue #559); any other open failure keeps the
+// generic line, so a configured path never reaches the journal.
+func TestAGateRefusedAtStartupSaysWhyOnlyForTheFloor(t *testing.T) {
+	cache, _ := upstream(t)
+	dir := t.TempDir()
+	start := func(budgetPath, floor string) string {
+		var stderr bytes.Buffer
+		args := []string{"--listen", freeAddress(t), "--upstream", cache.String(), "--results-upstream", cache.String(),
+			"--write-budget-path", budgetPath, "--write-min-free-bytes", floor, "--artifacts-max-bytes", "1048576",
+			"--cache-write-peak-bytes", "1048576", "--artifacts-listen", "127.0.0.1:0", "--artifacts-dir", dir,
+			"--artifacts-repositories", "123"}
+		if code := Execute(context.Background(), args, io.Discard, &stderr); code != 1 {
+			t.Fatalf("exit %d: %s", code, stderr.String())
+		}
+		return stderr.String()
+	}
+	if got := start(dir, "9000000000000000000"); !strings.Contains(got, "disk below write floor") {
+		t.Fatalf("floor refusal: %q", got)
+	}
+	missing := dir + "/no-such-budget-dir"
+	if got := start(missing, "1"); strings.Contains(got, missing) || !strings.Contains(got, "write budget unavailable") {
+		t.Fatalf("other failure: %q", got)
 	}
 }

@@ -27,8 +27,8 @@ const (
 	// identityMessage separates what this key signs from anything else, because
 	// any guest can ask the gate to sign a nonce of its choosing.
 	identityMessage = "trf-cache-gate-identity-v1:"
-	// verifyTimeout bounds a host's check before each guest launch.
-	verifyTimeout = 2 * time.Second
+	// VerifyTimeout bounds one identity proof, a host's check before each guest launch.
+	VerifyTimeout = 2 * time.Second
 )
 
 // LoadOrCreateIdentity returns the gate's signing key, creating it on first use.
@@ -152,7 +152,7 @@ func (v Verifier) Prove(ctx context.Context) error {
 	}
 	timeout := v.Timeout
 	if timeout <= 0 {
-		timeout = verifyTimeout
+		timeout = VerifyTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

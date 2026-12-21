@@ -24,7 +24,8 @@ type publishedGate struct {
 	roaming string
 	// warn records why a proof failed; nil records nothing (issue #537).
 	warn func(string, ...any)
-	// after is the clock a failed proof waits on before it is asked again (issue #538).
+	// after is the clock a failed proof waits on before it is asked again (issue #538);
+	// nil does not retry.
 	after func(time.Duration) <-chan time.Time
 }
 
@@ -39,9 +40,6 @@ var gateProofBackoff = []time.Duration{250 * time.Millisecond, 750 * time.Millis
 // that would leave less is not taken, so a short configured deadline keeps the single
 // probe it had before the retry existed.
 const gateProofReserve = 20 * time.Second
-
-// gateProofAttemptTimeout is the most one proof can take (cachegate's verify timeout).
-const gateProofAttemptTimeout = 2 * time.Second
 
 // Verified asks up to once per gateProofBackoff wait more, and publishes only the
 // outcome, so one lost probe neither moves a guest nor flips the doctor row. Every
@@ -67,7 +65,7 @@ func (g publishedGate) prove(ctx context.Context, attempts int) error {
 		if g.warn != nil {
 			g.warn("cache gate did not prove its identity", "gate", g.url, "attempt", attempt+1, "error", err)
 		}
-		if attempt+1 >= attempts || !g.affords(ctx, gateProofBackoff[attempt]) {
+		if attempt+1 >= attempts || g.after == nil || !g.affords(ctx, gateProofBackoff[attempt]) {
 			return err
 		}
 		select {
@@ -82,7 +80,7 @@ func (g publishedGate) prove(ctx context.Context, attempts int) error {
 // launch's deadline.
 func (g publishedGate) affords(ctx context.Context, wait time.Duration) bool {
 	deadline, ok := ctx.Deadline()
-	return !ok || deadline.Sub(g.now()) >= wait+gateProofAttemptTimeout+gateProofReserve
+	return !ok || deadline.Sub(g.now()) >= wait+cachegate.VerifyTimeout+gateProofReserve
 }
 
 // publishedNPM asks the gate's npm route and tells the doctor row what it answered.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -208,7 +209,11 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	counters := &Counters{}
 	artifactHTTP, budget, closeArtifacts, artifactErr := artifacts.open(npm, counters)
 	if artifactErr != nil {
-		_, _ = fmt.Fprintf(stderr, "cache-gate: artifact storage or write budget unavailable: %v\n", artifactErr)
+		cause := ""
+		if refusal, ok := errors.AsType[budgetRefusal](artifactErr); ok {
+			cause = ": " + refusal.Error()
+		}
+		_, _ = fmt.Fprintf(stderr, "cache-gate: artifact storage or write budget unavailable%s\n", cause)
 		return 1
 	}
 	defer closeArtifacts()

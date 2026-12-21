@@ -2782,9 +2782,11 @@ Owner flags, added to its existing gate command after operational approval:
   `free disk space unreadable`. Guests see it in `upload-artifact`'s and the cache
   save's error. Before issue #559 it read `artifact service: Service Unavailable`,
   which looks like GitHub. Free space on the write-budget filesystem fixes it; the
-  floor is not lowered. A forwarding gate whose SSH forward to the owner is down
-  answers `artifact store: owner unreachable through this node's forward`: check
-  the node's `tart-runner-fleet-artifacts-tunnel`.
+  floor is not lowered. A forwarding gate whose SSH forward to the owner refuses
+  the connection answers `artifact store: owner unreachable through this node's
+  forward`: check the node's `tart-runner-fleet-artifacts-tunnel`. An owner that is
+  down behind a live forward still answers the generic 503, because a closed stream
+  cannot be told apart from a guest that went away.
 - `--cache-write-peak-bytes 64424509440`: required cache commit-copy peak (no default),
   at least the sidecar's `CACHE_MAX_SIZE_BYTES`. Match any later cap increase.
 
@@ -2862,7 +2864,8 @@ ssh ubuntu-vitalii "curl -fsS http://127.0.0.1:3019/metrics | grep -E 'write_(fr
 ```
 
 The forwarding gate exposes transfer bytes; owner storage metrics live only
-on Ubuntu. Gauges refresh at startup and on the minute sweep, not on each request.
+on Ubuntu. The `fleet_artifacts_*` gauges refresh at startup and on the minute
+sweep, not on each request; the two write gauges are read at scrape time.
 A failed query preserves its last valid observation. JWTs and
 signed URL queries are never logged or put in labels.
 

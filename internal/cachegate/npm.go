@@ -108,7 +108,7 @@ func arrivedThroughCloudflare(header http.Header) bool {
 func (v Verifier) NPMReady(ctx context.Context) bool {
 	timeout := v.Timeout
 	if timeout <= 0 {
-		timeout = verifyTimeout
+		timeout = VerifyTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
