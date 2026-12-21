@@ -140,6 +140,20 @@ func TestVerificationFailsClosed(t *testing.T) {
 	})
 }
 
+// TestAFailedDialSaysWhyAndWhereOnly is issue #538: a bare false hid macmini's
+// "no route to host". The cause a node logs is the dial error and the gate's
+// address, not the challenge URL with its one-time nonce.
+func TestAFailedDialSaysWhyAndWhereOnly(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	verifier := verifierFor(t, server, testKey(t).Public().(ed25519.PublicKey))
+	server.Close()
+	err := verifier.Prove(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "connection refused") || !strings.Contains(err.Error(), verifier.Gate.Host) ||
+		strings.Contains(err.Error(), "nonce") || strings.Contains(err.Error(), IdentityPath) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }

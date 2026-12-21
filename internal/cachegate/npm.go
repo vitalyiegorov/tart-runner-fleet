@@ -2,9 +2,11 @@ package cachegate
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -115,7 +117,9 @@ func (v Verifier) NPMReady(ctx context.Context) bool {
 }
 
 // directFetch is Fetch through Go's own client: no proxy, and no redirect. Only the
-// address the node pinned may answer.
+// address the node pinned may answer. A failed request returns the client's own cause,
+// such as the dial error with the gate's address, without the request URL and its
+// one-time challenge (issue #538).
 func directFetch(ctx context.Context, target string) (int, []byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -125,6 +129,9 @@ func directFetch(ctx context.Context, target string) (int, []byte, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request) // #nosec G704 -- the URL is the node's pinned gate.
 	if err != nil {
+		if failed, ok := errors.AsType[*url.Error](err); ok {
+			err = failed.Err
+		}
 		return 0, nil, err
 	}
 	defer func() { _ = response.Body.Close() }()

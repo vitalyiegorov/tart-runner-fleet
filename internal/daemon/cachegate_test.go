@@ -2,12 +2,18 @@ package daemon
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/cachegate"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/lifecycle"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/telemetry"
@@ -24,7 +30,7 @@ func gateTestHealth(t *testing.T) *telemetry.Health {
 
 func TestANodeWithNoGateGetsNoVerifierAndAKnownPosture(t *testing.T) {
 	health := gateTestHealth(t)
-	if gate := newCacheGate(context.Background(), config.Config{}, health, time.Now, nil, nil); gate != nil {
+	if gate := newCacheGate(context.Background(), config.Config{}, health, time.Now, nil, instant, nil); gate != nil {
 		t.Fatalf("gate = %v", gate)
 	}
 	snapshot := health.Snapshot()
@@ -44,7 +50,7 @@ func TestAnUnreachableGateIsPublishedAsUnverifiedBeforeAnyLaunch(t *testing.T) {
 	at := time.Unix(100, 0)
 	cfg := config.Config{CacheGate: config.CacheGate{URL: "http://127.0.0.1:1/",
 		PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}
-	gate := newCacheGate(context.Background(), cfg, health, func() time.Time { return at }, nil, nil)
+	gate := newCacheGate(context.Background(), cfg, health, func() time.Time { return at }, nil, instant, nil)
 	snapshot := health.Snapshot()
 	if !snapshot.CacheGatePublished || snapshot.CacheGate.Verified || !snapshot.CacheGate.ProbedAt.Equal(at) ||
 		snapshot.CacheGate.URL != cfg.CacheGate.URL {
@@ -62,7 +68,7 @@ func TestAnUnreachableGateIsPublishedAsUnverifiedBeforeAnyLaunch(t *testing.T) {
 // must still read as not ours.
 func TestAnUnparseableGateFailsClosed(t *testing.T) {
 	cfg := config.Config{CacheGate: config.CacheGate{URL: "http://bad host/", PublicKey: "bad"}}
-	if newCacheGate(context.Background(), cfg, gateTestHealth(t), time.Now, nil, nil).Verified(context.Background()) {
+	if newCacheGate(context.Background(), cfg, gateTestHealth(t), time.Now, nil, instant, nil).Verified(context.Background()) {
 		t.Fatal("verified")
 	}
 }
@@ -88,7 +94,7 @@ func TestAnNPMRouteReachesBothKindsOfGuestAndPublishesItsAnswer(t *testing.T) {
 	cfg := config.Config{CacheGate: config.CacheGate{URL: "http://127.0.0.1:1/",
 		PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", NPMRegistry: registry}}
 	health := gateTestHealth(t)
-	gate := newCacheGate(context.Background(), cfg, health, func() time.Time { return at }, nil, nil)
+	gate := newCacheGate(context.Background(), cfg, health, func() time.Time { return at }, nil, instant, nil)
 	route := newNPMRoute(context.Background(), cfg, health, func() time.Time { return at }, nil)
 	if route == nil || route.Registry != registry || route.Host != "host.containers.internal" {
 		t.Fatalf("route = %+v", route)
@@ -128,7 +134,7 @@ func TestARoamingGateReachesTheBootstrapper(t *testing.T) {
 	health := gateTestHealth(t)
 	newCacheGate(context.Background(), cfg, health, time.Now, func(context.Context, string) (int, []byte, error) {
 		return 0, nil, errors.New("off the LAN")
-	}, nil)
+	}, instant, nil)
 	if got := health.Snapshot().CacheGate; got.Verified || got.Roaming != cfg.CacheGate.RoamingURL {
 		t.Fatalf("%+v", got)
 	}
@@ -167,11 +173,120 @@ func TestAFailedProofIsLoggedWithItsCause(t *testing.T) {
 	refused := func(context.Context, string) (int, []byte, error) {
 		return 0, nil, errors.New("connect: no route to host")
 	}
-	gate := newCacheGate(context.Background(), cfg, gateTestHealth(t), time.Now, refused, warn)
+	gate := newCacheGate(context.Background(), cfg, gateTestHealth(t), time.Now, refused, instant, warn)
 	if gate.Verified(context.Background()) {
 		t.Fatal("verified")
 	}
 	if !strings.Contains(fmt.Sprint(logged...), "no route to host") {
 		t.Fatalf("logged %v", logged)
+	}
+}
+
+// instant fires every backoff at once.
+func instant(time.Duration) <-chan time.Time { return (&proofClock{}).after(0) }
+
+// proofClock fires every backoff at once and records the waits asked for, so a
+// retried proof costs no wall time.
+type proofClock struct{ waits []time.Duration }
+
+func (c *proofClock) after(wait time.Duration) <-chan time.Time {
+	c.waits = append(c.waits, wait)
+	fired := make(chan time.Time, 1)
+	fired <- time.Time{}
+	return fired
+}
+
+// signingFetch answers each identity challenge as a gate holding the returned key
+// would, after failing the first failures attempts with "no route to host".
+func signingFetch(t *testing.T, failures int) (cachegate.Fetch, ed25519.PublicKey, *int) {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	return func(_ context.Context, target string) (int, []byte, error) {
+		calls++
+		if calls <= failures {
+			return 0, nil, errors.New("dial tcp 192.168.1.64:3017: connect: no route to host")
+		}
+		parsed, err := url.Parse(target)
+		if err != nil {
+			return 0, nil, err
+		}
+		nonce, err := hex.DecodeString(parsed.Query().Get("nonce"))
+		if err != nil {
+			return 0, nil, err
+		}
+		body, err := json.Marshal(map[string][]byte{"signature": ed25519.Sign(private, append([]byte("trf-cache-gate-identity-v1:"), nonce...))})
+		return http.StatusOK, body, err
+	}, public, &calls
+}
+
+func provenGateConfig(public ed25519.PublicKey) config.Config {
+	return config.Config{CacheGate: config.CacheGate{URL: "http://192.168.1.64:3017/", PublicKey: cachegate.PublicKeyString(public)}}
+}
+
+// TestOneFailedProofDoesNotSendAGuestToGitHub is issue #538: macmini's daemon failed a
+// single identity probe and its guest went to GitHub's results service, so a workflow
+// mixing that guest with LAN guests lost its artifacts. One failed probe is retried
+// after a short, bounded wait, and the doctor row and the launch see the proof.
+func TestOneFailedProofDoesNotSendAGuestToGitHub(t *testing.T) {
+	fetch, public, calls := signingFetch(t, 1)
+	clock := &proofClock{}
+	var logged []string
+	warn := func(message string, args ...any) { logged = append(logged, message+" "+fmt.Sprint(args...)) }
+	health := gateTestHealth(t)
+	gate := newCacheGate(context.Background(), provenGateConfig(public), health, time.Now, fetch, clock.after, warn)
+	if !health.Snapshot().CacheGate.Verified {
+		t.Fatalf("one failed probe published the gate as unproven: %+v", health.Snapshot().CacheGate)
+	}
+	if *calls != 2 || len(clock.waits) != 1 || clock.waits[0] != gateProofBackoff[0] {
+		t.Fatalf("calls = %d, waits = %v", *calls, clock.waits)
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "no route to host") || !strings.Contains(logged[0], "192.168.1.64:3017") {
+		t.Fatalf("logged %q", logged)
+	}
+	if !gate.Verified(context.Background()) || *calls != 3 {
+		t.Fatalf("a launch after a recovered probe did not prove the gate: calls = %d", *calls)
+	}
+}
+
+// TestAGateThatNeverAnswersFailsAfterABoundedRetry: a gate really down still sends
+// guests elsewhere, after every attempt, each wait drawn from the fixed schedule, and
+// the whole retry fits well inside a launch's bootstrap deadline.
+func TestAGateThatNeverAnswersFailsAfterABoundedRetry(t *testing.T) {
+	fetch, public, calls := signingFetch(t, 1_000)
+	clock := &proofClock{}
+	var logged int
+	health := gateTestHealth(t)
+	newCacheGate(context.Background(), provenGateConfig(public), health, time.Now, fetch, clock.after,
+		func(string, ...any) { logged++ })
+	if health.Snapshot().CacheGate.Verified {
+		t.Fatal("a gate that never answered was proven")
+	}
+	if *calls != len(gateProofBackoff)+1 || logged != *calls || fmt.Sprint(clock.waits) != fmt.Sprint(gateProofBackoff) {
+		t.Fatalf("calls = %d, logged = %d, waits = %v", *calls, logged, clock.waits)
+	}
+	var total time.Duration
+	for _, wait := range gateProofBackoff {
+		total += wait
+	}
+	if worst := total + time.Duration(len(gateProofBackoff)+1)*2*time.Second; worst > 10*time.Second {
+		t.Fatalf("a dead gate can hold a launch for %v", worst)
+	}
+}
+
+// TestALaunchCancelledDuringBackoffStopsRetrying: the launch's own deadline wins.
+func TestALaunchCancelledDuringBackoffStopsRetrying(t *testing.T) {
+	fetch, public, calls := signingFetch(t, 1_000)
+	cfg := provenGateConfig(public)
+	never := func(time.Duration) <-chan time.Time { return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	gate := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
+		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: time.Now, after: never}
+	if gate.Verified(ctx) || *calls != 1 {
+		t.Fatalf("calls = %d", *calls)
 	}
 }
