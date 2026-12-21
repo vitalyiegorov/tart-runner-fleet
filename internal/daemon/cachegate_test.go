@@ -264,7 +264,7 @@ func TestALaunchRetriesALostProof(t *testing.T) {
 }
 
 // TestAShortLaunchDeadlineKeepsTheSingleProbe: a retry never spends the part of the
-// launch's deadline the fallback and bootstrap need, so timeouts.tart: 5 behaves as
+// launch's deadline the fallback and bootstrap need, so tartControlTimeoutSeconds: 5 behaves as
 // before the retry existed.
 func TestAShortLaunchDeadlineKeepsTheSingleProbe(t *testing.T) {
 	fetch, public, calls := signingFetch(t, 1_000)
@@ -272,8 +272,7 @@ func TestAShortLaunchDeadlineKeepsTheSingleProbe(t *testing.T) {
 	cfg := provenGateConfig(public)
 	gate := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
 		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: time.Now, after: clock.after}
-	// A context deadline is on the real clock, so the test's clock is too: with the
-	// context still live, only the reserve can stop the retry.
+	// With the context still live, only the reserve can stop the retry.
 	short, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if gate.Verified(short) || *calls != 1 || len(clock.waits) != 0 {

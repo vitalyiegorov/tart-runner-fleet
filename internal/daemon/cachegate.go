@@ -35,7 +35,7 @@ type publishedGate struct {
 // proof timeout and these waits cost a gate that is really down about 7 s.
 var gateProofBackoff = []time.Duration{250 * time.Millisecond, 750 * time.Millisecond}
 
-// gateProofReserve is the part of a launch's deadline (timeouts.tart, 45 s by default)
+// gateProofReserve is the part of a launch's deadline (tartControlTimeoutSeconds, 45 s by default)
 // a retry never spends: the fallback and the runner bootstrap still need it. A retry
 // that would leave less is not taken, so a short configured deadline keeps the single
 // probe it had before the retry existed.
@@ -65,7 +65,7 @@ func (g publishedGate) prove(ctx context.Context, attempts int) error {
 		if g.warn != nil {
 			g.warn("cache gate did not prove its identity", "gate", g.url, "attempt", attempt+1, "error", err)
 		}
-		if attempt+1 >= attempts || g.after == nil || !g.affords(ctx, gateProofBackoff[attempt]) {
+		if attempt+1 >= attempts || g.after == nil || !affords(ctx, gateProofBackoff[attempt]) {
 			return err
 		}
 		select {
@@ -77,10 +77,11 @@ func (g publishedGate) prove(ctx context.Context, attempts int) error {
 }
 
 // affords reports whether one more wait and proof still leave gateProofReserve of the
-// launch's deadline.
-func (g publishedGate) affords(ctx context.Context, wait time.Duration) bool {
+// launch's deadline. A context deadline is wall time, so it is measured on the wall
+// clock and never against the injected now.
+func affords(ctx context.Context, wait time.Duration) bool {
 	deadline, ok := ctx.Deadline()
-	return !ok || deadline.Sub(g.now()) >= wait+cachegate.VerifyTimeout+gateProofReserve
+	return !ok || time.Until(deadline) >= wait+cachegate.VerifyTimeout+gateProofReserve
 }
 
 // publishedNPM asks the gate's npm route and tells the doctor row what it answered.

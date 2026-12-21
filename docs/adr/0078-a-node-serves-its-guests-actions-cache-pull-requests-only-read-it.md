@@ -286,12 +286,17 @@ published to the doctor row and decides the guest. Every failed attempt is logge
 with the gate, the attempt number and the cause, which is the client's own error
 (the dial error with the gate's address) and not the challenge URL. The launch's
 deadline ends the retry early, and a retry is taken only if 20 s of that deadline
-(`timeouts.tart`, 45 s by default) would remain for the fallback and the runner
+(`tartControlTimeoutSeconds`, 45 s by default) would remain for the fallback and the runner
 bootstrap, so a short configured deadline keeps the single probe. A gate that is
 really down costs a launch about 7 s, and a guest still goes to GitHub, or to the
 roaming gate, exactly as before. The daemon's startup probe, which only seeds the
 doctor row, stays a single attempt. The npm route's probe is not retried: its failure
 costs a cold job, not a split artifact store.
+
+The retry has a cost of the same kind on a roaming node off its LAN: each launch
+spends up to about 7 s, not 2 s, and logs three warnings before its guest moves to
+the roaming gate. That is accepted as the price of not splitting a run's artifacts
+on the LAN, where the guests mix.
 
 Rejected: a longer timeout, which delays every launch on a roaming node by the
 same amount and does not help a refused connection; and caching the last verdict,

@@ -1658,7 +1658,7 @@ remove `cacheGate` from the node's config and restart its daemon.
 The row fails only when every attempt of one proof failed: at each launch the
 daemon asks up to three times, 250 ms and 750 ms apart, before it moves a guest
 (issue #538). A retry is skipped when it would leave less than 20 s of
-`timeouts.tart`, and the daemon's startup probe is a single attempt, so a row
+`tartControlTimeoutSeconds`, and the daemon's startup probe is a single attempt, so a row
 read right after a restart can show one lost probe. Each
 failed attempt logs `cache gate did not prove its identity` with the gate, the
 attempt number and the cause, for example `dial tcp 192.168.1.64:3017: connect: no
@@ -2784,7 +2784,8 @@ Owner flags, added to its existing gate command after operational approval:
   which looks like GitHub. Free space on the write-budget filesystem fixes it; the
   floor is not lowered. A forwarding gate whose SSH forward to the owner refuses
   the connection answers `artifact store: owner unreachable through this node's
-  forward`: check the node's `tart-runner-fleet-artifacts-tunnel`. An owner that is
+  forward`: check the SSH forward this node supervises
+  (`ssh -N -L 127.0.0.1:3020:127.0.0.1:3021 ubuntu-vitalii`, see Forwarding gate below). An owner that is
   down behind a live forward still answers the generic 503, because a closed stream
   cannot be told apart from a guest that went away.
 - `--cache-write-peak-bytes 64424509440`: required cache commit-copy peak (no default),
