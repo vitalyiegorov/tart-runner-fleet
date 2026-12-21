@@ -87,6 +87,8 @@ func TestArtifactWriteBudgetSaysWhyItRefused(t *testing.T) {
 		"below the floor": {free: issue559Free, size: 1, want: issue559Cause},
 		"crossing the floor": {free: 70_000_000_000, reserved: 5_000_000_000, size: 1_000_000_000,
 			want: "artifact store: write would cross the disk's write floor (70.0 GB free, 6.0 GB pending, 64.4 GB floor)"},
+		"free and floor round alike": {free: 64_400_000_000, size: 1,
+			want: "artifact store: disk below write floor (64400000000 bytes free < 64424509440 bytes)"},
 		"unreadable":  {err: errArtifactSpace, size: 1, want: "artifact store: free disk space unreadable"},
 		"inode floor": {err: errArtifactInodes, size: 1, want: "artifact store: disk below its 5% free-inode floor"},
 	} {

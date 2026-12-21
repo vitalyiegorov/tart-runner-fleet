@@ -287,7 +287,8 @@ with the gate, the attempt number and the cause, which is the client's own error
 (the dial error with the gate's address) and not the challenge URL. The launch's
 deadline ends the retry early, and a retry is taken only if 20 s of that deadline
 (`tartControlTimeoutSeconds`, 45 s by default) would remain for the fallback and the runner
-bootstrap, so a short configured deadline keeps the single probe. A gate that is
+bootstrap, checked before each wait and again after it in case the timer fired late,
+so a short configured deadline keeps the single probe. A gate that is
 really down costs a launch about 7 s, and a guest still goes to GitHub, or to the
 roaming gate, exactly as before. The daemon's startup probe, which only seeds the
 doctor row, stays a single attempt. The npm route's probe is not retried: its failure

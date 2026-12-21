@@ -286,6 +286,28 @@ func TestAShortLaunchDeadlineKeepsTheSingleProbe(t *testing.T) {
 	}
 }
 
+// TestALateBackoffTimerRechecksTheReserve: a wait that fires late can leave less
+// than the reserve, so the deadline is measured again before the next proof.
+func TestALateBackoffTimerRechecksTheReserve(t *testing.T) {
+	fetch, public, calls := signingFetch(t, 1_000)
+	cfg := provenGateConfig(public)
+	late := func(time.Duration) <-chan time.Time {
+		time.Sleep(400 * time.Millisecond)
+		fired := make(chan time.Time, 1)
+		fired <- time.Time{}
+		return fired
+	}
+	gate := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
+		url: cfg.CacheGate.URL, health: gateTestHealth(t), now: time.Now, after: late}
+	// Enough for the first 250 ms wait, not once the timer fires 400 ms in.
+	ctx, cancel := context.WithTimeout(context.Background(),
+		gateProofBackoff[0]+cachegate.VerifyTimeout+gateProofReserve+50*time.Millisecond)
+	defer cancel()
+	if gate.Verified(ctx) || *calls != 1 {
+		t.Fatalf("calls = %d", *calls)
+	}
+}
+
 // TestAGateThatNeverAnswersFailsAfterABoundedRetry: a gate really down still sends
 // guests elsewhere, after every attempt, each wait drawn from the fixed schedule, and
 // the whole retry fits well inside a launch's bootstrap deadline.

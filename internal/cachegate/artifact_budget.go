@@ -46,7 +46,11 @@ func (b *writeBudget) refusal(size, free int64, err error) error {
 	case err != nil:
 		return budgetRefusal("free disk space unreadable")
 	case free < b.floor:
-		return budgetRefusal(fmt.Sprintf("disk below write floor (%s free < %s)", gigabytes(free), gigabytes(b.floor)))
+		shownFree, shownFloor := gigabytes(free), gigabytes(b.floor)
+		if shownFree == shownFloor {
+			shownFree, shownFloor = fmt.Sprintf("%d bytes", free), fmt.Sprintf("%d bytes", b.floor)
+		}
+		return budgetRefusal(fmt.Sprintf("disk below write floor (%s free < %s)", shownFree, shownFloor))
 	case size > free || b.reserved > free-size || b.floor > free-size-b.reserved:
 		return budgetRefusal(fmt.Sprintf("write would cross the disk's write floor (%s free, %s pending, %s floor)",
 			gigabytes(free), gigabytes(b.reserved+size), gigabytes(b.floor)))

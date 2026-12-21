@@ -2779,10 +2779,14 @@ Owner flags, added to its existing gate command after operational approval:
   the reserve refuses answers 503, which the toolkit retries, with its cause in the
   message: `artifact store: disk below write floor (59.9 GB free < 64.4 GB)`, or
   `write would cross the disk's write floor`, `disk below its 5% free-inode floor`,
-  `free disk space unreadable`. Guests see it in `upload-artifact`'s and the cache
-  save's error. Before issue #559 it read `artifact service: Service Unavailable`,
-  which looks like GitHub. Free space on the write-budget filesystem fixes it; the
-  floor is not lowered. A forwarding gate whose SSH forward to the owner refuses
+  `free disk space unreadable`. Guests see it in `upload-artifact`'s error. A cache
+  save logs it on each `Attempt N of 5 failed` line, but its final error still reads
+  `Unable to reserve cache with key …`, so look at the attempt lines. Before issue
+  #559 it read `artifact service: Service Unavailable`, which looks like GitHub.
+  Recovery depends on the cause, and the floor is never lowered: for the two
+  free-space refusals, free space on the write-budget filesystem; for the inode
+  floor, remove small files to reclaim inodes; for an unreadable disk, find the
+  filesystem error (mount, permissions, I/O) behind the failed probe. A forwarding gate whose SSH forward to the owner refuses
   the connection answers `artifact store: owner unreachable through this node's
   forward`: check the SSH forward this node supervises
   (`ssh -N -L 127.0.0.1:3020:127.0.0.1:3021 ubuntu-vitalii`, see Forwarding gate below). An owner that is
@@ -2858,10 +2862,13 @@ Metrics stay on the gate's existing loopback listener:
 `fleet_cache_gate_write_free_bytes`, `fleet_cache_gate_write_floor_bytes`.
 The last two show the write-budget filesystem nearing its floor before any write
 is refused (issue #559); free is read at scrape time and is absent, never zero,
-when the disk cannot be read. Check the owner before a long E2E window:
+when the disk cannot be read. A write is admitted only while free space, less
+`write_reserved_bytes` and the write itself (up to `--cache-write-peak-bytes` for a
+cache commit), stays above the floor. Check the owner before a long E2E window;
+the command fails if the free figure is missing:
 
 ```sh
-ssh ubuntu-vitalii "curl -fsS http://127.0.0.1:3019/metrics | grep -E 'write_(free|floor)_bytes'"
+ssh ubuntu-vitalii "curl -fsS http://127.0.0.1:3019/metrics" | awk '/^fleet_cache_gate_write_(free|floor|reserved)_bytes /{print; if ($1 ~ /free/) ok=1} END{if (!ok) {print "free bytes missing: disk unreadable"; exit 1}}'
 ```
 
 The forwarding gate exposes transfer bytes; owner storage metrics live only

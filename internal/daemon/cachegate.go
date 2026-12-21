@@ -73,6 +73,10 @@ func (g publishedGate) prove(ctx context.Context, attempts int) error {
 			return err
 		case <-g.after(gateProofBackoff[attempt]):
 		}
+		// A timer that fired late can leave less than the reserve.
+		if !affords(ctx, 0) {
+			return err
+		}
 	}
 }
 
