@@ -24,17 +24,68 @@ type publishedGate struct {
 	roaming string
 	// warn records why a proof failed; nil records nothing (issue #537).
 	warn func(string, ...any)
+	// after is the clock a failed proof waits on before it is asked again (issue #538);
+	// nil does not retry.
+	after func(time.Duration) <-chan time.Time
 }
 
+// gateProofBackoff is the wait before each retry of a failed proof (issue #538). One
+// probe lost to a slow or refused connection sent a guest to GitHub's results service,
+// and its artifacts out of reach of the run's other guests. Three attempts at the 2 s
+// proof timeout and these waits cost a gate that is really down about 7 s.
+var gateProofBackoff = []time.Duration{250 * time.Millisecond, 750 * time.Millisecond}
+
+// gateProofReserve is the part of a launch's deadline (tartControlTimeoutSeconds, 45 s by default)
+// a retry never spends: the fallback and the runner bootstrap still need it. A retry
+// that would leave less is not taken, so a short configured deadline keeps the single
+// probe it had before the retry existed.
+const gateProofReserve = 20 * time.Second
+
+// Verified asks up to once per gateProofBackoff wait more, and publishes only the
+// outcome, so one lost probe neither moves a guest nor flips the doctor row. Every
+// failed attempt is logged with its cause. The launch's own deadline ends the retry.
 func (g publishedGate) Verified(ctx context.Context) bool {
-	err := g.verifier.Prove(ctx)
-	verified := err == nil
-	if err != nil && g.warn != nil {
-		g.warn("cache gate did not prove its identity", "gate", g.url, "error", err)
-	}
-	g.health.SetCacheGate(telemetry.CacheGateMetric{URL: g.url, Verified: verified, ProbedAt: g.now(), Container: g.container,
+	return g.publish(ctx, len(gateProofBackoff)+1)
+}
+
+// publish proves the gate in at most attempts tries and records the outcome.
+func (g publishedGate) publish(ctx context.Context, attempts int) bool {
+	err := g.prove(ctx, attempts)
+	g.health.SetCacheGate(telemetry.CacheGateMetric{URL: g.url, Verified: err == nil, ProbedAt: g.now(), Container: g.container,
 		Roaming: g.roaming})
-	return verified
+	return err == nil
+}
+
+func (g publishedGate) prove(ctx context.Context, attempts int) error {
+	for attempt := 0; ; attempt++ {
+		err := g.verifier.Prove(ctx)
+		if err == nil {
+			return nil
+		}
+		if g.warn != nil {
+			g.warn("cache gate did not prove its identity", "gate", g.url, "attempt", attempt+1, "error", err)
+		}
+		if attempt+1 >= attempts || g.after == nil || !affords(ctx, gateProofBackoff[attempt]) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-g.after(gateProofBackoff[attempt]):
+		}
+		// A timer that fired late can leave less than the reserve.
+		if !affords(ctx, 0) {
+			return err
+		}
+	}
+}
+
+// affords reports whether one more wait and proof still leave gateProofReserve of the
+// launch's deadline. A context deadline is wall time, so it is measured on the wall
+// clock and never against the injected now.
+func affords(ctx context.Context, wait time.Duration) bool {
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Until(deadline) >= wait+cachegate.VerifyTimeout+gateProofReserve
 }
 
 // publishedNPM asks the gate's npm route and tells the doctor row what it answered.
@@ -66,7 +117,7 @@ func gateAddress(raw string) *url.URL {
 //
 // fetch is how this node reaches its gate, and nil means Go's own client.
 func newCacheGate(ctx context.Context, cfg config.Config, health *telemetry.Health, now func() time.Time,
-	fetch cachegate.Fetch, warn func(string, ...any)) lifecycle.GateVerifier {
+	fetch cachegate.Fetch, after func(time.Duration) <-chan time.Time, warn func(string, ...any)) lifecycle.GateVerifier {
 	if cfg.CacheGate == (config.CacheGate{}) {
 		health.SetCacheGate(telemetry.CacheGateMetric{})
 		return nil
@@ -74,8 +125,10 @@ func newCacheGate(ctx context.Context, cfg config.Config, health *telemetry.Heal
 	public, _ := cachegate.ParsePublicKey(cfg.CacheGate.PublicKey)
 	published := publishedGate{verifier: cachegate.Verifier{Gate: gateAddress(cfg.CacheGate.URL), Public: public, Fetch: fetch},
 		url: cfg.CacheGate.URL, health: health, now: now, container: cfg.CacheGate.NPMHost() == cachegate.NPMContainerHost,
-		roaming: cfg.CacheGate.RoamingURL, warn: warn}
-	published.Verified(ctx)
+		roaming: cfg.CacheGate.RoamingURL, warn: warn, after: after}
+	// The startup row is seeded by one probe: every launch proves the gate again with
+	// the retry, so a down gate does not hold the daemon's start for the whole schedule.
+	published.publish(ctx, 1)
 	return published
 }
 

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,11 +33,21 @@ func artifactRoute(path string) bool {
 	return strings.HasPrefix(path, artifactService) || strings.HasPrefix(path, artifactBlob)
 }
 
+// errArtifactOwnerUnreachable answers a guest whose forwarding gate cannot reach the
+// artifact owner over its forward, so the refusal is not read as GitHub's (issue #559).
+const errArtifactOwnerUnreachable = "artifact store: owner unreachable through this node's forward"
+
 // artifactForwarder makes no authorization or storage decision. Its target is
 // an operator-configured loopback SSH forward; redirects are never followed.
 func artifactForwarder(target *url.URL) http.Handler {
 	p := resultsProxy(target)
-	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) { artifactError(w, http.StatusServiceUnavailable) }
+	p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		if dial, ok := errors.AsType[*net.OpError](err); ok && dial.Op == "dial" {
+			artifactErrorMessage(w, http.StatusServiceUnavailable, errArtifactOwnerUnreachable)
+			return
+		}
+		artifactError(w, http.StatusServiceUnavailable)
+	}
 	p.ModifyResponse = func(r *http.Response) error {
 		if r.StatusCode >= 300 && r.StatusCode < 400 {
 			_ = r.Body.Close()
@@ -406,6 +417,10 @@ func (s *artifactStore) releaseLease(id int64) { s.mu.Lock(); defer s.mu.Unlock(
 func artifactStoreError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errArtifactMIME) {
 		artifactErrorMessage(w, http.StatusBadRequest, "artifact service: "+errArtifactMIME.Error())
+		return
+	}
+	if refusal, ok := errors.AsType[budgetRefusal](err); ok {
+		artifactErrorMessage(w, http.StatusServiceUnavailable, refusal.Error())
 		return
 	}
 	status := http.StatusServiceUnavailable

@@ -54,6 +54,12 @@ func (c *Counters) render() string {
 		reserved := c.writeBudget.reserved
 		c.writeBudget.mu.Unlock()
 		fmt.Fprintf(&output, "fleet_cache_gate_write_reserved_bytes %d\nfleet_cache_gate_write_refusals_total %d\n", reserved, c.writeBudget.refused.Load())
+		// Free space against the floor shows the disk nearing it before writes are
+		// refused (issue #559). An unreadable disk exports no free figure, never zero.
+		if free, err := c.writeBudget.probe(); err == nil {
+			fmt.Fprintf(&output, "fleet_cache_gate_write_free_bytes %d\n", free)
+		}
+		fmt.Fprintf(&output, "fleet_cache_gate_write_floor_bytes %d\n", c.writeBudget.floor)
 	}
 	return output.String()
 }

@@ -443,3 +443,41 @@ to the probe, config validation, daemon wiring, the doctor reason and the Host
 test. This is lifecycle and gate wiring, not scheduler state, so the simulation
 is unchanged. No fleet.v1 or fleet.db change; observe/shadow and VM mutation
 authority are unchanged.
+
+## Amendment 2026-12-21 — a refused write says it was the floor (#559)
+
+From 2026-12-16 12:00 to 2026-12-17 15:30 UTC every `upload-artifact` from fleet
+guests failed with `(503) Service Unavailable: artifact service: Service
+Unavailable`. The owner on ubuntu-vitalii had 59.9 GB free against its 64.4 GB
+(60 GiB) `--write-min-free-bytes`, almost all of it taken by a local Turborepo
+cache. The guard did what this ADR says. The answer looked like GitHub's, so a PR
+sat blocked for hours.
+
+Decision: a refused reservation carries its cause, and the 503 the toolkit retries
+stays. The message is `artifact store: disk below write floor (59.9 GB free <
+64.4 GB)`, `write would cross the disk's write floor (… free, … pending, … floor)`,
+`disk below its 5% free-inode floor` or `free disk space unreadable`, in decimal
+GB as `df -H` prints. It reaches the guest on artifact RPCs, artifact blocks and
+signed cache writes alike, and forwarding gates relay it unchanged. A forwarding
+gate whose forward refuses the connection answers `artifact store: owner
+unreachable through this node's forward`; an owner down behind a live forward still
+answers the generic 503, since a closed stream cannot be told from a departed guest. Other 503s (busy slots, the logical cap) are
+unchanged.
+
+The loopback metrics add `fleet_cache_gate_write_free_bytes` and
+`fleet_cache_gate_write_floor_bytes`, so free space can be compared with the floor
+before writes fail. Free is read at scrape time and is absent when the disk cannot
+be read, never zero. The node's `fleet doctor` does not carry this: the daemon
+learns about its gate only through the identity proof, and the owner's disk is a
+different process's observation. A doctor row would need a new transport or knob.
+
+Not decided here: sending artifact calls to GitHub while the owner refuses writes
+(that splits a run across storage systems, which this ADR forbids), and bounding
+host build caches on ubuntu-vitalii.
+
+Owner's three questions: no new state, knob, process or protocol; one error type
+on the existing budget and two gauges on the existing listener. Tested by a replay
+of the incident's figures through the owner, a block, a forwarding gate and the
+cache route, each refusal's message, and the metrics with a readable and an
+unreadable disk. Gate code only, so the simulation is unchanged. No fleet.v1 or
+fleet.db change; authority limits are unchanged.

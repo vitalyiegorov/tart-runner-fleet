@@ -269,3 +269,44 @@ ArtifactService and its distinct signed blob namespace go to one Ubuntu owner,
 served locally there and forwarded from other gates. Only that owner verifies
 artifact runtime JWTs. PR cache saves remain refused; own-run PR artifact
 uploads are allowed. All other results traffic still goes to GitHub.
+
+## Amendment 2026-12-21: one lost probe does not move a guest (issue #538)
+
+Macmini's daemon failed single identity probes while the gate answered SSH-run
+`curl` in 3 ms, and each failure sent that launch's guest to GitHub's results
+service. A workflow that mixed that guest with LAN guests lost its artifacts
+(`Artifact not found for name: e2e-build`). The standing cause, macOS Local Network
+privacy, was handled by proving a macOS node's gate through Apple's curl (#537);
+the cause is logged since then too. What remained is that one slow or refused
+probe still decided the launch.
+
+Decision: a proof is up to three attempts, each under the existing 2 s timeout,
+250 ms and 750 ms apart on the daemon's injected clock. Only the outcome is
+published to the doctor row and decides the guest. Every failed attempt is logged
+with the gate, the attempt number and the cause, which is the client's own error
+(the dial error with the gate's address) and not the challenge URL. The launch's
+deadline ends the retry early, and a retry is taken only if 20 s of that deadline
+(`tartControlTimeoutSeconds`, 45 s by default) would remain for the fallback and the runner
+bootstrap, checked before each wait and again after it in case the timer fired late,
+so a short configured deadline keeps the single probe. A gate that is
+really down costs a launch about 7 s, and a guest still goes to GitHub, or to the
+roaming gate, exactly as before. The daemon's startup probe, which only seeds the
+doctor row, stays a single attempt. The npm route's probe is not retried: its failure
+costs a cold job, not a split artifact store.
+
+The retry has a cost of the same kind on a roaming node off its LAN: each launch
+spends up to about 7 s, not 2 s, and logs three warnings before its guest moves to
+the roaming gate. That is accepted as the price of not splitting a run's artifacts
+on the LAN, where the guests mix.
+
+Rejected: a longer timeout, which delays every launch on a roaming node by the
+same amount and does not help a refused connection; and caching the last verdict,
+which would let a guest trust a gate that left the LAN since.
+
+Owner's three questions: no new state, knob or protocol; one fixed schedule and
+one loop in the daemon's existing probe. Tested by deterministic daemon tests (one
+failure then proof, a gate that never answers, cancellation during the wait, a
+short deadline that keeps one probe, a one-probe startup) and
+a gate test that the logged cause omits the challenge. Lifecycle and wiring only,
+so the simulation is unchanged. No fleet.v1 or fleet.db change; authority limits
+are unchanged.
