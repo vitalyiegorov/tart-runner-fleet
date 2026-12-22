@@ -3,11 +3,20 @@ package daemon
 import (
 	"context"
 	"errors"
+	"net"
+	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
 )
@@ -73,18 +82,21 @@ func TestSuccessorTakesACrashedControllersRowWithoutWaiting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fleet.db")
 	store := openAuthorityStore(t, path)
 	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
-	crashed, err := store.AcquireLease(context.Background(), authorityLeaseName, authorityLockOwner, base, authorityLeaseTTL)
+	lock, err := filelock.TryAcquire(path + authorityLockSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
+	crashed, err := store.AcquireLease(context.Background(), authorityLeaseName, authorityLockOwner(lock), base, authorityLeaseTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = lock.Close()
 	now := func() time.Time { return base.Add(time.Second) }
-	guard, err := startAuthority(context.Background(), store, path, lockAuthority, now, parked)
+	guard, err := startAuthority(context.Background(), store, path, now, parked)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer guard.Close()
-	// Should the lock file ever be deleted under a live controller, the row's
-	// token still fences the older of the two out at its next renewal.
 	if _, err := store.RenewLease(context.Background(), crashed, now(), authorityLeaseTTL); !errors.Is(err, operations.ErrLeaseLost) {
 		t.Fatalf("superseded row renewed: %v", err)
 	}
@@ -96,21 +108,84 @@ func TestTheKernelLockExcludesASecondControllerEvenWithAnExpiredRow(t *testing.T
 	path := filepath.Join(t.TempDir(), "fleet.db")
 	store := openAuthorityStore(t, path)
 	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
-	guard, err := startAuthority(context.Background(), store, path, lockAuthority, func() time.Time { return base }, parked)
+	guard, err := startAuthority(context.Background(), store, path, func() time.Time { return base }, parked)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now, after := steppingClock(base.Add(2 * authorityLeaseTTL))
-	if _, err := startAuthority(context.Background(), store, path, lockAuthority, now, after); !errors.Is(err, operations.ErrLeaseHeld) {
+	if _, err := startAuthority(context.Background(), store, path, now, after); !errors.Is(err, operations.ErrLeaseHeld) {
 		t.Fatalf("second controller err = %v, want ErrLeaseHeld", err)
 	}
 	guard.Close()
 	guard.Close()
-	next, err := startAuthority(context.Background(), store, path, lockAuthority, now, parked)
+	next, err := startAuthority(context.Background(), store, path, now, parked)
 	if err != nil {
 		t.Fatalf("authority was not free after a clean close: %v", err)
 	}
 	next.Close()
+}
+
+// Deleting the lock file under a live controller lets a second one lock a new
+// file. The live controller's row names the old file, so it still excludes them.
+func TestAReplacedLockFileDoesNotLetASecondControllerIn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fleet.db")
+	store := openAuthorityStore(t, path)
+	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+	guard, err := startAuthority(context.Background(), store, path, func() time.Time { return base }, parked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	if err := os.Remove(path + authorityLockSuffix); err != nil {
+		t.Fatal(err)
+	}
+	now, after := steppingClock(base)
+	if second, err := startAuthority(context.Background(), store, path, now, after); !errors.Is(err, operations.ErrLeaseHeld) {
+		second.Close()
+		t.Fatalf("second controller err = %v, want ErrLeaseHeld", err)
+	}
+	if _, err := store.RenewLease(context.Background(), guard.lease, now(), authorityLeaseTTL); err != nil {
+		t.Fatalf("the live controller lost its row: %v", err)
+	}
+}
+
+// Whatever part of the lease acquisition and recovery consumed comes off the
+// first renewal's delay, so the row cannot expire before it is first renewed.
+func TestASlowStartRenewsSooner(t *testing.T) {
+	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+	store := &renewalStore{expires: base.Add(authorityLeaseTTL - 40*time.Second), outcomes: []error{nil}}
+	if delay := startLeaseGuard(t, store, base).nextDelay(t); delay != authorityLeaseRenewInterval-40*time.Second {
+		t.Fatalf("first renewal after %s", delay)
+	}
+}
+
+type stalledRenewalStore struct {
+	*renewalStore
+	entered chan struct{}
+}
+
+func (s stalledRenewalStore) RenewLease(ctx context.Context, _ operations.Lease, _ time.Time, _ time.Duration) (operations.Lease, error) {
+	close(s.entered)
+	<-ctx.Done()
+	return operations.Lease{}, ctx.Err()
+}
+
+func TestCloseInterruptsAStalledRenewal(t *testing.T) {
+	store := stalledRenewalStore{renewalStore: &renewalStore{expires: time.Now().Add(authorityLeaseTTL)}, entered: make(chan struct{})}
+	due := make(chan time.Time, 1)
+	due <- time.Time{}
+	guard, err := startAuthorityLease(context.Background(), store, "authority", nil, func(time.Duration) <-chan time.Time { return due })
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-store.entered
+	closed := make(chan struct{})
+	go func() { guard.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown waited for a stalled renewal")
+	}
 }
 
 // An update or a rollback can put a release that reads only the row beside one
@@ -119,7 +194,7 @@ func TestReleasesWithoutTheLockAreExcludedBothWays(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fleet.db")
 	store := openAuthorityStore(t, path)
 	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
-	guard, err := startAuthority(context.Background(), store, path, lockAuthority, func() time.Time { return base }, parked)
+	guard, err := startAuthority(context.Background(), store, path, func() time.Time { return base }, parked)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +208,7 @@ func TestReleasesWithoutTheLockAreExcludedBothWays(t *testing.T) {
 		t.Fatalf("a rollback after a clean stop had to wait: %v", err)
 	}
 	now, after := steppingClock(base)
-	guard, err = startAuthority(context.Background(), store, path, lockAuthority, now, after)
+	guard, err = startAuthority(context.Background(), store, path, now, after)
 	if err != nil {
 		t.Fatalf("a dead older release was not waited out: %v", err)
 	}
@@ -146,15 +221,15 @@ func TestReleasesWithoutTheLockAreExcludedBothWays(t *testing.T) {
 func TestAuthorityLockFailuresAreNotAHeldLease(t *testing.T) {
 	store := openAuthorityStore(t, filepath.Join(t.TempDir(), "fleet.db"))
 	absent := filepath.Join(t.TempDir(), "absent", "fleet.db")
-	if _, err := startAuthority(context.Background(), store, absent, lockAuthority, nil, nil); err == nil || errors.Is(err, operations.ErrLeaseHeld) {
+	if _, err := startAuthority(context.Background(), store, absent, nil, nil); err == nil || errors.Is(err, operations.ErrLeaseHeld) {
 		t.Fatalf("unusable lock path err = %v", err)
 	}
 	// A controller that takes the lock but not the row must not keep the lock.
 	path := filepath.Join(t.TempDir(), "fleet.db")
-	if _, err := startAuthority(context.Background(), recoverFailStore{Store: store}, path, lockAuthority, nil, nil); err == nil {
+	if _, err := startAuthority(context.Background(), recoverFailStore{Store: store}, path, nil, nil); err == nil {
 		t.Fatal("recovery failure ignored")
 	}
-	lock, err := lockAuthority(path + authorityLockSuffix)
+	lock, err := filelock.TryAcquire(path + authorityLockSuffix)
 	if err != nil {
 		t.Fatalf("failed start kept the kernel lock: %v", err)
 	}
@@ -164,7 +239,7 @@ func TestAuthorityLockFailuresAreNotAHeldLease(t *testing.T) {
 // The daemon itself, not only its helper, refuses to act without the lock.
 func TestRunRefusesAuthorityWhileAnotherProcessHoldsTheLock(t *testing.T) {
 	database := filepath.Join(t.TempDir(), "fleet.db")
-	lock, err := lockAuthority(database + authorityLockSuffix)
+	lock, err := filelock.TryAcquire(database + authorityLockSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,5 +250,57 @@ func TestRunRefusesAuthorityWhileAnotherProcessHoldsTheLock(t *testing.T) {
 		ConfigPath: writeConfig(t, true), DatabasePath: database}, d)
 	if !errors.Is(err, operations.ErrLeaseHeld) {
 		t.Fatalf("daemon started beside a lock holder: %v", err)
+	}
+}
+
+// failsWhenToldListener serves nothing and fails once told to.
+type failsWhenToldListener struct {
+	net.Listener
+	fail <-chan struct{}
+}
+
+func (l failsWhenToldListener) Accept() (net.Conn, error) {
+	<-l.fail
+	return nil, errors.New("accept failed")
+}
+
+type stuckInventory struct {
+	runtimeInventory
+	entered chan struct{}
+	release chan struct{}
+	once    *sync.Once
+}
+
+func (i stuckInventory) Observe(ctx context.Context) (domain.Observation[[]domain.Instance], domain.Observation[domain.Host]) {
+	i.once.Do(func() { close(i.entered) })
+	<-i.release
+	return i.runtimeInventory.Observe(ctx)
+}
+
+// A service that outlives its shutdown can still act, so the daemon must return
+// with the lock held and leave freeing it to the end of the process.
+func TestAShutdownThatTimesOutKeepsTheLock(t *testing.T) {
+	database := filepath.Join(t.TempDir(), "fleet.db")
+	stuck := stuckInventory{entered: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}
+	defer close(stuck.release)
+	d := testDependencies(t)
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
+		return stuck
+	}
+	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+		return &fakeSource{}, nil
+	}
+	d.listen = func(_, _ string) (net.Listener, error) {
+		return failsWhenToldListener{Listener: newFakeListener(), fail: stuck.entered}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
+		DatabasePath: database, HealthAddress: "127.0.0.1:0"}, d)
+	if err == nil || !strings.Contains(err.Error(), "service shutdown timed out") {
+		t.Fatalf("err = %v, want a timed-out shutdown", err)
+	}
+	if _, err := filelock.TryAcquire(database + authorityLockSuffix); !errors.Is(err, filelock.ErrHeld) {
+		t.Fatalf("lock beside a running service: err = %v, want ErrHeld", err)
 	}
 }

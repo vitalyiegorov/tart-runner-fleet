@@ -4,8 +4,9 @@
 
 Accepted, 2026-12-22. Issue [#295](https://github.com/vitalyiegorov/tart-runner-fleet/issues/295).
 Amends [ADR 0075](0075-a-slow-lease-renewal-is-let-finish-inside-the-lease.md):
-its invariants stand, but the lease it renews lasts five minutes instead of
-thirty seconds and is no longer what excludes a second controller of this release.
+the lease it renews lasts five minutes instead of thirty seconds and is no longer
+what excludes a second controller of this release. Its invariants 1 to 3 stand;
+invariant 4 now needs the kernel lock as well.
 
 ## Context
 
@@ -41,11 +42,17 @@ the row. So the row is still taken, renewed and obeyed, with two changes:
 
 - It lasts five minutes and is renewed every minute. It must outlast a stall. It
   no longer has to reveal a crash quickly.
-- Every lock holder writes the same owner, `authority-lock`. Holding the lock
-  proves that the previous holder is gone, so its row is taken over at once.
+- Every holder of one lock file writes the same owner, `authority-lock/<inode>`.
+  Holding the lock proves that the previous holder is gone, so its row is taken
+  over at once. A replaced lock file is another owner and proves nothing.
 
 A controller takes the lock first and then the row, and releases them in reverse.
 It waits up to 45 seconds for each, as before.
+
+**Authority is the last thing a stopping controller gives up.** It used to release
+it before closing its scale-set sessions and admin server, so that a successor did
+not wait out the lease. The lock makes that shortcut unnecessary. If the service
+outlives its shutdown budget, authority is kept until the process exits.
 
 ### Invariant
 
@@ -55,8 +62,8 @@ It waits up to 45 seconds for each, as before.
    live older controller's row, and it still stops when its own row is lost or
    has expired.
 3. The lock file is never deleted by the fleet. If someone deletes it under a
-   live controller, a second one could take the lock, but it also advances the
-   row's token, and the first one stops at its next renewal, within about a minute.
+   live controller, a second one can lock the new file, but the live controller's
+   row names the old one, so the second is refused until that row expires.
 
 ## Alternatives rejected
 
@@ -73,7 +80,8 @@ It waits up to 45 seconds for each, as before.
 - A storage stall no longer ends a controller unless it blocks every renewal for
   about four minutes.
 - After a crash the next controller takes authority immediately, instead of after
-  up to thirty seconds.
+  up to thirty seconds. If the lock file was deleted as well, it waits up to five
+  minutes for the row.
 - **Rollback:** after a clean stop there is no wait. After a hard kill, a release
   from before this ADR can wait up to five minutes for the row, restarting under
   its supervisor until then.

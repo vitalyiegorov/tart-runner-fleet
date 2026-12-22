@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/macos"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/sqlite"
@@ -1862,20 +1863,37 @@ func TestAcquireAuthorityLeaseHonorsContextCancellation(t *testing.T) {
 	}
 }
 
+// lockProbeSource reports whether the authority lock was free when its session closed.
+type lockProbeSource struct {
+	fakeSource
+	path  string
+	freed *atomic.Bool
+}
+
+func (s *lockProbeSource) Close(context.Context) error {
+	if lock, err := filelock.TryAcquire(s.path); err == nil {
+		s.freed.Store(true)
+		_ = lock.Close()
+	}
+	return nil
+}
+
 // TestRunAuthorityReleasesLeaseOnShutdown proves the graceful-shutdown release:
 // a SIGTERM-equivalent context cancel makes the daemon drop its lease, so an
-// immediate successor acquires without waiting out the TTL.
+// immediate successor acquires without waiting out the TTL. It drops it last:
+// until the sessions are closed, it can still act and must hold the lock.
 func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 	d := testDependencies(t)
+	database := filepath.Join(t.TempDir(), "fleet.db")
+	var freedEarly atomic.Bool
 	ready := make(chan struct{})
 	var once sync.Once
 	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &once}
 	}
 	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
-		return &fakeSource{}, nil
+		return &lockProbeSource{path: database + authorityLockSuffix, freed: &freedEarly}, nil
 	}
-	database := filepath.Join(t.TempDir(), "fleet.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -1896,6 +1914,9 @@ func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("authority controller did not stop after cancellation")
+	}
+	if freedEarly.Load() {
+		t.Fatal("authority was free while scale-set sessions were still closing")
 	}
 	store, err := d.openStore(context.Background(), database)
 	if err != nil {

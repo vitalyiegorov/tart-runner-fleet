@@ -17,7 +17,10 @@ import (
 var ErrHeld = errors.New("file lock is held")
 
 // Lock is a held lock. It lasts until Close or the end of the process.
-type Lock struct{ file *os.File }
+type Lock struct {
+	file  *os.File
+	inode uint64
+}
 
 // TryAcquire takes the exclusive lock on path without waiting. The file is
 // created if absent and is never removed: deleting it would let a second holder
@@ -28,14 +31,19 @@ func TryAcquire(path string) (*Lock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open lock file: %w", err)
 	}
+	descriptor := int(file.Fd()) // #nosec G115 -- a file descriptor fits an int.
 	for {
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) // #nosec G115 -- a file descriptor fits an int.
+		err = syscall.Flock(descriptor, syscall.LOCK_EX|syscall.LOCK_NB)
 		if !errors.Is(err, syscall.EINTR) {
 			break
 		}
 	}
+	var stat syscall.Stat_t
 	if err == nil {
-		return &Lock{file: file}, nil
+		err = syscall.Fstat(descriptor, &stat)
+	}
+	if err == nil {
+		return &Lock{file: file, inode: stat.Ino}, nil
 	}
 	_ = file.Close()
 	if errors.Is(err, syscall.EWOULDBLOCK) {
@@ -43,6 +51,10 @@ func TryAcquire(path string) (*Lock, error) {
 	}
 	return nil, fmt.Errorf("lock file: %w", err)
 }
+
+// Inode names the locked file itself rather than its path: a file that replaced
+// it has another number for as long as this lock is held.
+func (l *Lock) Inode() uint64 { return l.inode }
 
 // Close releases the lock.
 func (l *Lock) Close() error { return l.file.Close() }

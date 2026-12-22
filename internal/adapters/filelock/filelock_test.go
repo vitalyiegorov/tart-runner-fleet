@@ -1,11 +1,12 @@
 package filelock
 
 import (
-	"bufio"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -21,12 +22,17 @@ func TestHelperHoldsLock(t *testing.T) {
 	if _, err := TryAcquire(path); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = os.Stdout.WriteString("held\n")
+	// A guest outlives the controller that started it, and must not keep its lock.
+	guest := exec.Command("sleep", "60")
+	if err := guest.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fmt.Printf("held %d\n", guest.Process.Pid)
 	time.Sleep(time.Minute)
 }
 
 // The property the lease row could never give: a holder that is killed, with no
-// chance to release anything, blocks nobody.
+// chance to release anything, blocks nobody, not even through a surviving child.
 func TestAKilledHolderFreesTheLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "authority.lock")
 	child := exec.Command(os.Args[0], "-test.run=^TestHelperHoldsLock$")
@@ -38,11 +44,12 @@ func TestAKilledHolderFreesTheLock(t *testing.T) {
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	line, err := bufio.NewReader(output).ReadString('\n')
-	if err != nil || line != "held\n" {
+	var guest int
+	if _, err := fmt.Fscanf(output, "held %d\n", &guest); err != nil {
 		_ = child.Process.Kill()
-		t.Fatalf("child reported %q, %v", line, err)
+		t.Fatalf("child did not report its lock: %v", err)
 	}
+	defer func() { _ = syscall.Kill(guest, syscall.SIGKILL) }()
 	if _, err := TryAcquire(path); !errors.Is(err, ErrHeld) {
 		t.Errorf("lock held by a live process: err = %v, want ErrHeld", err)
 	}
@@ -53,6 +60,9 @@ func TestAKilledHolderFreesTheLock(t *testing.T) {
 	lock, err := TryAcquire(path)
 	if err != nil {
 		t.Fatalf("lock of a killed process was not free: %v", err)
+	}
+	if err := syscall.Kill(guest, 0); err != nil {
+		t.Fatalf("the guest did not outlive the lock holder: %v", err)
 	}
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
@@ -96,5 +106,33 @@ func TestAnUnusablePathIsNotAHeldLock(t *testing.T) {
 		if _, err := TryAcquire(path); err == nil || errors.Is(err, ErrHeld) {
 			t.Fatalf("TryAcquire(%s) = %v, want an open failure", path, err)
 		}
+	}
+}
+
+func TestAReplacedLockFileIsAnotherLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "authority.lock")
+	first, err := TryAcquire(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.Close() }()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	replaced, err := TryAcquire(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Inode() == replaced.Inode() {
+		t.Fatalf("two files share the identity %d", first.Inode())
+	}
+	_ = replaced.Close()
+	again, err := TryAcquire(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = again.Close() }()
+	if again.Inode() != replaced.Inode() {
+		t.Fatalf("one file has the identities %d and %d", replaced.Inode(), again.Inode())
 	}
 }
