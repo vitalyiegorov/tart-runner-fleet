@@ -3,7 +3,9 @@
 ## Status
 
 Accepted. Amends [ADR 0025](0025-saturation-is-not-durable-failure.md) (the
-per-attempt deadline of the authority lease renewal).
+per-attempt deadline of the authority lease renewal). Amended by
+[ADR 0106](0106-the-kernel-decides-who-is-the-controller.md): the lease now lasts
+five minutes and only fences releases that cannot see the kernel lock.
 
 ## Context
 

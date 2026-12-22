@@ -1,0 +1,88 @@
+# ADR 0106: The kernel decides who is the controller
+
+## Status
+
+Accepted, 2026-12-22. Issue [#295](https://github.com/vitalyiegorov/tart-runner-fleet/issues/295).
+Amends [ADR 0075](0075-a-slow-lease-renewal-is-let-finish-inside-the-lease.md):
+its invariants stand, but the lease it renews lasts five minutes instead of
+thirty seconds and is no longer what excludes a second controller of this release.
+
+## Context
+
+On 2026-12-22 the Omarchy controller exited ten times between 15:45Z and 16:41Z
+with `controller authority lost: renew lease`. Each exit re-created every
+scale-set session.
+
+The store's WAL write lock was sampled for twelve minutes. The controller held it
+for up to 24 seconds at a time, and in nine of the eleven holds longer than two
+seconds one of its threads was in btrfs `fsync`. A side-by-side test in the same
+filesystem took up to 11.6 s for a commit with `synchronous=FULL` and up to 0.04 s
+without `fsync`. Other work on the disk was stalling the controller's commits.
+
+A renewal is a write to that database, so it waited too. ADR 0075 and the
+separate lease connection (#302) gave it more time inside a thirty-second lease.
+That cannot help when the stalls last as long as the lease.
+
+The lease answered a question the operating system answers better. Only processes
+on one host, sharing one database file, can compete for this authority. For that
+case a timer is the wrong tool: too short and it kills a healthy controller, too
+long and a crash leaves the node idle.
+
+## Decision
+
+**A controller holds an exclusive kernel file lock (`flock`) on
+`<database>.authority.lock` for as long as it may act.** The kernel frees it when
+the process ends, however it ends. It needs no renewal, no clock and no disk
+write, so no stall can take it away.
+
+**The lease row stays, for releases that cannot see the lock.** During an update
+or a rollback, an older release could start beside a newer one, and it reads only
+the row. So the row is still taken, renewed and obeyed, with two changes:
+
+- It lasts five minutes and is renewed every minute. It must outlast a stall. It
+  no longer has to reveal a crash quickly.
+- Every lock holder writes the same owner, `authority-lock`. Holding the lock
+  proves that the previous holder is gone, so its row is taken over at once.
+
+A controller takes the lock first and then the row, and releases them in reverse.
+It waits up to 45 seconds for each, as before.
+
+### Invariant
+
+1. Two controllers of this release or later never act together: the kernel grants
+   the lock once.
+2. A controller of this release never acts beside an older one. It cannot take a
+   live older controller's row, and it still stops when its own row is lost or
+   has expired.
+3. The lock file is never deleted by the fleet. If someone deletes it under a
+   live controller, a second one could take the lock, but it also advances the
+   row's token, and the first one stops at its next renewal, within about a minute.
+
+## Alternatives rejected
+
+- **A second database for the lease, without `fsync`.** It removes the stall. But
+  older releases would not see it, so it needs the same long-lived row, and it
+  keeps a timer where none is needed.
+- **Only a longer lease.** It is the smallest change, but after a hard kill the
+  node would wait the whole lease out.
+- **`synchronous=NORMAL` on the main database.** Work must be durable before a
+  Scale Set message is acknowledged.
+
+## Consequences
+
+- A storage stall no longer ends a controller unless it blocks every renewal for
+  about four minutes.
+- After a crash the next controller takes authority immediately, instead of after
+  up to thirty seconds.
+- **Rollback:** after a clean stop there is no wait. After a hard kill, a release
+  from before this ADR can wait up to five minutes for the row, restarting under
+  its supervisor until then.
+- A stall still delays the controller's other writes. This decision does not make
+  the disk faster. It also does not change the `podman info` preflight timeouts
+  that sometimes followed an exit.
+- Once no supported rollback target predates this ADR, the row and its renewal
+  can be deleted.
+
+Tests: `internal/daemon/authority_lock_test.go` (the stall replay is red on the
+thirty-second lease) and `internal/adapters/filelock/filelock_test.go` (a killed
+holder frees the lock).

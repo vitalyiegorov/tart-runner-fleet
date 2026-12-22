@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/podman"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/sqlite"
@@ -531,22 +532,32 @@ type dependencies struct {
 	now         func() time.Time
 	after       func(time.Duration) <-chan time.Time
 	leaseOwner  func(config.Config) string
+	// lockAuthority takes the kernel lock that makes this the only controller.
+	lockAuthority func(path string) (io.Closer, error)
 }
 
 var deps = defaultDependencies()
 
 const (
-	legacyScopeName             = "legacy"
-	authorityLeaseName          = "tart-runner-fleet-authority"
-	authorityLeaseTTL           = 30 * time.Second
-	authorityLeaseRenewInterval = 10 * time.Second
+	legacyScopeName    = "legacy"
+	authorityLeaseName = "tart-runner-fleet-authority"
+	// authorityLockSuffix names the kernel lock file beside the database. That
+	// lock is what excludes a second controller; the row below only tells a
+	// release from before ADR 0106, which cannot see the lock, to stay out.
+	authorityLockSuffix = ".authority.lock"
+	// authorityLockOwner is the row owner of every controller that holds the
+	// lock. It is the same for all of them on purpose: whoever holds the lock
+	// knows the previous holder is gone, so it takes the row over at once.
+	authorityLockOwner = "authority-lock"
+	// authorityLeaseTTL has to outlast a storage stall, not detect a crash (the
+	// kernel lock does that). Its only cost is a rollback straight after a hard
+	// kill, where the older release waits for the row to expire.
+	authorityLeaseTTL           = 5 * time.Minute
+	authorityLeaseRenewInterval = 1 * time.Minute
 	// authorityLeaseAcquireWindow bounds how long a starting controller waits
-	// for a stale predecessor lease to drain before giving up. A restart within
-	// the previous daemon's TTL leaves its durable lease row behind; rather than
-	// exit silently on "lease held" (launchd has no operator watching the one
-	// stderr line), the successor waits it out. 1.5×TTL guarantees a full TTL of
-	// patience even when we start the instant after the predecessor's last renew.
-	authorityLeaseAcquireWindow = authorityLeaseTTL * 3 / 2
+	// for the lock or the row before giving up. It outlasts the thirty-second row
+	// of a controller from before ADR 0106 that died without releasing it.
+	authorityLeaseAcquireWindow = 45 * time.Second
 	// authorityLeaseAcquireRetry paces reacquisition attempts inside the window.
 	authorityLeaseAcquireRetry = 1 * time.Second
 	// authorityLeaseRenewRetry paces grace retries after a renewal attempt that
@@ -649,6 +660,7 @@ func newDependencies(goos string) dependencies {
 			}
 			return fmt.Sprintf("%s/%d", owner, os.Getpid())
 		},
+		lockAuthority: lockAuthority,
 	}
 }
 
@@ -744,7 +756,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	controllerLeaseOwner := ""
 	if opts.Mode == reconcile.Canary || opts.Mode == reconcile.Authority {
 		controllerLeaseOwner = d.leaseOwner(cfg)
-		authority, err = startAuthorityLease(ctx, store, controllerLeaseOwner, d.now, d.after)
+		authority, err = startAuthority(ctx, store, opts.DatabasePath, d.lockAuthority, d.now, d.after)
 		if err != nil {
 			return fmt.Errorf("acquire controller authority: %w", err)
 		}
@@ -1513,6 +1525,7 @@ func (p execGuestProbe) Probe(ctx context.Context, instanceID string) domain.Gue
 type authorityLease struct {
 	store  operations.Store
 	lease  operations.Lease
+	lock   io.Closer
 	now    func() time.Time
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -1521,43 +1534,90 @@ type authorityLease struct {
 	once   sync.Once
 }
 
-// acquireAuthorityLease obtains the controller authority lease, patiently
-// waiting out a stale lease left behind by a predecessor that exited without
-// releasing it (crash, SIGKILL, or a deploy/restart inside the lease TTL).
-//
-// It is strictly fail-closed and NEVER steals an actively renewed lease:
-// AcquireLease only succeeds when the row is absent or already expired, so a
-// live incumbent that keeps renewing keeps us waiting until the window elapses,
-// at which point we surface the original "lease held" error unchanged. We are
-// adding patience, not takeover.
-func acquireAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (operations.Lease, error) {
-	deadline := now().Add(authorityLeaseAcquireWindow)
-	for {
-		lease, err := store.AcquireLease(ctx, authorityLeaseName, owner, now().UTC(), authorityLeaseTTL)
-		if !errors.Is(err, operations.ErrLeaseHeld) {
-			return lease, err
-		}
-		if !now().Before(deadline) {
-			return operations.Lease{}, err
-		}
-		select {
-		case <-ctx.Done():
-			return operations.Lease{}, ctx.Err()
-		case <-after(authorityLeaseAcquireRetry):
-		}
+// lockAuthority takes the kernel lock, reporting a live holder in the words the
+// acquisition loop already waits on.
+func lockAuthority(path string) (io.Closer, error) {
+	lock, err := filelock.TryAcquire(path)
+	if errors.Is(err, filelock.ErrHeld) {
+		return nil, operations.ErrLeaseHeld
 	}
+	if err != nil {
+		return nil, err
+	}
+	return lock, nil
 }
 
-func startAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (*authorityLease, error) {
-	if store == nil || strings.TrimSpace(owner) == "" {
-		return nil, operations.ErrInvalid
+// startAuthority makes this process the host's only controller (ADR 0106): the
+// kernel lock first, which excludes every controller that knows of it, then the
+// durable row, which excludes the releases that do not.
+func startAuthority(ctx context.Context, store operations.Store, databasePath string, tryLock func(string) (io.Closer, error),
+	now func() time.Time, after func(time.Duration) <-chan time.Time,
+) (*authorityLease, error) {
+	now, after = clockDefaults(now, after)
+	var lock io.Closer
+	if err := awaitAuthority(ctx, now, after, func() (err error) {
+		lock, err = tryLock(databasePath + authorityLockSuffix)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("authority lock: %w", err)
 	}
+	guard, err := startAuthorityLease(ctx, store, authorityLockOwner, now, after)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	guard.lock = lock
+	return guard, nil
+}
+
+func clockDefaults(now func() time.Time, after func(time.Duration) <-chan time.Time) (func() time.Time, func(time.Duration) <-chan time.Time) {
 	if now == nil {
 		now = time.Now
 	}
 	if after == nil {
 		after = time.After
 	}
+	return now, after
+}
+
+// awaitAuthority repeats attempt while it reports a live or not yet expired
+// holder, until the acquisition window closes. It is patience, never takeover:
+// the last "held" is returned unchanged, and any other outcome ends the wait.
+func awaitAuthority(ctx context.Context, now func() time.Time, after func(time.Duration) <-chan time.Time, attempt func() error) error {
+	deadline := now().Add(authorityLeaseAcquireWindow)
+	for {
+		err := attempt()
+		if !errors.Is(err, operations.ErrLeaseHeld) || !now().Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-after(authorityLeaseAcquireRetry):
+		}
+	}
+}
+
+// acquireAuthorityLease takes the durable authority row, waiting out one left
+// behind by a release from before ADR 0106 that died without releasing it.
+//
+// It never steals a row from a live older controller: AcquireLease succeeds only
+// on an absent row, an expired one, or one written under this same owner, which
+// for authorityLockOwner means a predecessor the kernel lock proves gone.
+func acquireAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (operations.Lease, error) {
+	var lease operations.Lease
+	err := awaitAuthority(ctx, now, after, func() (err error) {
+		lease, err = store.AcquireLease(ctx, authorityLeaseName, owner, now().UTC(), authorityLeaseTTL)
+		return err
+	})
+	return lease, err
+}
+
+func startAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (*authorityLease, error) {
+	if store == nil || strings.TrimSpace(owner) == "" {
+		return nil, operations.ErrInvalid
+	}
+	now, after = clockDefaults(now, after)
 	acquired, err := acquireAuthorityLease(ctx, store, owner, now, after)
 	if err != nil {
 		return nil, err
@@ -1678,6 +1738,9 @@ func (g *authorityLease) Close() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = g.store.ReleaseLease(ctx, lease)
+		if g.lock != nil {
+			_ = g.lock.Close()
+		}
 	})
 }
 

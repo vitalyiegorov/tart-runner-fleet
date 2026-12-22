@@ -1808,7 +1808,7 @@ func TestAcquireAuthorityLeaseWaitsOutStalePredecessor(t *testing.T) {
 	}
 	defer store.Close()
 	base := time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC)
-	if _, err := store.AcquireLease(context.Background(), authorityLeaseName, "predecessor", base, authorityLeaseTTL); err != nil {
+	if _, err := store.AcquireLease(context.Background(), authorityLeaseName, "predecessor", base, legacyControllerTTL); err != nil {
 		t.Fatal(err)
 	}
 	var clock atomic.Int64
@@ -1830,8 +1830,8 @@ func TestAcquireAuthorityLeaseWaitsOutStalePredecessor(t *testing.T) {
 		t.Fatal("successor acquired without retrying a held lease")
 	}
 	acquiredAt := lease.ExpiresAt.Add(-authorityLeaseTTL)
-	if acquiredAt.Before(base.Add(authorityLeaseTTL)) {
-		t.Fatalf("acquired at %s before predecessor expiry %s: stole a live lease", acquiredAt, base.Add(authorityLeaseTTL))
+	if acquiredAt.Before(base.Add(legacyControllerTTL)) {
+		t.Fatalf("acquired at %s before predecessor expiry %s: stole a live lease", acquiredAt, base.Add(legacyControllerTTL))
 	}
 }
 
