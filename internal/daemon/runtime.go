@@ -746,6 +746,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		return err
 	}
 	var authority *authorityLease
+	held := context.Background()
 	controllerLeaseOwner := ""
 	if opts.Mode == reconcile.Canary || opts.Mode == reconcile.Authority {
 		controllerLeaseOwner = d.leaseOwner(cfg)
@@ -754,6 +755,18 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			return fmt.Errorf("acquire controller authority: %w", err)
 		}
 		defer authority.Close()
+		// Losing authority stops everything below, whether it is still starting,
+		// running or draining, and is what the daemon then reports.
+		held = authority.held
+		var stopActing context.CancelFunc
+		ctx, stopActing = context.WithCancel(ctx)
+		defer stopActing()
+		defer context.AfterFunc(held, stopActing)()
+		defer func() {
+			if held.Err() != nil {
+				retErr = errors.Join(fmt.Errorf("controller authority lost: %w", context.Cause(held)), retErr)
+			}
+		}()
 	}
 
 	profiles := make([]string, 0, len(schedulerConfig.Profiles))
@@ -794,9 +807,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	// listener has no mutating route at all. Authority gating is the daemon's, not
 	// the CLI's: a direct socket caller must meet the same bar.
 	adminConfig := serverConfig
-	adminConfig.Mutator = discharge.Service{Store: store, VM: d.newReaper(store, cfg),
+	adminConfig.Mutator = heldMutator{held: held, Mutator: discharge.Service{Store: store, VM: d.newReaper(store, cfg),
 		Authority: opts.Mode == reconcile.Authority, Now: d.now,
-		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}}
 	adminConfig.Traffic = guestTrafficReader{Store: store}
 	adminServer, _ := telemetry.NewServer(health, adminConfig)
 	adminListener, err := d.adminListen(opts.AdminSocket)
@@ -1132,10 +1145,6 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	select {
 	case err := <-serviceDone:
 		return err
-	case err := <-authorityErrors(authority):
-		cancelRun()
-		<-serviceDone
-		return fmt.Errorf("controller authority lost: %w", err)
 	case result := <-serverDone:
 		cancelRun()
 		select {
@@ -1521,9 +1530,11 @@ type authorityLease struct {
 	now    func() time.Time
 	cancel context.CancelFunc
 	done   chan struct{}
-	errors chan error
-	mu     sync.Mutex
-	once   sync.Once
+	// held ends, with the loss as its cause, once this process may no longer act.
+	held context.Context
+	lose context.CancelCauseFunc
+	mu   sync.Mutex
+	once sync.Once
 }
 
 // authorityLockOwner is the row owner of whoever holds this lock file. Every
@@ -1613,7 +1624,10 @@ func startAuthorityLease(ctx context.Context, store operations.Store, owner stri
 	if err != nil {
 		return nil, err
 	}
-	_, err = store.RecoverExpired(ctx, now().UTC())
+	// Recovery is an act of authority, and either step can outlast the lease.
+	if now().Before(acquired.ExpiresAt) {
+		_, err = store.RecoverExpired(ctx, now().UTC())
+	}
 	if err == nil && !now().Before(acquired.ExpiresAt) {
 		err = fmt.Errorf("start outlasted the lease: %w", operations.ErrLeaseLost)
 	}
@@ -1623,7 +1637,8 @@ func startAuthorityLease(ctx context.Context, store operations.Store, owner stri
 	}
 	// A stop signal cancels ctx while work still drains, so only Close ends renewal.
 	leaseCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	guard := &authorityLease{store: store, lease: acquired, now: now, cancel: cancel, done: make(chan struct{}), errors: make(chan error, 1)}
+	guard := &authorityLease{store: store, lease: acquired, now: now, cancel: cancel, done: make(chan struct{})}
+	guard.held, guard.lose = context.WithCancelCause(context.WithoutCancel(ctx))
 	go guard.renew(leaseCtx, after)
 	return guard, nil
 }
@@ -1677,7 +1692,7 @@ func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-
 		began := g.now().UTC()
 		budget := lease.ExpiresAt.Sub(began)
 		if budget <= 0 {
-			g.errors <- fmt.Errorf("renew lease: %w", operations.ErrLeaseLost)
+			g.lose(fmt.Errorf("renew lease: %w", operations.ErrLeaseLost))
 			return
 		}
 		renewCtx, cancel := context.WithTimeout(ctx, budget)
@@ -1690,8 +1705,11 @@ func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-
 			delay = nextRenewal(g.now().UTC(), renewed.ExpiresAt)
 			continue
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		if !transientRenewFailure(err) || !renewRetryFits(g.now().UTC(), lease.ExpiresAt) {
-			g.errors <- err
+			g.lose(err)
 			return
 		}
 		delay = authorityLeaseRenewRetry
@@ -1747,15 +1765,27 @@ func (g *authorityLease) Close() {
 // act, so the authority for it ends only when the process does.
 func (g *authorityLease) keepUntilExit() {
 	if g != nil {
-		g.once.Do(func() {})
+		g.once.Do(func() {
+			slog.Warn("authority lease row not released: work outlived the shutdown; an older release waits for it to expire")
+		})
 	}
 }
 
-func authorityErrors(lease *authorityLease) <-chan error {
-	if lease == nil {
-		return nil
+// heldMutator serves an operator's mutation only while authority is held. The
+// admin socket outlives a loss by as long as the sessions take to close.
+type heldMutator struct {
+	telemetry.Mutator
+	held context.Context
+}
+
+func (m heldMutator) DischargeDeadLetter(ctx context.Context, request adminapi.DischargeRequest) (adminapi.DischargeResult, error) {
+	if m.held.Err() != nil {
+		return adminapi.DischargeResult{}, adminapi.Refusal{Code: adminapi.RefusalNotAuthority}
 	}
-	return lease.errors
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(m.held, cancel)()
+	return m.Mutator.DischargeDeadLetter(ctx, request)
 }
 
 type operationRunner struct{ worker operations.Worker }

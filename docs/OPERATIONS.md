@@ -1959,10 +1959,11 @@ What excludes a second controller is a kernel file lock on
 only keeps out releases from before that ADR. It lasts five minutes and is renewed
 every minute, so this line now means one of two things:
 
-- **No renewal reached the disk for about four minutes.** Look for storage stalls
+- **No renewal reached the disk for about five minutes.** Look for storage stalls
   or a saturated host.
 - **`lease lost`:** the row expired, was removed, or another controller took it.
-  Nothing in normal operation does that; find out what touched the database.
+  A host that slept longer than five minutes causes it too. Otherwise find out
+  what touched the database.
 
 `acquire controller authority: ... lease held` at startup means another controller
 is alive, or left a row this one may not take over:

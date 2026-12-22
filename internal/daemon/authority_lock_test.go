@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -47,7 +49,8 @@ func TestAuthoritySurvivesTheOmarchyFsyncStalls(t *testing.T) {
 		harness.clock.Store(base.Add(time.Duration(attempt) * 20 * time.Second).UnixNano())
 		harness.ticks <- time.Time{}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			t.Fatalf("authority surrendered %ds into a storage stall: %v", attempt*20, err)
 		case <-harness.delays:
 		case <-time.After(2 * time.Second):
@@ -265,6 +268,22 @@ func TestAStartSlowerThanItsLeaseIsRefused(t *testing.T) {
 	}
 }
 
+// Recovery rewrites claimed operations, so it is an act of authority too: a row
+// that expired while it was being acquired must not reach it.
+func TestAnAcquisitionSlowerThanItsLeaseRecoversNothing(t *testing.T) {
+	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+	recovered := false
+	store := slowRecoveryStore{renewalStore: &renewalStore{expires: base}, recover: func() { recovered = true }}
+	guard, err := startAuthorityLease(context.Background(), store, "authority", func() time.Time { return base }, parked)
+	if !errors.Is(err, operations.ErrLeaseLost) {
+		guard.Close()
+		t.Fatalf("expired acquisition err = %v, want ErrLeaseLost", err)
+	}
+	if recovered {
+		t.Fatal("operations were recovered under an expired lease")
+	}
+}
+
 // The stop signal cancels the daemon's context while its service, sessions and
 // servers still drain. Renewal lasts until Close, and is not itself a lost lease.
 func TestTheStopSignalDoesNotEndRenewal(t *testing.T) {
@@ -280,13 +299,23 @@ func TestTheStopSignalDoesNotEndRenewal(t *testing.T) {
 	<-store.entered
 	stop()
 	select {
-	case err := <-guard.errors:
+	case <-guard.held.Done():
+		err := context.Cause(guard.held)
 		if errors.Is(err, context.Canceled) {
 			t.Fatalf("a requested stop was reported as lost authority: %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a renewal that could not land was never reported")
 	}
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &logged
 }
 
 type unreleasableStore struct{ *renewalStore }
@@ -297,10 +326,7 @@ func (unreleasableStore) ReleaseLease(context.Context, operations.Lease) error {
 
 // A row that could not be removed delays a rollback, so the log says so.
 func TestAFailedReleaseIsLogged(t *testing.T) {
-	var logged bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	defer slog.SetDefault(previous)
+	logged := captureLog(t)
 	store := unreleasableStore{&renewalStore{expires: time.Now().Add(authorityLeaseTTL)}}
 	guard, err := startAuthorityLease(context.Background(), store, "authority", nil, parked)
 	if err != nil {
@@ -428,6 +454,7 @@ func TestADischargeThatOutlivesShutdownKeepsTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.adminListen = func(string) (net.Listener, error) { return admin, nil }
+	logged := captureLog(t)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
@@ -435,17 +462,7 @@ func TestADischargeThatOutlivesShutdownKeepsTheLock(t *testing.T) {
 		done <- runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
 			DatabasePath: database, HealthAddress: "127.0.0.1:0"}, d)
 	}()
-	body, err := json.Marshal(adminapi.DischargeRequest{OperationID: "operation", InstanceID: "instance",
-		ReapInstance: true, Confirm: adminapi.DischargeConfirmation, Reason: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		response, err := http.Post("http://"+admin.Addr().String()+adminapi.DischargePath, "application/json", bytes.NewReader(body))
-		if err == nil {
-			_ = response.Body.Close()
-		}
-	}()
+	go func() { _, _ = postDischarge(admin.Addr()) }()
 	select {
 	case <-stuck.entered:
 	case err := <-done:
@@ -457,5 +474,139 @@ func TestADischargeThatOutlivesShutdownKeepsTheLock(t *testing.T) {
 	<-done
 	if _, err := filelock.TryAcquire(database + authorityLockSuffix); !errors.Is(err, filelock.ErrHeld) {
 		t.Fatalf("lock beside a running discharge: err = %v, want ErrHeld", err)
+	}
+	if !strings.Contains(logged.String(), "authority lease row not released") {
+		t.Fatalf("a row left behind on purpose was not logged: %q", logged.String())
+	}
+}
+
+var reapRequest = adminapi.DischargeRequest{OperationID: "operation", InstanceID: "instance",
+	ReapInstance: true, Confirm: adminapi.DischargeConfirmation, Reason: "test"}
+
+func postDischarge(admin net.Addr) (string, error) {
+	body, err := json.Marshal(reapRequest)
+	if err != nil {
+		return "", err
+	}
+	response, err := http.Post("http://"+admin.String()+adminapi.DischargePath, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = response.Body.Close() }()
+	answer, err := io.ReadAll(response.Body)
+	return string(answer), err
+}
+
+// losingDependencies is an authority node whose lease is lost once lose is closed.
+func losingDependencies(t *testing.T, lose <-chan struct{}) dependencies {
+	t.Helper()
+	d := testDependencies(t)
+	open := d.openStore
+	d.openStore = func(ctx context.Context, path string) (runtimeStore, error) {
+		store, err := open(ctx, path)
+		return renewFailRuntimeStore{runtimeStore: store}, err
+	}
+	d.after = func(time.Duration) <-chan time.Time {
+		due := make(chan time.Time)
+		go func() { <-lose; close(due) }()
+		return due
+	}
+	return d
+}
+
+type slowClosingSource struct {
+	*fakeSource
+	closing chan<- struct{}
+	release <-chan struct{}
+}
+
+func (s slowClosingSource) Close(context.Context) error {
+	s.closing <- struct{}{}
+	<-s.release
+	return nil
+}
+
+// A daemon that lost its authority still closes its sessions, and its admin socket
+// answers meanwhile. It must refuse to touch a VM that may be another's by now.
+func TestALostAuthorityRefusesDischarges(t *testing.T) {
+	lose, closing, release := make(chan struct{}), make(chan struct{}, 16), make(chan struct{})
+	d := losingDependencies(t, lose)
+	d.newReaper = func(runtimeStore, config.Config) discharge.VM {
+		return stuckReaper{entered: make(chan struct{}), release: release}
+	}
+	var opened sync.Once
+	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+		opened.Do(func() { close(lose) })
+		return slowClosingSource{fakeSource: &fakeSource{}, closing: closing, release: release}, nil
+	}
+	admin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.adminListen = func(string) (net.Listener, error) { return admin, nil }
+	done := make(chan error, 1)
+	go func() {
+		done <- runWithDependencies(context.Background(), options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
+			DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0"}, d)
+	}()
+	select {
+	case <-closing:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the lost authority did not stop the daemon")
+	}
+	answered := make(chan string, 1)
+	go func() {
+		answer, err := postDischarge(admin.Addr())
+		answered <- fmt.Sprint(answer, err)
+	}()
+	select {
+	case answer := <-answered:
+		if !strings.Contains(answer, adminapi.RefusalNotAuthority) {
+			t.Errorf("discharge after the loss: %s", answer)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("a discharge reached the host after the loss")
+	}
+	close(release)
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "controller authority lost") {
+		t.Fatalf("err = %v, want lost authority", err)
+	}
+}
+
+type waitingMutator struct{ entered chan struct{} }
+
+func (m waitingMutator) DischargeDeadLetter(ctx context.Context, _ adminapi.DischargeRequest) (adminapi.DischargeResult, error) {
+	close(m.entered)
+	<-ctx.Done()
+	return adminapi.DischargeResult{}, ctx.Err()
+}
+
+func TestADischargeInFlightIsCancelledByTheLoss(t *testing.T) {
+	held, lose := context.WithCancel(context.Background())
+	inner := waitingMutator{entered: make(chan struct{})}
+	go func() { <-inner.entered; lose() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := (heldMutator{Mutator: inner, held: held}).DischargeDeadLetter(ctx, reapRequest); !errors.Is(err, context.Canceled) {
+		t.Fatalf("discharge under a lost authority ended with %v", err)
+	}
+}
+
+// Opening every session can take minutes. A loss in that time ends the start.
+func TestAnAuthorityLostDuringStartupEndsIt(t *testing.T) {
+	lose := make(chan struct{})
+	d := losingDependencies(t, lose)
+	var opened sync.Once
+	d.newScaleSet = func(ctx context.Context, _ githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+		opened.Do(func() { close(lose) })
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
+		DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0"}, d)
+	if err == nil || !strings.Contains(err.Error(), "controller authority lost") || ctx.Err() != nil {
+		t.Fatalf("err = %v, want lost authority before the timeout", err)
 	}
 }

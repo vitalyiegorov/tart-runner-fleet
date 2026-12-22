@@ -56,6 +56,11 @@ an operator's discharge outlives its shutdown budget, authority is kept until th
 process exits. The row is renewed until authority is released, not only until the
 stop signal.
 
+**Losing authority stops everything at once.** One context, held while authority
+is, ends with the loss. It cancels a start still opening sessions, the running
+service and any discharge in flight, and the admin socket refuses new ones while
+the sessions close.
+
 ### Invariant
 
 1. Two controllers of this release or later never act together: the kernel grants
@@ -85,8 +90,8 @@ stop signal.
   up to thirty seconds. If the lock file was deleted as well, it waits up to five
   minutes for the row.
 - **Rollback:** after a clean stop there is no wait. After a hard kill, or a stop
-  whose five-second attempt to remove the row failed (the log then says `authority
-  lease row not released`), a release from before this ADR can wait up to five
+  that could not remove the row or kept it for unfinished work (the log then says
+  `authority lease row not released`), a release from before this ADR can wait up to five
   minutes for the row, restarting under its supervisor until then.
 - A stall still delays the controller's other writes. This decision does not make
   the disk faster. It also does not change the `podman info` preflight timeouts

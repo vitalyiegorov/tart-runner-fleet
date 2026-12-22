@@ -44,7 +44,7 @@ func TryAcquire(path string) (*Lock, error) {
 	}
 	_ = syscall.Close(descriptor)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return nil, ErrHeld
+		err = ErrHeld
 	}
 	return nil, fmt.Errorf("lock file: %w", err)
 }

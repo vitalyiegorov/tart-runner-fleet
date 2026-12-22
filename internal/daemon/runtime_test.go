@@ -1774,7 +1774,8 @@ func TestAuthorityLeaseDefaultsRecoveryFailureRenewalAndLoss(t *testing.T) {
 	clock.Store(base.Add(2 * time.Second).UnixNano())
 	ticks <- time.Time{}
 	select {
-	case err := <-guard.errors:
+	case <-guard.held.Done():
+		err := context.Cause(guard.held)
 		if !errors.Is(err, operations.ErrLeaseLost) {
 			t.Fatalf("renewal err=%v", err)
 		}
@@ -2048,7 +2049,8 @@ func (h leaseGuardHarness) nextDelay(t *testing.T) time.Duration {
 func (h leaseGuardHarness) failure(t *testing.T) error {
 	t.Helper()
 	select {
-	case err := <-h.guard.errors:
+	case <-h.guard.held.Done():
+		err := context.Cause(h.guard.held)
 		return err
 	case <-time.After(2 * time.Second):
 		t.Fatal("authority loss was not reported")
@@ -2087,7 +2089,8 @@ func TestAuthorityLeaseRetriesTransientRenewalInsideItsValidity(t *testing.T) {
 			t.Fatalf("grace retry %d scheduled after %v, want %v", attempt, got, authorityLeaseRenewRetry)
 		}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			t.Fatalf("transient renewal failure surrendered authority: %v", err)
 		default:
 		}
@@ -2550,7 +2553,8 @@ func TestAuthorityLeaseSurvivesARenewalSlowerThanAShortDeadline(t *testing.T) {
 	for range 16 {
 		harness.ticks <- time.Time{}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			t.Fatalf("a renewal that could commit inside the lease's validity surrendered authority after %d attempts: %v",
 				store.renewals(), err)
 		case delay := <-harness.delays:
@@ -2593,7 +2597,8 @@ func TestAuthorityLeaseStillSurrendersWhenTheRenewalCannotLandBeforeExpiry(t *te
 	for range 16 {
 		harness.ticks <- time.Time{}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, operations.ErrLeaseLost) {
 				t.Fatalf("surrender err=%v, want deadline exceeded or lease lost", err)
 			}
