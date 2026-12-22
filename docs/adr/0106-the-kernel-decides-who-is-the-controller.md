@@ -62,7 +62,8 @@ is, ends with the loss. It cancels a start still opening sessions, the running
 service and any discharge in flight, and the admin socket refuses new ones while
 the service drains. The loss is noticed at the lease's expiry even if a renewal is
 stuck in `fsync`. Work that ignores the cancellation gets five seconds, and so does
-all cleanup; then the process exits, which ends it.
+all cleanup; then the process exits, which ends it. Only a renewal stuck in `fsync`
+delays the exit until the disk answers; nothing acts meanwhile.
 
 **A stopping daemon closes its admin socket before its sessions,** so no discharge
 starts on the way out.
