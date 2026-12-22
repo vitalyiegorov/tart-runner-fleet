@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -321,6 +320,36 @@ func TestALostRowIsNoticedWithinTenSeconds(t *testing.T) {
 	}
 }
 
+type unanswerableStore struct {
+	*renewalStore
+	release <-chan struct{}
+}
+
+func (s unanswerableStore) RenewLease(context.Context, operations.Lease, time.Time, time.Duration) (operations.Lease, error) {
+	<-s.release
+	return operations.Lease{}, errors.New("released")
+}
+
+// A renewal inside fsync does not return when its deadline passes. Authority ends
+// with the row all the same.
+func TestAuthorityEndsWithTheLeaseWhileARenewalIsStuck(t *testing.T) {
+	release := make(chan struct{})
+	due := make(chan time.Time, 1)
+	due <- time.Time{}
+	store := unanswerableStore{&renewalStore{expires: time.Now().Add(100 * time.Millisecond)}, release}
+	guard, err := startAuthorityLease(context.Background(), store, "authority", nil, func(time.Duration) <-chan time.Time { return due })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	defer close(release)
+	select {
+	case <-guard.held.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("authority outlived its lease behind a stuck renewal")
+	}
+}
+
 // The stop signal cancels the daemon's context while its service, sessions and
 // servers still drain. Renewal lasts until Close, and is not itself a lost lease.
 func TestTheStopSignalDoesNotEndRenewal(t *testing.T) {
@@ -563,18 +592,22 @@ func (s slowClosingSource) Close(context.Context) error {
 	return nil
 }
 
-// A daemon that lost its authority still closes its sessions, and its admin socket
-// answers meanwhile. It must refuse to touch a VM that may be another's by now.
+// A daemon that lost its authority still waits for its work to stop, and its admin
+// socket answers meanwhile. It must refuse to touch a VM that may be another's.
 func TestALostAuthorityRefusesDischarges(t *testing.T) {
-	lose, closing, release := make(chan struct{}), make(chan struct{}, 16), make(chan struct{})
+	lose, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
 	d := losingDependencies(t, lose)
-	d.newReaper = func(runtimeStore, config.Config) discharge.VM {
-		return stuckReaper{entered: make(chan struct{}), release: release}
+	stuck := stuckInventory{entered: make(chan struct{}), release: release, once: &sync.Once{}}
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
+		return stuck
 	}
-	var opened sync.Once
+	d.newReaper = func(runtimeStore, config.Config) discharge.VM {
+		return stuckReaper{entered: make(chan struct{}, 1), release: release}
+	}
+	handling, cancelled := make(chan struct{}, 16), make(chan struct{}, 16)
 	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
-		opened.Do(func() { close(lose) })
-		return slowClosingSource{fakeSource: &fakeSource{}, closing: closing, release: release}, nil
+		return reportingSource{fakeSource: &fakeSource{}, handling: handling, cancelled: cancelled}, nil
 	}
 	admin, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -586,27 +619,65 @@ func TestALostAuthorityRefusesDischarges(t *testing.T) {
 		done <- runWithDependencies(context.Background(), options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
 			DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0"}, d)
 	}()
-	select {
-	case <-closing:
-	case <-time.After(20 * time.Second):
-		t.Fatal("the lost authority did not stop the daemon")
+	<-stuck.entered
+	<-handling
+	close(lose)
+	<-cancelled
+	answer, err := postDischarge(admin.Addr())
+	if err != nil || !strings.Contains(answer, adminapi.RefusalNotAuthority) {
+		t.Errorf("discharge after the loss: %s, %v", answer, err)
 	}
-	answered := make(chan string, 1)
-	go func() {
-		answer, err := postDischarge(admin.Addr())
-		answered <- fmt.Sprint(answer, err)
-	}()
-	select {
-	case answer := <-answered:
-		if !strings.Contains(answer, adminapi.RefusalNotAuthority) {
-			t.Errorf("discharge after the loss: %s", answer)
-		}
-	case <-time.After(3 * time.Second):
-		t.Error("a discharge reached the host after the loss")
-	}
-	close(release)
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "controller authority lost") {
 		t.Fatalf("err = %v, want lost authority", err)
+	}
+}
+
+// reportingSource says when the service runs and when it has been told to stop.
+type reportingSource struct {
+	*fakeSource
+	handling, cancelled chan<- struct{}
+}
+
+func (s reportingSource) Handle(ctx context.Context, _ func(context.Context, githubscaleset.Demand) error) error {
+	s.handling <- struct{}{}
+	<-ctx.Done()
+	s.cancelled <- struct{}{}
+	return ctx.Err()
+}
+
+// Closing the sessions can take twenty seconds. No operator may start a discharge
+// in a daemon that is already on its way out.
+func TestTheAdminServerStopsBeforeTheSessionsClose(t *testing.T) {
+	closing, release := make(chan struct{}, 16), make(chan struct{})
+	d := testDependencies(t)
+	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+		return slowClosingSource{fakeSource: &fakeSource{}, closing: closing, release: release}, nil
+	}
+	admin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.adminListen = func(string) (net.Listener, error) { return admin, nil }
+	ready := make(chan struct{})
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
+		return notifyingInventory{ready: ready, once: &sync.Once{}}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
+			DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0"}, d)
+	}()
+	<-ready
+	stop()
+	<-closing
+	if answer, err := postDischarge(admin.Addr()); err == nil {
+		t.Errorf("a stopping daemon answered a discharge: %s", answer)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -649,7 +720,7 @@ func TestAnAuthorityLostDuringStartupEndsIt(t *testing.T) {
 }
 
 // Work that ignores cancellation must not keep a daemon that lost its authority
-// alive: only its exit ends that work.
+// alive, nor may cleanup add its own waits: only the exit ends that work.
 func TestALossDoesNotWaitForStuckWork(t *testing.T) {
 	database := filepath.Join(t.TempDir(), "fleet.db")
 	lose := make(chan struct{})
@@ -660,7 +731,7 @@ func TestALossDoesNotWaitForStuckWork(t *testing.T) {
 		return stuck
 	}
 	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
-		return &fakeSource{}, nil
+		return slowClosingSource{fakeSource: &fakeSource{}, closing: make(chan struct{}, 1), release: stuck.release}, nil
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -674,7 +745,7 @@ func TestALossDoesNotWaitForStuckWork(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "controller authority lost") {
 			t.Fatalf("err = %v, want lost authority", err)
 		}
-	case <-time.After(15 * time.Second):
+	case <-time.After(12 * time.Second):
 		t.Fatal("the daemon waited for work that ignores cancellation")
 	}
 	if _, err := filelock.TryAcquire(database + authorityLockSuffix); !errors.Is(err, filelock.ErrHeld) {

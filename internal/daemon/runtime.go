@@ -565,8 +565,11 @@ const (
 	// Timeouts.Tart: the grace is spent *inside* the `podman stop` this adapter
 	// runs under that timeout, so deriving one from the other would let a stop
 	// that used its whole grace be cancelled at the exact moment it succeeded.
-	containerStopGrace        = 10 * time.Second
-	scaleSetCloseTimeout      = 20 * time.Second
+	containerStopGrace   = 10 * time.Second
+	scaleSetCloseTimeout = 20 * time.Second
+	// serviceStopTimeout is what work gets to obey a stop. After a lost authority
+	// it covers the cleanup too: only the exit ends work that ignores it.
+	serviceStopTimeout        = 5 * time.Second
 	scaleSetCloseConcurrency  = 4
 	lifecycleRetryMaxAttempts = 0
 	provisionRetryMaximum     = 30 * time.Second
@@ -747,6 +750,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	}
 	var authority *authorityLease
 	held := context.Background()
+	// cleanup bounds everything that runs on the way out.
+	cleanup, stopCleanup := context.WithCancel(context.Background())
+	defer stopCleanup()
 	controllerLeaseOwner := ""
 	if opts.Mode == reconcile.Canary || opts.Mode == reconcile.Authority {
 		controllerLeaseOwner = d.leaseOwner(cfg)
@@ -761,7 +767,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		var stopActing context.CancelFunc
 		ctx, stopActing = context.WithCancel(ctx)
 		defer stopActing()
-		defer context.AfterFunc(held, stopActing)()
+		defer context.AfterFunc(held, func() {
+			stopActing()
+			time.AfterFunc(serviceStopTimeout, stopCleanup)
+		})()
 		defer func() {
 			if held.Err() != nil {
 				retErr = errors.Join(fmt.Errorf("controller authority lost: %w", context.Cause(held)), retErr)
@@ -824,15 +833,16 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	serverDone := make(chan serverResult, 2)
 	go func() { serverDone <- serverResult{name: "health", err: healthServer.Serve(listener)} }()
 	go func() { serverDone <- serverResult{name: "admin", err: adminServer.Serve(adminListener)} }()
-	defer func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopServers := sync.OnceFunc(func() {
+		shutdown, cancel := context.WithTimeout(cleanup, 5*time.Second)
 		defer cancel()
-		// The admin server goes first: it alone can act, so it gets the whole budget.
+		// Of the two servers only admin can act, so it gets the whole budget.
 		if err := adminServer.Shutdown(shutdown); err != nil {
 			authority.keepUntilExit()
 		}
 		_ = healthServer.Shutdown(shutdown)
-	}()
+	})
+	defer stopServers()
 
 	reporter := newFailureReporter(os.Stderr, d.now)
 	// Consulted by the scheduler's host observation on every tick: a node
@@ -925,7 +935,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 				yieldState.StartWithdrawn(d.now().UTC())
 			}
 			defer func() {
-				closeCtx, cancel := context.WithTimeout(context.Background(), scaleSetCloseTimeout)
+				// Closing takes long enough for an operator to start a discharge.
+				stopServers()
+				closeCtx, cancel := context.WithTimeout(cleanup, scaleSetCloseTimeout)
 				defer cancel()
 				if closeErr := closeScaleSetSources(closeCtx, closers); closeErr != nil {
 					if retErr == nil {
@@ -1153,7 +1165,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	cancelRun()
 	select {
 	case <-serviceDone:
-	case <-time.After(5 * time.Second):
+	case <-time.After(serviceStopTimeout):
 		authority.keepUntilExit()
 		failure = errors.Join(failure, errors.New("service shutdown timed out"))
 	}
@@ -1701,6 +1713,13 @@ func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-
 			return
 		}
 		renewCtx, cancel := context.WithTimeout(ctx, budget)
+		// The store cannot return from inside a stalled fsync, so the deadline
+		// itself ends authority.
+		context.AfterFunc(renewCtx, func() {
+			if err := renewCtx.Err(); errors.Is(err, context.DeadlineExceeded) {
+				g.lose(fmt.Errorf("renew lease: %w", err))
+			}
+		})
 		renewed, err := g.store.RenewLease(renewCtx, lease, began, authorityLeaseTTL)
 		cancel()
 		if err == nil {

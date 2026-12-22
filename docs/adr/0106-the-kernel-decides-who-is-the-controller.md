@@ -60,8 +60,12 @@ stop signal.
 **Losing authority stops everything at once.** One context, held while authority
 is, ends with the loss. It cancels a start still opening sessions, the running
 service and any discharge in flight, and the admin socket refuses new ones while
-the sessions close. Work that ignores the cancellation gets five seconds; then the
-process exits, which ends it.
+the service drains. The loss is noticed at the lease's expiry even if a renewal is
+stuck in `fsync`. Work that ignores the cancellation gets five seconds, and so does
+all cleanup; then the process exits, which ends it.
+
+**A stopping daemon closes its admin socket before its sessions,** so no discharge
+starts on the way out.
 
 ### Invariant
 
