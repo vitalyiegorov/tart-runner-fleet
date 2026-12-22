@@ -814,8 +814,11 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		// The admin server goes first: it alone can act, so it gets the whole budget.
+		if err := adminServer.Shutdown(shutdown); err != nil {
+			authority.keepUntilExit()
+		}
 		_ = healthServer.Shutdown(shutdown)
-		_ = adminServer.Shutdown(shutdown)
 	}()
 
 	reporter := newFailureReporter(os.Stderr, d.now)
@@ -1526,9 +1529,10 @@ type authorityLease struct {
 // authorityLockOwner is the row owner of whoever holds this lock file. Every
 // holder of one file shares it on purpose: holding the lock proves the previous
 // holder is gone, so its row is taken over at once. A replaced lock file proves
-// nothing about the holder of the old one, so it makes another owner.
+// nothing about the holder of the old one, so it makes another owner. An older
+// release's owner ends in "/<pid>"; this one ends in a word, so they never match.
 func authorityLockOwner(lock *filelock.Lock) string {
-	return fmt.Sprintf("authority-lock/%d", lock.Inode())
+	return fmt.Sprintf("authority-lock/%d/flock", lock.Inode())
 }
 
 // startAuthority makes this process the host's only controller (ADR 0106): the
@@ -1609,11 +1613,16 @@ func startAuthorityLease(ctx context.Context, store operations.Store, owner stri
 	if err != nil {
 		return nil, err
 	}
-	if _, err := store.RecoverExpired(ctx, now().UTC()); err != nil {
+	_, err = store.RecoverExpired(ctx, now().UTC())
+	if err == nil && !now().Before(acquired.ExpiresAt) {
+		err = fmt.Errorf("start outlasted the lease: %w", operations.ErrLeaseLost)
+	}
+	if err != nil {
 		_ = store.ReleaseLease(context.WithoutCancel(ctx), acquired)
 		return nil, err
 	}
-	leaseCtx, cancel := context.WithCancel(ctx)
+	// A stop signal cancels ctx while work still drains, so only Close ends renewal.
+	leaseCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	guard := &authorityLease{store: store, lease: acquired, now: now, cancel: cancel, done: make(chan struct{}), errors: make(chan error, 1)}
 	go guard.renew(leaseCtx, after)
 	return guard, nil
@@ -1724,7 +1733,10 @@ func (g *authorityLease) Close() {
 		g.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = g.store.ReleaseLease(ctx, lease)
+		if err := g.store.ReleaseLease(ctx, lease); err != nil {
+			slog.Warn("authority lease row not released; an older release waits for it to expire",
+				"expiresAt", lease.ExpiresAt, "error", err)
+		}
 		if g.lock != nil {
 			_ = g.lock.Close()
 		}

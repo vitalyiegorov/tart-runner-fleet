@@ -1973,7 +1973,8 @@ is alive, or left a row this one may not take over:
 - Without it, the row belongs to an older release or to a deleted lock file. A dead
   owner's row expires by itself, within five minutes, and the supervisor's retries
   then succeed. The same wait applies when rolling back to a release from before
-  ADR 0106 right after a hard kill; after a clean stop there is none.
+  ADR 0106 right after a hard kill, or after a stop that logged `authority lease
+  row not released`; after a clean stop there is none.
 
 ### A node draining toward its own update
 

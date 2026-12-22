@@ -9,43 +9,40 @@ package filelock
 import (
 	"errors"
 	"fmt"
-	"os"
 	"syscall"
 )
 
 // ErrHeld reports that another open file, normally another process, holds the lock.
 var ErrHeld = errors.New("file lock is held")
 
-// Lock is a held lock. It lasts until Close or the end of the process.
+// Lock is a held lock. It lasts until Close or the end of the process. It keeps
+// the bare descriptor because the garbage collector closes a forgotten os.File,
+// and a caller may hold this lock until exit by never closing it.
 type Lock struct {
-	file  *os.File
-	inode uint64
+	descriptor int
+	inode      uint64
 }
 
 // TryAcquire takes the exclusive lock on path without waiting. The file is
 // created if absent and is never removed: deleting it would let a second holder
 // lock a new file under the same name.
 func TryAcquire(path string) (*Lock, error) {
-	// #nosec G304 G703 -- the path is derived from the operator-controlled database path.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
+	var descriptor int
+	if err := uninterrupted(func() (err error) {
+		descriptor, err = syscall.Open(path, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+		return err
+	}); err != nil {
 		return nil, fmt.Errorf("open lock file: %w", err)
 	}
-	descriptor := int(file.Fd()) // #nosec G115 -- a file descriptor fits an int.
-	for {
-		err = syscall.Flock(descriptor, syscall.LOCK_EX|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
-	}
+	err := uninterrupted(func() error { return syscall.Flock(descriptor, syscall.LOCK_EX|syscall.LOCK_NB) })
 	var stat syscall.Stat_t
 	if err == nil {
 		err = syscall.Fstat(descriptor, &stat)
 	}
 	if err == nil {
-		return &Lock{file: file, inode: stat.Ino}, nil
+		return &Lock{descriptor: descriptor, inode: stat.Ino}, nil
 	}
-	_ = file.Close()
+	_ = syscall.Close(descriptor)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return nil, ErrHeld
 	}
@@ -56,5 +53,15 @@ func TryAcquire(path string) (*Lock, error) {
 // it has another number for as long as this lock is held.
 func (l *Lock) Inode() uint64 { return l.inode }
 
-// Close releases the lock.
-func (l *Lock) Close() error { return l.file.Close() }
+// Close releases the lock. Call it at most once: the kernel may give the
+// descriptor's number to another file right after.
+func (l *Lock) Close() error { return syscall.Close(l.descriptor) }
+
+// uninterrupted repeats a system call that a signal cut short.
+func uninterrupted(call func() error) error {
+	for {
+		if err := call(); !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}

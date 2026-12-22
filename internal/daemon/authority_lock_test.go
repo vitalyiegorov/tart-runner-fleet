@@ -1,11 +1,16 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,8 +19,10 @@ import (
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adminapi"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/discharge"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
@@ -218,6 +225,93 @@ func TestReleasesWithoutTheLockAreExcludedBothWays(t *testing.T) {
 	}
 }
 
+// An older release names its row "<session owner>/<pid>", and the session owner is
+// free text. No such name may equal ours, or either side would take over the
+// other's live row as if it were its own.
+func TestTheRowOwnerIsNeverAnOlderReleasesOwner(t *testing.T) {
+	lock, err := filelock.TryAcquire(filepath.Join(t.TempDir(), "fleet.db"+authorityLockSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	owner := authorityLockOwner(lock)
+	if _, err := strconv.Atoi(owner[strings.LastIndex(owner, "/")+1:]); err == nil {
+		t.Fatalf("owner %q can be an older release's owner and pid", owner)
+	}
+}
+
+// slowRecoveryStore spends longer than the whole lease in recovery.
+type slowRecoveryStore struct {
+	*renewalStore
+	recover func()
+}
+
+func (s slowRecoveryStore) RecoverExpired(context.Context, time.Time) (int64, error) {
+	s.recover()
+	return 0, nil
+}
+
+// A start that outlasted its own row has proved nothing: an older release may
+// already hold the row. It must fail before the daemon serves or acts at all.
+func TestAStartSlowerThanItsLeaseIsRefused(t *testing.T) {
+	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+	now, after := steppingClock(base)
+	store := slowRecoveryStore{renewalStore: &renewalStore{expires: base.Add(authorityLeaseTTL)},
+		recover: func() { after(authorityLeaseTTL) }}
+	guard, err := startAuthorityLease(context.Background(), store, "authority", now, parked)
+	if !errors.Is(err, operations.ErrLeaseLost) {
+		guard.Close()
+		t.Fatalf("expired start err = %v, want ErrLeaseLost", err)
+	}
+}
+
+// The stop signal cancels the daemon's context while its service, sessions and
+// servers still drain. Renewal lasts until Close, and is not itself a lost lease.
+func TestTheStopSignalDoesNotEndRenewal(t *testing.T) {
+	store := stalledRenewalStore{renewalStore: &renewalStore{expires: time.Now().Add(time.Second)}, entered: make(chan struct{})}
+	due := make(chan time.Time, 1)
+	due <- time.Time{}
+	ctx, stop := context.WithCancel(context.Background())
+	guard, err := startAuthorityLease(ctx, store, "authority", nil, func(time.Duration) <-chan time.Time { return due })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	<-store.entered
+	stop()
+	select {
+	case err := <-guard.errors:
+		if errors.Is(err, context.Canceled) {
+			t.Fatalf("a requested stop was reported as lost authority: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a renewal that could not land was never reported")
+	}
+}
+
+type unreleasableStore struct{ *renewalStore }
+
+func (unreleasableStore) ReleaseLease(context.Context, operations.Lease) error {
+	return errors.New("database is locked")
+}
+
+// A row that could not be removed delays a rollback, so the log says so.
+func TestAFailedReleaseIsLogged(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer slog.SetDefault(previous)
+	store := unreleasableStore{&renewalStore{expires: time.Now().Add(authorityLeaseTTL)}}
+	guard, err := startAuthorityLease(context.Background(), store, "authority", nil, parked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.Close()
+	if !strings.Contains(logged.String(), "database is locked") {
+		t.Fatalf("log = %q", logged.String())
+	}
+}
+
 func TestAuthorityLockFailuresAreNotAHeldLease(t *testing.T) {
 	store := openAuthorityStore(t, filepath.Join(t.TempDir(), "fleet.db"))
 	absent := filepath.Join(t.TempDir(), "absent", "fleet.db")
@@ -302,5 +396,66 @@ func TestAShutdownThatTimesOutKeepsTheLock(t *testing.T) {
 	}
 	if _, err := filelock.TryAcquire(database + authorityLockSuffix); !errors.Is(err, filelock.ErrHeld) {
 		t.Fatalf("lock beside a running service: err = %v, want ErrHeld", err)
+	}
+}
+
+// stuckReaper is a host that never answers, met in the middle of a discharge.
+type stuckReaper struct {
+	discharge.VM
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (r stuckReaper) Power(context.Context, string) (domain.InstancePower, error) {
+	close(r.entered)
+	<-r.release
+	return domain.InstancePowerUnknown, errors.New("released")
+}
+
+// An operator's discharge can delete a VM. One that outlives the admin server's
+// shutdown still acts, so the lock must outlive it too.
+func TestADischargeThatOutlivesShutdownKeepsTheLock(t *testing.T) {
+	database := filepath.Join(t.TempDir(), "fleet.db")
+	stuck := stuckReaper{entered: make(chan struct{}), release: make(chan struct{})}
+	defer close(stuck.release)
+	d := testDependencies(t)
+	d.newReaper = func(runtimeStore, config.Config) discharge.VM { return stuck }
+	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+		return &fakeSource{}, nil
+	}
+	admin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.adminListen = func(string) (net.Listener, error) { return admin, nil }
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
+			DatabasePath: database, HealthAddress: "127.0.0.1:0"}, d)
+	}()
+	body, err := json.Marshal(adminapi.DischargeRequest{OperationID: "operation", InstanceID: "instance",
+		ReapInstance: true, Confirm: adminapi.DischargeConfirmation, Reason: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		response, err := http.Post("http://"+admin.Addr().String()+adminapi.DischargePath, "application/json", bytes.NewReader(body))
+		if err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	select {
+	case <-stuck.entered:
+	case err := <-done:
+		t.Fatalf("daemon ended before the discharge: %v", err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the discharge never reached the host")
+	}
+	stop()
+	<-done
+	if _, err := filelock.TryAcquire(database + authorityLockSuffix); !errors.Is(err, filelock.ErrHeld) {
+		t.Fatalf("lock beside a running discharge: err = %v, want ErrHeld", err)
 	}
 }

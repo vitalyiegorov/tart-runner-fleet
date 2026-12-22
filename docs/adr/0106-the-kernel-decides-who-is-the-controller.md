@@ -42,7 +42,7 @@ the row. So the row is still taken, renewed and obeyed, with two changes:
 
 - It lasts five minutes and is renewed every minute. It must outlast a stall. It
   no longer has to reveal a crash quickly.
-- Every holder of one lock file writes the same owner, `authority-lock/<inode>`.
+- Every holder of one lock file writes the same owner, `authority-lock/<inode>/flock`.
   Holding the lock proves that the previous holder is gone, so its row is taken
   over at once. A replaced lock file is another owner and proves nothing.
 
@@ -51,8 +51,10 @@ It waits up to 45 seconds for each, as before.
 
 **Authority is the last thing a stopping controller gives up.** It used to release
 it before closing its scale-set sessions and admin server, so that a successor did
-not wait out the lease. The lock makes that shortcut unnecessary. If the service
-outlives its shutdown budget, authority is kept until the process exits.
+not wait out the lease. The lock makes that shortcut unnecessary. If the service or
+an operator's discharge outlives its shutdown budget, authority is kept until the
+process exits. The row is renewed until authority is released, not only until the
+stop signal.
 
 ### Invariant
 
@@ -82,9 +84,10 @@ outlives its shutdown budget, authority is kept until the process exits.
 - After a crash the next controller takes authority immediately, instead of after
   up to thirty seconds. If the lock file was deleted as well, it waits up to five
   minutes for the row.
-- **Rollback:** after a clean stop there is no wait. After a hard kill, a release
-  from before this ADR can wait up to five minutes for the row, restarting under
-  its supervisor until then.
+- **Rollback:** after a clean stop there is no wait. After a hard kill, or a stop
+  whose five-second attempt to remove the row failed (the log then says `authority
+  lease row not released`), a release from before this ADR can wait up to five
+  minutes for the row, restarting under its supervisor until then.
 - A stall still delays the controller's other writes. This decision does not make
   the disk faster. It also does not change the `podman info` preflight timeouts
   that sometimes followed an exit.

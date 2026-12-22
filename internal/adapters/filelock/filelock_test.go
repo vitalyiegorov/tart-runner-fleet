@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -134,5 +135,21 @@ func TestAReplacedLockFileIsAnotherLock(t *testing.T) {
 	defer func() { _ = again.Close() }()
 	if again.Inode() != replaced.Inode() {
 		t.Fatalf("one file has the identities %d and %d", replaced.Inode(), again.Inode())
+	}
+}
+
+// A daemon that must keep its authority until it exits simply never calls Close.
+// The garbage collector must not close the lock for it.
+func TestAForgottenLockStaysHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "authority.lock")
+	if _, err := TryAcquire(path); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		runtime.GC()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := TryAcquire(path); !errors.Is(err, ErrHeld) {
+		t.Fatalf("forgotten lock: err = %v, want ErrHeld", err)
 	}
 }

@@ -73,7 +73,8 @@ guard from abandoning a renewal that could still have landed in time.
 A host whose renewal commit takes longer than five seconds, but less than the
 remaining twenty, no longer loses authority or crash-loops. A host too starved
 to commit within the lease's validity still surrenders at expiry, and the
-successor waits out the abandoned row as before (acquire window 1.5 × TTL).
+successor waits out the abandoned row as before (acquire window 1.5 × TTL; a fixed
+45 seconds since ADR 0106).
 
 What is not addressed: a relaunched daemon on a host that stays starved still
 pays to re-create its sessions. That is no longer triggered by a slow renewal

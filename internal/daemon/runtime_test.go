@@ -2062,8 +2062,8 @@ func (h leaseGuardHarness) failure(t *testing.T) error {
 //
 //	fleet daemon failed: controller authority lost: renew lease: context deadline exceeded
 //
-// while the host was saturated (load 26, CPU idle 1.6%). The lease TTL is thirty
-// seconds and renewal runs every ten, so at the moment of every one of those
+// while the host was saturated (load 26, CPU idle 1.6%). The lease TTL was thirty
+// seconds and renewal ran every ten, so at the moment of every one of those
 // exits the durable lease was still held for roughly twenty more seconds — the
 // daemon inferred a durable loss from a five-second I/O timeout on a SQLite
 // connection it shares with the plan commit and the operations worker. Each exit
