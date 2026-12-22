@@ -34,7 +34,9 @@ long and a crash leaves the node idle.
 **A controller holds an exclusive kernel file lock (`flock`) on
 `<database>.authority.lock` for as long as it may act.** The kernel frees it when
 the process ends, however it ends. It needs no renewal, no clock and no disk
-write, so no stall can take it away.
+write, so no stall can take it away. The lock is named after the database, so
+canary and authority mode take only a plain path: a SQLite `file:` URI could name
+one database, and so its lock, in several ways, and is refused.
 
 **The lease row stays, for releases that cannot see the lock.** During an update
 or a rollback, an older release could start beside a newer one, and it reads only
@@ -62,8 +64,9 @@ is, ends with the loss. It cancels a start still opening sessions, the running
 service and any discharge in flight, and the admin socket refuses new ones while
 the service drains. The loss is noticed at the lease's expiry even if a renewal is
 stuck in `fsync`. Work that ignores the cancellation gets five seconds, and so does
-all cleanup; then the process exits, which ends it. Only a renewal stuck in `fsync`
-delays the exit until the disk answers; nothing acts meanwhile.
+closing the servers and sessions; removing the row can take five more. Then the
+process exits, which ends it. Only a renewal stuck in `fsync` delays the exit until
+the disk answers; nothing acts meanwhile.
 
 **A stopping daemon closes its admin socket before its sessions,** so no discharge
 starts on the way out.

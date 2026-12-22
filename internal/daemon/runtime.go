@@ -1567,6 +1567,10 @@ func authorityLockOwner(lock *filelock.Lock) string {
 func startAuthority(ctx context.Context, store operations.Store, databasePath string,
 	now func() time.Time, after func(time.Duration) <-chan time.Time,
 ) (*authorityLease, error) {
+	// The lock file is named after the database, so one database needs one name.
+	if strings.HasPrefix(databasePath, ":") || strings.HasPrefix(databasePath, "file:") {
+		return nil, fmt.Errorf("authority needs a plain database path, not a SQLite URI: %w", operations.ErrInvalid)
+	}
 	now, after = clockDefaults(now, after)
 	var lock *filelock.Lock
 	if err := awaitAuthority(ctx, now, after, func() (err error) {

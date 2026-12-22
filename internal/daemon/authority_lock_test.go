@@ -85,6 +85,20 @@ func steppingClock(base time.Time) (now func() time.Time, after func(time.Durati
 
 func parked(time.Duration) <-chan time.Time { return make(chan time.Time) }
 
+// One database can be written as many URIs, and each would name another lock
+// file. So authority takes only a plain path, and says so.
+func TestAuthorityRefusesADatabaseWithoutAPlainPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	store := openAuthorityStore(t, filepath.Join(t.TempDir(), "fleet.db"))
+	for _, database := range []string{"file:fleet.db", "file:fleet.db?mode=rw", ":memory:"} {
+		guard, err := startAuthority(context.Background(), store, database, time.Now, parked)
+		if !errors.Is(err, operations.ErrInvalid) {
+			guard.Close()
+			t.Errorf("%s: err = %v, want ErrInvalid", database, err)
+		}
+	}
+}
+
 // A crashed controller leaves its long-lived row behind. The successor holds the
 // kernel lock, which proves that controller is gone, so it takes over at once.
 func TestSuccessorTakesACrashedControllersRowWithoutWaiting(t *testing.T) {
