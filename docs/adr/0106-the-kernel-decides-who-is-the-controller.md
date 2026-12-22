@@ -40,8 +40,9 @@ write, so no stall can take it away.
 or a rollback, an older release could start beside a newer one, and it reads only
 the row. So the row is still taken, renewed and obeyed, with two changes:
 
-- It lasts five minutes and is renewed every minute. It must outlast a stall. It
-  no longer has to reveal a crash quickly.
+- It lasts five minutes and is still renewed every ten seconds. It must outlast a
+  stall, and a row lost while the host slept must be noticed soon. It no longer
+  has to reveal a crash quickly.
 - Every holder of one lock file writes the same owner, `authority-lock/<inode>/flock`.
   Holding the lock proves that the previous holder is gone, so its row is taken
   over at once. A replaced lock file is another owner and proves nothing.
@@ -59,7 +60,8 @@ stop signal.
 **Losing authority stops everything at once.** One context, held while authority
 is, ends with the loss. It cancels a start still opening sessions, the running
 service and any discharge in flight, and the admin socket refuses new ones while
-the sessions close.
+the sessions close. Work that ignores the cancellation gets five seconds; then the
+process exits, which ends it.
 
 ### Invariant
 
@@ -85,7 +87,7 @@ the sessions close.
 ## Consequences
 
 - A storage stall no longer ends a controller unless it blocks every renewal for
-  about four minutes.
+  nearly five minutes.
 - After a crash the next controller takes authority immediately, instead of after
   up to thirty seconds. If the lock file was deleted as well, it waits up to five
   minutes for the row.

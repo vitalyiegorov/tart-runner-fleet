@@ -1957,7 +1957,7 @@ What excludes a second controller is a kernel file lock on
 `fleet.db.authority.lock`, which a slow disk cannot take away
 ([ADR 0106](adr/0106-the-kernel-decides-who-is-the-controller.md)). The lease row
 only keeps out releases from before that ADR. It lasts five minutes and is renewed
-every minute, so this line now means one of two things:
+every ten seconds, so this line now means one of two things:
 
 - **No renewal reached the disk for about five minutes.** Look for storage stalls
   or a saturated host.

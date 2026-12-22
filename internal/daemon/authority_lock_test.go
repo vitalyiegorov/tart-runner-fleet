@@ -163,8 +163,8 @@ func TestAReplacedLockFileDoesNotLetASecondControllerIn(t *testing.T) {
 // first renewal's delay, so the row cannot expire before it is first renewed.
 func TestASlowStartRenewsSooner(t *testing.T) {
 	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
-	store := &renewalStore{expires: base.Add(authorityLeaseTTL - 40*time.Second), outcomes: []error{nil}}
-	if delay := startLeaseGuard(t, store, base).nextDelay(t); delay != authorityLeaseRenewInterval-40*time.Second {
+	store := &renewalStore{expires: base.Add(authorityLeaseTTL - 4*time.Second), outcomes: []error{nil}}
+	if delay := startLeaseGuard(t, store, base).nextDelay(t); delay != authorityLeaseRenewInterval-4*time.Second {
 		t.Fatalf("first renewal after %s", delay)
 	}
 }
@@ -281,6 +281,43 @@ func TestAnAcquisitionSlowerThanItsLeaseRecoversNothing(t *testing.T) {
 	}
 	if recovered {
 		t.Fatal("operations were recovered under an expired lease")
+	}
+}
+
+type stalledRecoveryStore struct{ unreleasableStore }
+
+func (stalledRecoveryStore) RecoverExpired(ctx context.Context, _ time.Time) (int64, error) {
+	select {
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	case <-time.After(5 * time.Second):
+		return 0, nil
+	}
+}
+
+// Recovery that stalls is cut off when the lease ends, not after. A row the failed
+// start could not remove either is logged like any other.
+func TestRecoveryEndsWithTheLease(t *testing.T) {
+	logged := captureLog(t)
+	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+	store := stalledRecoveryStore{unreleasableStore{&renewalStore{expires: base.Add(50 * time.Millisecond)}}}
+	guard, err := startAuthorityLease(context.Background(), store, "authority", func() time.Time { return base }, parked)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		guard.Close()
+		t.Fatalf("stalled recovery err = %v, want a deadline", err)
+	}
+	if !strings.Contains(logged.String(), "authority lease row not released") {
+		t.Fatalf("log = %q", logged.String())
+	}
+}
+
+// A controller that slept past its lease, or whose row was taken, finds out at its
+// next renewal, so that must not be far away.
+func TestALostRowIsNoticedWithinTenSeconds(t *testing.T) {
+	base := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+	store := &renewalStore{expires: base.Add(authorityLeaseTTL), outcomes: []error{nil}}
+	if delay := startLeaseGuard(t, store, base).nextDelay(t); delay > 10*time.Second {
+		t.Fatalf("first renewal after %s", delay)
 	}
 }
 
@@ -608,5 +645,39 @@ func TestAnAuthorityLostDuringStartupEndsIt(t *testing.T) {
 		DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0"}, d)
 	if err == nil || !strings.Contains(err.Error(), "controller authority lost") || ctx.Err() != nil {
 		t.Fatalf("err = %v, want lost authority before the timeout", err)
+	}
+}
+
+// Work that ignores cancellation must not keep a daemon that lost its authority
+// alive: only its exit ends that work.
+func TestALossDoesNotWaitForStuckWork(t *testing.T) {
+	database := filepath.Join(t.TempDir(), "fleet.db")
+	lose := make(chan struct{})
+	stuck := stuckInventory{entered: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}
+	defer close(stuck.release)
+	d := losingDependencies(t, lose)
+	d.inventory = func(runtimeStore, config.Config, app.RecoveryObserver, *updateDrainController, *domain.StallHold) app.Inventory {
+		return stuck
+	}
+	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
+		return &fakeSource{}, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- runWithDependencies(context.Background(), options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
+			DatabasePath: database, HealthAddress: "127.0.0.1:0"}, d)
+	}()
+	<-stuck.entered
+	close(lose)
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "controller authority lost") {
+			t.Fatalf("err = %v, want lost authority", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the daemon waited for work that ignores cancellation")
+	}
+	if _, err := filelock.TryAcquire(database + authorityLockSuffix); !errors.Is(err, filelock.ErrHeld) {
+		t.Fatalf("lock beside running work: err = %v, want ErrHeld", err)
 	}
 }

@@ -547,7 +547,7 @@ const (
 	// kernel lock does that). Its only cost is a rollback straight after a hard
 	// kill, where the older release waits for the row to expire.
 	authorityLeaseTTL           = 5 * time.Minute
-	authorityLeaseRenewInterval = 1 * time.Minute
+	authorityLeaseRenewInterval = 10 * time.Second
 	// authorityLeaseAcquireWindow bounds how long a starting controller waits
 	// for the lock or the row before giving up. It outlasts the thirty-second row
 	// of a controller from before ADR 0106 that died without releasing it.
@@ -1142,19 +1142,22 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			TickInterval: cfg.PollInterval, WorkInterval: 250 * time.Millisecond,
 			OnFailure: reporter.report}).Run(runCtx)
 	}()
+	var failure error
 	select {
 	case err := <-serviceDone:
 		return err
+	case <-held.Done():
 	case result := <-serverDone:
-		cancelRun()
-		select {
-		case <-serviceDone:
-		case <-time.After(5 * time.Second):
-			authority.keepUntilExit()
-			return fmt.Errorf("%s %w: service shutdown timed out", result.name, serverFailure(result.err))
-		}
-		return fmt.Errorf("%s %w", result.name, serverFailure(result.err))
+		failure = fmt.Errorf("%s %w", result.name, serverFailure(result.err))
 	}
+	cancelRun()
+	select {
+	case <-serviceDone:
+	case <-time.After(5 * time.Second):
+		authority.keepUntilExit()
+		failure = errors.Join(failure, errors.New("service shutdown timed out"))
+	}
+	return failure
 }
 
 func profileDiskFloors(cfg config.Config) map[domain.ProfileID]int {
@@ -1625,14 +1628,16 @@ func startAuthorityLease(ctx context.Context, store operations.Store, owner stri
 		return nil, err
 	}
 	// Recovery is an act of authority, and either step can outlast the lease.
-	if now().Before(acquired.ExpiresAt) {
-		_, err = store.RecoverExpired(ctx, now().UTC())
+	if began := now(); began.Before(acquired.ExpiresAt) {
+		recovery, cancel := context.WithTimeout(ctx, acquired.ExpiresAt.Sub(began))
+		_, err = store.RecoverExpired(recovery, began.UTC())
+		cancel()
 	}
 	if err == nil && !now().Before(acquired.ExpiresAt) {
 		err = fmt.Errorf("start outlasted the lease: %w", operations.ErrLeaseLost)
 	}
 	if err != nil {
-		_ = store.ReleaseLease(context.WithoutCancel(ctx), acquired)
+		releaseAuthorityRow(store, acquired)
 		return nil, err
 	}
 	// A stop signal cancels ctx while work still drains, so only Close ends renewal.
@@ -1749,16 +1754,22 @@ func (g *authorityLease) Close() {
 		g.mu.Lock()
 		lease := g.lease
 		g.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := g.store.ReleaseLease(ctx, lease); err != nil {
-			slog.Warn("authority lease row not released; an older release waits for it to expire",
-				"expiresAt", lease.ExpiresAt, "error", err)
-		}
+		releaseAuthorityRow(g.store, lease)
 		if g.lock != nil {
 			_ = g.lock.Close()
 		}
 	})
+}
+
+// releaseAuthorityRow removes the row, or says that it stayed. A row that is
+// already gone, or another controller's, is not one this process left behind.
+func releaseAuthorityRow(store operations.Store, lease operations.Lease) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := store.ReleaseLease(ctx, lease); err != nil && !errors.Is(err, operations.ErrLeaseLost) {
+		slog.Warn("authority lease row not released; an older release waits for it to expire",
+			"expiresAt", lease.ExpiresAt, "error", err)
+	}
 }
 
 // keepUntilExit makes Close do nothing. Work that outlived its shutdown may still
