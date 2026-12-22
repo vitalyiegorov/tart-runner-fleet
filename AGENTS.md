@@ -41,6 +41,8 @@ all changes as safety critical.
 - `internal/adapters`: GitHub, SQLite, Tart, container, and host-probe
   implementations. `macos` and `linux` are the two host probes; `noexecutor` is
   the backend of a node that has no execution technology yet (ADR 0034).
+- `internal/adapters/filelock`: the kernel file lock that makes one process the
+  host's only controller (ADR 0106).
 - `internal/hostpaths`: where a node keeps its releases, state, and service
   definitions, per platform. The one answer the daemon, the CLI, and the
   renderers all read.

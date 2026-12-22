@@ -3,8 +3,9 @@
 ## Promotion contract
 
 `fleet` supports `observe`, `shadow`, `canary`, and `authority`. Canary and
-authority acquire a renewable singleton lease, recover expired outbox leases,
-and stop on lease loss. Canary additionally requires exact scope/profile flags
+authority take the kernel lock on `fleet.db.authority.lock` and a renewable
+singleton lease ([ADR 0106](adr/0106-the-kernel-decides-who-is-the-controller.md)),
+recover expired outbox leases, and stop on lease loss. Canary additionally requires exact scope/profile flags
 and runs at most one lifecycle operation concurrently. Promotion is never
 implicit: keep the incumbent installed until a real queued job has completed,
 deregistered, stopped, and deleted through the Go controller.
@@ -1952,17 +1953,29 @@ The daemon exits and its supervisor restarts it. The restart is the expensive
 part: the successor re-establishes every scale-set session, on a host that was
 already struggling when the renewal failed.
 
-The renewal itself is a single small `UPDATE` with a five-second budget, and it
-now runs on **its own SQLite connection**. The shared connection is capped at
-one, so before that change a renewal queued behind whatever the scheduler and
-the operations worker were doing and could spend its whole budget without ever
-reaching the database (issue #295; the same shape as the 2026-08-01 incident of
-three exits in seventy minutes).
+What excludes a second controller is a kernel file lock on
+`fleet.db.authority.lock`, which a slow disk cannot take away
+([ADR 0106](adr/0106-the-kernel-decides-who-is-the-controller.md)). The lease row
+only keeps out releases from before that ADR. It lasts five minutes and is renewed
+every ten seconds, so this line now means one of two things:
 
-If this line still appears, the cause is no longer queueing behind scheduling.
-Look for a host so saturated that a small write cannot complete at all, or for
-`ErrLeaseLost` — a second controller holding the same lease name, which is a
-real fencing loss and not a blip.
+- **No renewal reached the disk for about five minutes.** Look for storage stalls
+  or a saturated host.
+- **`lease lost`:** the row expired, was removed, or another controller took it.
+  A host that slept longer than five minutes causes it too. Otherwise find out
+  what touched the database.
+
+`acquire controller authority: ... lease held` at startup means another controller
+is alive, or left a row this one may not take over:
+
+- With `authority lock:` in the line, another process holds the lock. Find it
+  before anything else; do not delete the lock file. Deleting it frees nothing
+  while that process lives, and then makes the next start wait for the row.
+- Without it, the row belongs to an older release or to a deleted lock file. A dead
+  owner's row expires by itself, within five minutes, and the supervisor's retries
+  then succeed. The same wait applies when rolling back to a release from before
+  ADR 0106 right after a hard kill, or after a stop that logged `authority lease
+  row not released`; after a clean stop there is none.
 
 ### A node draining toward its own update
 

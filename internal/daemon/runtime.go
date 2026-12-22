@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/podman"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/sqlite"
@@ -536,17 +537,21 @@ type dependencies struct {
 var deps = defaultDependencies()
 
 const (
-	legacyScopeName             = "legacy"
-	authorityLeaseName          = "tart-runner-fleet-authority"
-	authorityLeaseTTL           = 30 * time.Second
+	legacyScopeName    = "legacy"
+	authorityLeaseName = "tart-runner-fleet-authority"
+	// authorityLockSuffix names the kernel lock file beside the database. That
+	// lock is what excludes a second controller; the row below only tells a
+	// release from before ADR 0106, which cannot see the lock, to stay out.
+	authorityLockSuffix = ".authority.lock"
+	// authorityLeaseTTL has to outlast a storage stall, not detect a crash (the
+	// kernel lock does that). Its only cost is a rollback straight after a hard
+	// kill, where the older release waits for the row to expire.
+	authorityLeaseTTL           = 5 * time.Minute
 	authorityLeaseRenewInterval = 10 * time.Second
 	// authorityLeaseAcquireWindow bounds how long a starting controller waits
-	// for a stale predecessor lease to drain before giving up. A restart within
-	// the previous daemon's TTL leaves its durable lease row behind; rather than
-	// exit silently on "lease held" (launchd has no operator watching the one
-	// stderr line), the successor waits it out. 1.5×TTL guarantees a full TTL of
-	// patience even when we start the instant after the predecessor's last renew.
-	authorityLeaseAcquireWindow = authorityLeaseTTL * 3 / 2
+	// for the lock or the row before giving up. It outlasts the thirty-second row
+	// of a controller from before ADR 0106 that died without releasing it.
+	authorityLeaseAcquireWindow = 45 * time.Second
 	// authorityLeaseAcquireRetry paces reacquisition attempts inside the window.
 	authorityLeaseAcquireRetry = 1 * time.Second
 	// authorityLeaseRenewRetry paces grace retries after a renewal attempt that
@@ -560,8 +565,11 @@ const (
 	// Timeouts.Tart: the grace is spent *inside* the `podman stop` this adapter
 	// runs under that timeout, so deriving one from the other would let a stop
 	// that used its whole grace be cancelled at the exact moment it succeeded.
-	containerStopGrace        = 10 * time.Second
-	scaleSetCloseTimeout      = 20 * time.Second
+	containerStopGrace   = 10 * time.Second
+	scaleSetCloseTimeout = 20 * time.Second
+	// serviceStopTimeout is what work gets to obey a stop. After a lost authority
+	// it covers the cleanup too: only the exit ends work that ignores it.
+	serviceStopTimeout        = 5 * time.Second
 	scaleSetCloseConcurrency  = 4
 	lifecycleRetryMaxAttempts = 0
 	provisionRetryMaximum     = 30 * time.Second
@@ -741,14 +749,33 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		return err
 	}
 	var authority *authorityLease
+	held := context.Background()
+	// cleanup bounds everything that runs on the way out.
+	cleanup, stopCleanup := context.WithCancel(context.Background())
+	defer stopCleanup()
 	controllerLeaseOwner := ""
 	if opts.Mode == reconcile.Canary || opts.Mode == reconcile.Authority {
 		controllerLeaseOwner = d.leaseOwner(cfg)
-		authority, err = startAuthorityLease(ctx, store, controllerLeaseOwner, d.now, d.after)
+		authority, err = startAuthority(ctx, store, opts.DatabasePath, d.now, d.after)
 		if err != nil {
 			return fmt.Errorf("acquire controller authority: %w", err)
 		}
 		defer authority.Close()
+		// Losing authority stops everything below, whether it is still starting,
+		// running or draining, and is what the daemon then reports.
+		held = authority.held
+		var stopActing context.CancelFunc
+		ctx, stopActing = context.WithCancel(ctx)
+		defer stopActing()
+		defer context.AfterFunc(held, func() {
+			stopActing()
+			time.AfterFunc(serviceStopTimeout, stopCleanup)
+		})()
+		defer func() {
+			if held.Err() != nil {
+				retErr = errors.Join(fmt.Errorf("controller authority lost: %w", context.Cause(held)), retErr)
+			}
+		}()
 	}
 
 	profiles := make([]string, 0, len(schedulerConfig.Profiles))
@@ -789,9 +816,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	// listener has no mutating route at all. Authority gating is the daemon's, not
 	// the CLI's: a direct socket caller must meet the same bar.
 	adminConfig := serverConfig
-	adminConfig.Mutator = discharge.Service{Store: store, VM: d.newReaper(store, cfg),
+	adminConfig.Mutator = heldMutator{held: held, Mutator: discharge.Service{Store: store, VM: d.newReaper(store, cfg),
 		Authority: opts.Mode == reconcile.Authority, Now: d.now,
-		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}}
 	adminConfig.Traffic = guestTrafficReader{Store: store}
 	adminServer, _ := telemetry.NewServer(health, adminConfig)
 	adminListener, err := d.adminListen(opts.AdminSocket)
@@ -806,12 +833,16 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	serverDone := make(chan serverResult, 2)
 	go func() { serverDone <- serverResult{name: "health", err: healthServer.Serve(listener)} }()
 	go func() { serverDone <- serverResult{name: "admin", err: adminServer.Serve(adminListener)} }()
-	defer func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopServers := sync.OnceFunc(func() {
+		shutdown, cancel := context.WithTimeout(cleanup, 5*time.Second)
 		defer cancel()
+		// Of the two servers only admin can act, so it gets the whole budget.
+		if err := adminServer.Shutdown(shutdown); err != nil {
+			authority.keepUntilExit()
+		}
 		_ = healthServer.Shutdown(shutdown)
-		_ = adminServer.Shutdown(shutdown)
-	}()
+	})
+	defer stopServers()
 
 	reporter := newFailureReporter(os.Stderr, d.now)
 	// Consulted by the scheduler's host observation on every tick: a node
@@ -904,7 +935,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 				yieldState.StartWithdrawn(d.now().UTC())
 			}
 			defer func() {
-				closeCtx, cancel := context.WithTimeout(context.Background(), scaleSetCloseTimeout)
+				// Closing takes long enough for an operator to start a discharge.
+				stopServers()
+				closeCtx, cancel := context.WithTimeout(cleanup, scaleSetCloseTimeout)
 				defer cancel()
 				if closeErr := closeScaleSetSources(closeCtx, closers); closeErr != nil {
 					if retErr == nil {
@@ -1121,27 +1154,22 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			TickInterval: cfg.PollInterval, WorkInterval: 250 * time.Millisecond,
 			OnFailure: reporter.report}).Run(runCtx)
 	}()
+	var failure error
 	select {
 	case err := <-serviceDone:
-		// Release the authority lease immediately, before the deferred
-		// scale-set drain (up to scaleSetCloseTimeout). An immediate successor
-		// then acquires during that drain instead of waiting out the full TTL.
-		// Close is idempotent, so the deferred Close above stays a safe backstop.
-		authority.Close()
 		return err
-	case err := <-authorityErrors(authority):
-		cancelRun()
-		<-serviceDone
-		return fmt.Errorf("controller authority lost: %w", err)
+	case <-held.Done():
 	case result := <-serverDone:
-		cancelRun()
-		select {
-		case <-serviceDone:
-		case <-time.After(5 * time.Second):
-			return fmt.Errorf("%s %w: service shutdown timed out", result.name, serverFailure(result.err))
-		}
-		return fmt.Errorf("%s %w", result.name, serverFailure(result.err))
+		failure = fmt.Errorf("%s %w", result.name, serverFailure(result.err))
 	}
+	cancelRun()
+	select {
+	case <-serviceDone:
+	case <-time.After(serviceStopTimeout):
+		authority.keepUntilExit()
+		failure = errors.Join(failure, errors.New("service shutdown timed out"))
+	}
+	return failure
 }
 
 func profileDiskFloors(cfg config.Config) map[domain.ProfileID]int {
@@ -1513,61 +1541,125 @@ func (p execGuestProbe) Probe(ctx context.Context, instanceID string) domain.Gue
 type authorityLease struct {
 	store  operations.Store
 	lease  operations.Lease
+	lock   *filelock.Lock
 	now    func() time.Time
 	cancel context.CancelFunc
 	done   chan struct{}
-	errors chan error
-	mu     sync.Mutex
-	once   sync.Once
+	// held ends, with the loss as its cause, once this process may no longer act.
+	held context.Context
+	lose context.CancelCauseFunc
+	mu   sync.Mutex
+	once sync.Once
 }
 
-// acquireAuthorityLease obtains the controller authority lease, patiently
-// waiting out a stale lease left behind by a predecessor that exited without
-// releasing it (crash, SIGKILL, or a deploy/restart inside the lease TTL).
-//
-// It is strictly fail-closed and NEVER steals an actively renewed lease:
-// AcquireLease only succeeds when the row is absent or already expired, so a
-// live incumbent that keeps renewing keeps us waiting until the window elapses,
-// at which point we surface the original "lease held" error unchanged. We are
-// adding patience, not takeover.
-func acquireAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (operations.Lease, error) {
-	deadline := now().Add(authorityLeaseAcquireWindow)
-	for {
-		lease, err := store.AcquireLease(ctx, authorityLeaseName, owner, now().UTC(), authorityLeaseTTL)
-		if !errors.Is(err, operations.ErrLeaseHeld) {
-			return lease, err
-		}
-		if !now().Before(deadline) {
-			return operations.Lease{}, err
-		}
-		select {
-		case <-ctx.Done():
-			return operations.Lease{}, ctx.Err()
-		case <-after(authorityLeaseAcquireRetry):
-		}
-	}
+// authorityLockOwner is the row owner of whoever holds this lock file. Every
+// holder of one file shares it on purpose: holding the lock proves the previous
+// holder is gone, so its row is taken over at once. A replaced lock file proves
+// nothing about the holder of the old one, so it makes another owner. An older
+// release's owner ends in "/<pid>"; this one ends in a word, so they never match.
+func authorityLockOwner(lock *filelock.Lock) string {
+	return fmt.Sprintf("authority-lock/%d/flock", lock.Inode())
 }
 
-func startAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (*authorityLease, error) {
-	if store == nil || strings.TrimSpace(owner) == "" {
-		return nil, operations.ErrInvalid
+// startAuthority makes this process the host's only controller (ADR 0106): the
+// kernel lock first, which excludes every controller that knows of it, then the
+// durable row, which excludes the releases that do not.
+func startAuthority(ctx context.Context, store operations.Store, databasePath string,
+	now func() time.Time, after func(time.Duration) <-chan time.Time,
+) (*authorityLease, error) {
+	// The lock file is named after the database, so one database needs one name.
+	if strings.HasPrefix(databasePath, ":") || strings.HasPrefix(databasePath, "file:") {
+		return nil, fmt.Errorf("authority needs a plain database path, not a SQLite URI: %w", operations.ErrInvalid)
 	}
+	now, after = clockDefaults(now, after)
+	var lock *filelock.Lock
+	if err := awaitAuthority(ctx, now, after, func() (err error) {
+		lock, err = filelock.TryAcquire(databasePath + authorityLockSuffix)
+		if errors.Is(err, filelock.ErrHeld) {
+			return operations.ErrLeaseHeld
+		}
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("authority lock: %w", err)
+	}
+	guard, err := startAuthorityLease(ctx, store, authorityLockOwner(lock), now, after)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	guard.lock = lock
+	return guard, nil
+}
+
+func clockDefaults(now func() time.Time, after func(time.Duration) <-chan time.Time) (func() time.Time, func(time.Duration) <-chan time.Time) {
 	if now == nil {
 		now = time.Now
 	}
 	if after == nil {
 		after = time.After
 	}
+	return now, after
+}
+
+// awaitAuthority repeats attempt while it reports a live or not yet expired
+// holder, until the acquisition window closes. It is patience, never takeover:
+// the last "held" is returned unchanged, and any other outcome ends the wait.
+func awaitAuthority(ctx context.Context, now func() time.Time, after func(time.Duration) <-chan time.Time, attempt func() error) error {
+	deadline := now().Add(authorityLeaseAcquireWindow)
+	for {
+		err := attempt()
+		if !errors.Is(err, operations.ErrLeaseHeld) || !now().Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-after(authorityLeaseAcquireRetry):
+		}
+	}
+}
+
+// acquireAuthorityLease takes the durable authority row, waiting out one left
+// behind by a release from before ADR 0106 that died without releasing it.
+//
+// It never steals a row from a live older controller: AcquireLease succeeds only
+// on an absent row, an expired one, or one written under this same owner, which
+// for authorityLockOwner means a predecessor the kernel lock proves gone.
+func acquireAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (operations.Lease, error) {
+	var lease operations.Lease
+	err := awaitAuthority(ctx, now, after, func() (err error) {
+		lease, err = store.AcquireLease(ctx, authorityLeaseName, owner, now().UTC(), authorityLeaseTTL)
+		return err
+	})
+	return lease, err
+}
+
+func startAuthorityLease(ctx context.Context, store operations.Store, owner string, now func() time.Time, after func(time.Duration) <-chan time.Time) (*authorityLease, error) {
+	if store == nil || strings.TrimSpace(owner) == "" {
+		return nil, operations.ErrInvalid
+	}
+	now, after = clockDefaults(now, after)
 	acquired, err := acquireAuthorityLease(ctx, store, owner, now, after)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := store.RecoverExpired(ctx, now().UTC()); err != nil {
-		_ = store.ReleaseLease(context.WithoutCancel(ctx), acquired)
+	// Recovery is an act of authority, and either step can outlast the lease.
+	if began := now(); began.Before(acquired.ExpiresAt) {
+		recovery, cancel := context.WithTimeout(ctx, acquired.ExpiresAt.Sub(began))
+		_, err = store.RecoverExpired(recovery, began.UTC())
+		cancel()
+	}
+	if err == nil && !now().Before(acquired.ExpiresAt) {
+		err = fmt.Errorf("start outlasted the lease: %w", operations.ErrLeaseLost)
+	}
+	if err != nil {
+		releaseAuthorityRow(store, acquired)
 		return nil, err
 	}
-	leaseCtx, cancel := context.WithCancel(ctx)
-	guard := &authorityLease{store: store, lease: acquired, now: now, cancel: cancel, done: make(chan struct{}), errors: make(chan error, 1)}
+	// A stop signal cancels ctx while work still drains, so only Close ends renewal.
+	leaseCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	guard := &authorityLease{store: store, lease: acquired, now: now, cancel: cancel, done: make(chan struct{})}
+	guard.held, guard.lose = context.WithCancelCause(context.WithoutCancel(ctx))
 	go guard.renew(leaseCtx, after)
 	return guard, nil
 }
@@ -1604,11 +1696,11 @@ func startAuthorityLease(ctx context.Context, store operations.Store, owner stri
 // acting at that expiry (plus only the latency of cancelling its work — the same
 // bound as before this change). A renewal is stamped from the instant the attempt
 // began, so its committed expiry is never later than began+TTL, however long the
-// commit took. The successor's acquisition rule (absent or expired row, fenced by
-// token) is untouched, so no two controllers can overlap.
+// commit took. The row alone does not exclude a controller that shares this
+// owner; the kernel lock, always taken first, does (ADR 0106).
 func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-chan time.Time) {
 	defer close(g.done)
-	delay := authorityLeaseRenewInterval
+	delay := nextRenewal(g.now().UTC(), g.lease.ExpiresAt)
 	for {
 		select {
 		case <-ctx.Done():
@@ -1621,10 +1713,17 @@ func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-
 		began := g.now().UTC()
 		budget := lease.ExpiresAt.Sub(began)
 		if budget <= 0 {
-			g.errors <- fmt.Errorf("renew lease: %w", operations.ErrLeaseLost)
+			g.lose(fmt.Errorf("renew lease: %w", operations.ErrLeaseLost))
 			return
 		}
-		renewCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
+		renewCtx, cancel := context.WithTimeout(ctx, budget)
+		// The store cannot return from inside a stalled fsync, so the deadline
+		// itself ends authority.
+		context.AfterFunc(renewCtx, func() {
+			if err := renewCtx.Err(); errors.Is(err, context.DeadlineExceeded) {
+				g.lose(fmt.Errorf("renew lease: %w", err))
+			}
+		})
 		renewed, err := g.store.RenewLease(renewCtx, lease, began, authorityLeaseTTL)
 		cancel()
 		if err == nil {
@@ -1634,8 +1733,11 @@ func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-
 			delay = nextRenewal(g.now().UTC(), renewed.ExpiresAt)
 			continue
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		if !transientRenewFailure(err) || !renewRetryFits(g.now().UTC(), lease.ExpiresAt) {
-			g.errors <- err
+			g.lose(err)
 			return
 		}
 		delay = authorityLeaseRenewRetry
@@ -1675,17 +1777,49 @@ func (g *authorityLease) Close() {
 		g.mu.Lock()
 		lease := g.lease
 		g.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = g.store.ReleaseLease(ctx, lease)
+		releaseAuthorityRow(g.store, lease)
+		if g.lock != nil {
+			_ = g.lock.Close()
+		}
 	})
 }
 
-func authorityErrors(lease *authorityLease) <-chan error {
-	if lease == nil {
-		return nil
+// releaseAuthorityRow removes the row, or says that it stayed. A row that is
+// already gone, or another controller's, is not one this process left behind.
+func releaseAuthorityRow(store operations.Store, lease operations.Lease) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := store.ReleaseLease(ctx, lease); err != nil && !errors.Is(err, operations.ErrLeaseLost) {
+		slog.Warn("authority lease row not released; an older release waits for it to expire",
+			"expiresAt", lease.ExpiresAt, "error", err)
 	}
-	return lease.errors
+}
+
+// keepUntilExit makes Close do nothing. Work that outlived its shutdown may still
+// act, so the authority for it ends only when the process does.
+func (g *authorityLease) keepUntilExit() {
+	if g != nil {
+		g.once.Do(func() {
+			slog.Warn("authority lease row not released: work outlived the shutdown; an older release waits for it to expire")
+		})
+	}
+}
+
+// heldMutator serves an operator's mutation only while authority is held. The
+// admin socket outlives a loss by as long as the sessions take to close.
+type heldMutator struct {
+	telemetry.Mutator
+	held context.Context
+}
+
+func (m heldMutator) DischargeDeadLetter(ctx context.Context, request adminapi.DischargeRequest) (adminapi.DischargeResult, error) {
+	if m.held.Err() != nil {
+		return adminapi.DischargeResult{}, adminapi.Refusal{Code: adminapi.RefusalNotAuthority}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(m.held, cancel)()
+	return m.Mutator.DischargeDeadLetter(ctx, request)
 }
 
 type operationRunner struct{ worker operations.Worker }

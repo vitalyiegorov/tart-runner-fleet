@@ -315,6 +315,7 @@ Everything lives under `$ROOT = ~/Library/Application Support/tart-runner-fleet`
 | `current` | Atomic convenience symlink to the committed generation (safe for humans and agents) |
 | `state/fleet.json` | Live configuration |
 | `state/fleet.db{,-wal,-shm}` | Durable state — **never** open or edit by hand |
+| `state/fleet.db.authority.lock` | Empty file whose kernel lock makes one process the only controller — **never** delete it |
 | `state/fleetd.sock` | `0600` admin socket; default `--endpoint` |
 | `state/installed-generation.json` | Committed generation identity; cross-check against `current` |
 | `state/fleet-authority.stderr.log` | Daemon diagnostics |

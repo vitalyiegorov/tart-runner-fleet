@@ -3,7 +3,11 @@
 ## Status
 
 Accepted. Amends [ADR 0025](0025-saturation-is-not-durable-failure.md) (the
-per-attempt deadline of the authority lease renewal).
+per-attempt deadline of the authority lease renewal). Amended by
+[ADR 0106](0106-the-kernel-decides-who-is-the-controller.md): the lease now lasts
+five minutes and only fences releases that cannot see the kernel lock. Invariant 4
+now relies on that lock too: a controller that holds it takes over the row of the
+previous holder at once.
 
 ## Context
 
@@ -68,8 +72,10 @@ guard from abandoning a renewal that could still have landed in time.
 
 A host whose renewal commit takes longer than five seconds, but less than the
 remaining twenty, no longer loses authority or crash-loops. A host too starved
-to commit within the lease's validity still surrenders at expiry, and the
-successor waits out the abandoned row as before (acquire window 1.5 × TTL).
+to commit within the lease's validity still surrenders at expiry. The successor
+then waited out the abandoned row, in an acquire window of 1.5 × TTL. Since
+ADR 0106 a successor that holds the kernel lock takes the row over at once, only
+an older release waits for it to expire, and the window is a fixed 45 seconds.
 
 What is not addressed: a relaunched daemon on a host that stays starved still
 pays to re-create its sessions. That is no longer triggered by a slow renewal

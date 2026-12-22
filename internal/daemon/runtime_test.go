@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/macos"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/sqlite"
@@ -1773,7 +1774,8 @@ func TestAuthorityLeaseDefaultsRecoveryFailureRenewalAndLoss(t *testing.T) {
 	clock.Store(base.Add(2 * time.Second).UnixNano())
 	ticks <- time.Time{}
 	select {
-	case err := <-guard.errors:
+	case <-guard.held.Done():
+		err := context.Cause(guard.held)
 		if !errors.Is(err, operations.ErrLeaseLost) {
 			t.Fatalf("renewal err=%v", err)
 		}
@@ -1808,7 +1810,7 @@ func TestAcquireAuthorityLeaseWaitsOutStalePredecessor(t *testing.T) {
 	}
 	defer store.Close()
 	base := time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC)
-	if _, err := store.AcquireLease(context.Background(), authorityLeaseName, "predecessor", base, authorityLeaseTTL); err != nil {
+	if _, err := store.AcquireLease(context.Background(), authorityLeaseName, "predecessor", base, legacyControllerTTL); err != nil {
 		t.Fatal(err)
 	}
 	var clock atomic.Int64
@@ -1830,8 +1832,8 @@ func TestAcquireAuthorityLeaseWaitsOutStalePredecessor(t *testing.T) {
 		t.Fatal("successor acquired without retrying a held lease")
 	}
 	acquiredAt := lease.ExpiresAt.Add(-authorityLeaseTTL)
-	if acquiredAt.Before(base.Add(authorityLeaseTTL)) {
-		t.Fatalf("acquired at %s before predecessor expiry %s: stole a live lease", acquiredAt, base.Add(authorityLeaseTTL))
+	if acquiredAt.Before(base.Add(legacyControllerTTL)) {
+		t.Fatalf("acquired at %s before predecessor expiry %s: stole a live lease", acquiredAt, base.Add(legacyControllerTTL))
 	}
 }
 
@@ -1862,20 +1864,37 @@ func TestAcquireAuthorityLeaseHonorsContextCancellation(t *testing.T) {
 	}
 }
 
+// lockProbeSource reports whether the authority lock was free when its session closed.
+type lockProbeSource struct {
+	fakeSource
+	path  string
+	freed *atomic.Bool
+}
+
+func (s *lockProbeSource) Close(context.Context) error {
+	if lock, err := filelock.TryAcquire(s.path); err == nil {
+		s.freed.Store(true)
+		_ = lock.Close()
+	}
+	return nil
+}
+
 // TestRunAuthorityReleasesLeaseOnShutdown proves the graceful-shutdown release:
 // a SIGTERM-equivalent context cancel makes the daemon drop its lease, so an
-// immediate successor acquires without waiting out the TTL.
+// immediate successor acquires without waiting out the TTL. It drops it last:
+// until the sessions are closed, it can still act and must hold the lock.
 func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 	d := testDependencies(t)
+	database := filepath.Join(t.TempDir(), "fleet.db")
+	var freedEarly atomic.Bool
 	ready := make(chan struct{})
 	var once sync.Once
 	d.inventory = func(_ runtimeStore, _ config.Config, _ app.RecoveryObserver, _ *updateDrainController, _ *domain.StallHold) app.Inventory {
 		return notifyingInventory{ready: ready, once: &once}
 	}
 	d.newScaleSet = func(context.Context, githubscaleset.GitHubAppScaleSetConfig) (scaleSetSource, error) {
-		return &fakeSource{}, nil
+		return &lockProbeSource{path: database + authorityLockSuffix, freed: &freedEarly}, nil
 	}
-	database := filepath.Join(t.TempDir(), "fleet.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -1896,6 +1915,9 @@ func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("authority controller did not stop after cancellation")
+	}
+	if freedEarly.Load() {
+		t.Fatal("authority was free while scale-set sessions were still closing")
 	}
 	store, err := d.openStore(context.Background(), database)
 	if err != nil {
@@ -2027,7 +2049,8 @@ func (h leaseGuardHarness) nextDelay(t *testing.T) time.Duration {
 func (h leaseGuardHarness) failure(t *testing.T) error {
 	t.Helper()
 	select {
-	case err := <-h.guard.errors:
+	case <-h.guard.held.Done():
+		err := context.Cause(h.guard.held)
 		return err
 	case <-time.After(2 * time.Second):
 		t.Fatal("authority loss was not reported")
@@ -2041,8 +2064,8 @@ func (h leaseGuardHarness) failure(t *testing.T) error {
 //
 //	fleet daemon failed: controller authority lost: renew lease: context deadline exceeded
 //
-// while the host was saturated (load 26, CPU idle 1.6%). The lease TTL is thirty
-// seconds and renewal runs every ten, so at the moment of every one of those
+// while the host was saturated (load 26, CPU idle 1.6%). The lease TTL was thirty
+// seconds and renewal ran every ten, so at the moment of every one of those
 // exits the durable lease was still held for roughly twenty more seconds — the
 // daemon inferred a durable loss from a five-second I/O timeout on a SQLite
 // connection it shares with the plan commit and the operations worker. Each exit
@@ -2066,7 +2089,8 @@ func TestAuthorityLeaseRetriesTransientRenewalInsideItsValidity(t *testing.T) {
 			t.Fatalf("grace retry %d scheduled after %v, want %v", attempt, got, authorityLeaseRenewRetry)
 		}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			t.Fatalf("transient renewal failure surrendered authority: %v", err)
 		default:
 		}
@@ -2529,7 +2553,8 @@ func TestAuthorityLeaseSurvivesARenewalSlowerThanAShortDeadline(t *testing.T) {
 	for range 16 {
 		harness.ticks <- time.Time{}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			t.Fatalf("a renewal that could commit inside the lease's validity surrendered authority after %d attempts: %v",
 				store.renewals(), err)
 		case delay := <-harness.delays:
@@ -2572,7 +2597,8 @@ func TestAuthorityLeaseStillSurrendersWhenTheRenewalCannotLandBeforeExpiry(t *te
 	for range 16 {
 		harness.ticks <- time.Time{}
 		select {
-		case err := <-harness.guard.errors:
+		case <-harness.guard.held.Done():
+			err := context.Cause(harness.guard.held)
 			if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, operations.ErrLeaseLost) {
 				t.Fatalf("surrender err=%v, want deadline exceeded or lease lost", err)
 			}
