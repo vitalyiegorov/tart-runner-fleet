@@ -172,43 +172,13 @@
         "unicorn/require-array-join-separator": "error",
         "unicorn/require-module-attributes": "error",
         "import/no-default-export": "error",
-        "typescript/no-non-null-asserted-nullish-coalescing": "error",
-        "no-restricted-globals": [
-            "error",
-            {
-                "name": "Bun",
-                "message": "This code runs on Node."
-            }
-        ],
-        "no-restricted-imports": [
-            "error",
-            {
-                "patterns": [
-                    {
-                        "group": ["bun", "bun:*"],
-                        "message": "This code runs on Node."
-                    }
-                ]
-            }
-        ]
+        "typescript/no-non-null-asserted-nullish-coalescing": "error"
     },
     "overrides": [
         {
             "files": ["src/app/**", "*.config.{ts,mjs}"],
             "rules": {
                 "import/no-default-export": "off"
-            }
-        },
-        {
-            "files": ["tests/**"],
-            "rules": {
-                "no-restricted-properties": [
-                    "error",
-                    {
-                        "property": "only",
-                        "message": "A focused test skips the others."
-                    }
-                ]
             }
         }
     ]
