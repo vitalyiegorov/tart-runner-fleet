@@ -1,5 +1,7 @@
 {
     "$schema": "https://openapi.vercel.sh/vercel.json",
     "framework": "nextjs",
-    "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ../../package.json ../../pnpm-workspace.yaml ../../pnpm-lock.yaml ../../.node-version || exit 1"
+    "installCommand": "bunx bun@1.5.0 install --frozen-lockfile",
+    "buildCommand": "bunx bun@1.5.0 run build",
+    "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ../../package.json ../../bun.lock ../../bunfig.toml ../../.node-version || exit 1"
 }

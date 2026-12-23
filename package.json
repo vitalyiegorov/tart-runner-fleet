@@ -1,17 +1,20 @@
 {
     "name": "unyoke",
     "private": true,
-    "description": "Workspace root for Unyoke's web properties. The Go module at the repository root is built with make, not pnpm.",
+    "description": "Workspace root for Unyoke's web properties. The Go module at the repository root is built with make, not Bun.",
     "license": "AGPL-3.0-only",
     "scripts": {
-        "landing:dev": "pnpm --filter @unyoke/landing dev",
-        "landing:build": "pnpm --filter @unyoke/landing build",
-        "landing:start": "pnpm --filter @unyoke/landing start",
-        "landing:check": "pnpm --filter @unyoke/landing check",
-        "landing:test:e2e": "pnpm --filter @unyoke/landing test:e2e"
+        "landing:dev": "bun run --filter @unyoke/landing dev",
+        "landing:build": "bun run --filter @unyoke/landing build",
+        "landing:start": "bun run --filter @unyoke/landing start",
+        "landing:check": "bun run --filter @unyoke/landing check",
+        "landing:test:e2e": "bun run --filter @unyoke/landing test:e2e"
     },
     "engines": {
-        "node": ">=24.11.0"
+        "node": ">=24.11.0",
+        "bun": "1.5.0"
     },
-    "packageManager": "pnpm@11.28.3"
+    "packageManager": "bun@1.5.0",
+    "workspaces": ["apps/*"],
+    "trustedDependencies": []
 }
