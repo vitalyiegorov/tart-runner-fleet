@@ -8,7 +8,7 @@
         "dev": "next dev --port 3200",
         "build": "next build",
         "start": "next start --port 3200",
-        "lint": "bun lint --no-script --type-aware --deny-warnings",
+        "lint": "bun lint --no-script --type-aware --deny-warnings && ! git grep --untracked -nE '(oxlint|eslint)-disable|jscpd:ignore' -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.mts' '*.cts'",
         "fmt": "bun fmt --no-script",
         "fmt:check": "bun fmt --no-script --check",
         "ts": "next typegen && bun check --no-script . .next/types",

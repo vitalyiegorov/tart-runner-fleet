@@ -273,7 +273,7 @@ jobs:
       github.repository == 'vitalyiegorov/tart-runner-fleet' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
-    # oxlint and next build share the 4x8 shape the sibling landing repos use.
+    # Bun lint and next build share the 4x8 shape the sibling landing repos use.
     runs-on: [self-hosted, linux-go-4x8]
     timeout-minutes: 20
     env:
