@@ -13,7 +13,7 @@
         "fmt:check": "oxfmt --check",
         "typecheck": "next typegen && tsc6 --noEmit",
         "deadcode": "knip",
-        "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm deadcode",
+        "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run deadcode",
         "test:e2e": "playwright test"
     },
     "dependencies": {

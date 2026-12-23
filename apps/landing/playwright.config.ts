@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = 3210;
 const isCI = process.env.CI === 'true';
 
-// The suite runs against the production build: run `pnpm build` first.
+// The suite runs against the production build: run `bun run build` first.
 export default defineConfig({
     testDir: './tests/e2e',
     fullyParallel: true,
@@ -18,7 +18,7 @@ export default defineConfig({
         screenshot: 'only-on-failure'
     },
     webServer: {
-        command: `pnpm exec next start --hostname 127.0.0.1 --port ${PORT}`,
+        command: `bunx --no-install next start --hostname 127.0.0.1 --port ${PORT}`,
         url: `http://127.0.0.1:${PORT}/robots.txt`,
         reuseExistingServer: false,
         timeout: 60_000

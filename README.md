@@ -377,16 +377,16 @@ make fmt
 git diff --check
 ```
 
-The Unyoke landing page lives in [`apps/landing`](apps/landing), a pnpm
-workspace beside the Go module. It needs Node 24 and pnpm (pinned in
+The Unyoke landing page lives in [`apps/landing`](apps/landing), a Bun
+workspace beside the Go module. It needs Node 24 and Bun 1.5.0 (pinned in
 `package.json`); its gates run in CI only when its inputs change:
 
 ```sh
-pnpm install
-pnpm landing:dev       # http://localhost:3200
-pnpm landing:check     # format, lint, typecheck, dead code
-pnpm --dir apps/landing exec playwright install chromium   # once per machine
-pnpm landing:build && pnpm landing:test:e2e   # Playwright + axe smoke
+bun install
+bun run landing:dev       # http://localhost:3200
+bun run landing:check     # format, lint, typecheck, dead code
+bun run --cwd apps/landing playwright install chromium   # once per machine
+bun run landing:build && bun run landing:test:e2e   # Playwright + axe smoke
 ```
 
 Requires Go 1.26.12. Coverage floor is 99% statements; changes are test-first

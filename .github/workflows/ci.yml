@@ -82,7 +82,7 @@ jobs:
             *)
               if git fetch --no-tags --quiet --depth=1 origin "$base" &&
                 git diff --quiet "$base" HEAD -- apps/landing assets/brand package.json \
-                  pnpm-workspace.yaml pnpm-lock.yaml .node-version .github/workflows/ci.yml; then
+                  bun.lock bunfig.toml .node-version .github/workflows/ci.yml; then
                 changed=false
               fi
               ;;
@@ -286,29 +286,31 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
-      # pnpm's version comes from the root package.json packageManager field.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Install workspace dependencies
         working-directory: .
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - name: Format check
-        run: pnpm fmt:check
+        run: bun run fmt:check
       - name: Lint
-        run: pnpm lint
+        run: bun run lint
       - name: Typecheck
-        run: pnpm typecheck
+        run: bun run typecheck
       - name: Dead code
-        run: pnpm deadcode
+        run: bun run deadcode
       - name: Production build
-        run: pnpm build
+        run: bun run build
       - name: Install Chromium for the smoke suite
-        run: pnpm exec playwright install --with-deps chromium
+        run: bunx --no-install playwright install --with-deps chromium
       - name: Playwright and axe smoke against the production build
-        run: pnpm test:e2e
+        run: bun run test:e2e
       - name: Upload Playwright traces
         if: failure() && hashFiles('apps/landing/test-results/**') != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
