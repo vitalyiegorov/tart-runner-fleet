@@ -2452,8 +2452,11 @@ systemctl --user daemon-reload
 systemctl --user start tart-runner-fleet-actions-cache.service
 ```
 
-If the copy fails, nothing has changed yet: start the service again and delete the
-partial backup. Otherwise run the checks under Health, and confirm that
+If the block stops early, look in the backup directory. The unit file is copied
+last, so without it nothing has changed yet: start the service again. With it, run
+the rollback block below. Either way, delete the backup before you try again.
+
+After a complete run, do the checks under Health, and confirm that
 `podman inspect fleet-actions-cache --format '{{.ImageName}}'` names the new digest.
 Delete the backup once the new version has served a normal day of CI.
 
