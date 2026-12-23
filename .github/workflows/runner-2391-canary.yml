@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [trf-fleet-ubuntu-linux-amd64-2x4]
-    runs-on: ${{ matrix.set }}
+        set: [trf-linux-amd64-2x4]
+    runs-on: [self-hosted, "${{ matrix.set }}"]
     timeout-minutes: 10
     steps:
       - name: Runner version and cache endpoint
