@@ -2457,7 +2457,7 @@ partial backup. Otherwise run the checks under Health, and confirm that
 `podman inspect fleet-actions-cache --format '{{.ImageName}}'` names the new digest.
 Delete the backup once the new version has served a normal day of CI.
 
-To go back:
+To go back, run this block. It can be repeated if it is interrupted:
 
 ```sh
 set -eu
@@ -2465,10 +2465,9 @@ UNIT=~/.config/containers/systemd/tart-runner-fleet-actions-cache.container
 DATA=~/.local/share/tart-runner-fleet-actions-cache
 BACKUP=~/.local/share/tart-runner-fleet-actions-cache-v9.8.0
 test -f "$BACKUP/sqlite.db"
-podman pull "$(sed -n 's/^Image=//p' "$BACKUP/tart-runner-fleet-actions-cache.container")"
+podman pull --policy=missing "$(sed -n 's/^Image=//p' "$BACKUP/tart-runner-fleet-actions-cache.container")"
 systemctl --user stop tart-runner-fleet-actions-cache.service
-mkdir "$BACKUP/replaced"
-mv "$DATA"/sqlite.db* "$BACKUP/replaced"/
+rm -f "$DATA"/sqlite.db*
 cp -a "$BACKUP"/sqlite.db* "$DATA"/
 install -m 0644 "$BACKUP/tart-runner-fleet-actions-cache.container" "$UNIT"
 systemctl --user daemon-reload
