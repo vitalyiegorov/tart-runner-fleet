@@ -2447,15 +2447,16 @@ test -f "$UNIT"
 mkdir "$BACKUP"
 systemctl --user stop tart-runner-fleet-actions-cache.service
 cp -a "$DATA"/sqlite.db* "$BACKUP"/
-cp -a "$UNIT" "$BACKUP"/
+cp -a "$UNIT" "$BACKUP/unit.partial"
+mv "$BACKUP/unit.partial" "$BACKUP/tart-runner-fleet-actions-cache.container"
 install -m 0644 "$REPO/deploy/actions-cache/tart-runner-fleet-actions-cache.container" "$UNIT"
 systemctl --user daemon-reload
 systemctl --user start tart-runner-fleet-actions-cache.service
 ```
 
-If the block stops early, look in the backup directory. The unit file is copied
-last, so without it nothing has changed yet: start the service again. With it, run
-the rollback block below. Either way, delete the backup before you try again.
+If the block stops early, look in the backup directory. `tart-runner-fleet-actions-cache.container`
+is written there last, so without it nothing has changed yet: start the service again.
+With it, run the rollback block below. Either way, delete the backup before you try again.
 
 After a complete run, do the checks under Health, and confirm that
 `podman inspect fleet-actions-cache --format '{{.ImageName}}'` names the new digest.
