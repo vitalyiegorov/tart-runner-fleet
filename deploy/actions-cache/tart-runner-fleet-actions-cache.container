@@ -8,8 +8,8 @@ After=network-online.target
 
 [Container]
 ContainerName=fleet-actions-cache
-# falcondev-oss/github-actions-cache-server v9.8.0, pinned by digest.
-Image=ghcr.io/falcondev-oss/github-actions-cache-server@sha256:3e685f12100dfb4c9947afb504c85c78c69eb882ce7fa6be2fb3348fd49316ea
+# falcondev-oss/github-actions-cache-server v9.10.0, pinned by digest.
+Image=ghcr.io/falcondev-oss/github-actions-cache-server@sha256:efa60df9a15f05402220400072f2f43813d6171deb28a70d7935b0126a2301c9
 # Loopback only: guests reach the server through the cache gate, never directly.
 PublishPort=127.0.0.1:3018:3000
 Volume=%h/.local/share/tart-runner-fleet-actions-cache:/app/.data

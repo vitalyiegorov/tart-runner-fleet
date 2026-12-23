@@ -11,6 +11,9 @@ see [Amendment 2026-10-24](#amendment-2026-10-24-site-a-arm64-tart-guests-share-
 macOS guests remain out of scope. **Amended 2026-11-04 (issue #446):** a node
 proves the gate is ours before each guest launch; see
 [Amendment 2026-11-04](#amendment-2026-11-04-a-node-proves-the-gate-before-a-guest-trusts-it).
+**Amended 2026-12-23 (issue #573):** the server
+is v9.10.0; see
+[Amendment 2026-12-23](#amendment-2026-12-23-the-server-fits-its-memory-limit-issue-573).
 **Revisited 2026-11-05 (issue #489):** [ADR 0093](0093-the-home-site-reads-npm-and-public-git-through-the-gate.md)
 adds a read-through npm cache behind this gate at the home site, on fresh measurements
 of option (b)'s registry, and lets a podman node configure a gate for that alone.
@@ -310,3 +313,40 @@ short deadline that keeps one probe, a one-probe startup) and
 a gate test that the logged cause omits the challenge. Lifecycle and wiring only,
 so the simulation is unchanged. No fleet.v1 or fleet.db change; authority limits
 are unchanged.
+
+## Amendment 2026-12-23: the server fits its memory limit (issue #573)
+
+On omarchy the kernel killed the v9.8.0 server at its 1536 MiB limit 447 times in 30
+days, and eight times in 40 minutes on 2026-12-23. Cache calls in flight were cut off.
+
+The same load was run against each version on omarchy under the shipped limits
+(1536 MiB, 2 CPUs), with an empty data directory: ten parallel saves of 128 MiB in
+32 MiB parts, then twenty restores with checked contents beside ten readers that stall.
+
+| Version | Idle | Peak anonymous memory | Failed calls |
+| --- | --- | --- | --- |
+| v9.8.0 | 268 MiB | 1506 MiB | 0 |
+| v9.10.0 | 235 MiB | 367 MiB | 0 |
+| v10.1.0 | 2 MiB | 91 MiB | 0 |
+
+v9.8.0's peak came during the saves and grew with the number of parts in flight, which
+fits parts being held whole in memory. Each version was measured once, on a busy host.
+
+Decision: pin v9.10.0 and keep the limits. A copy of omarchy's live cache went through
+v9.10.0 and then v10.1.0: all 131 entries survived, and all 131 restored byte for byte
+from v10.1.0. The migration is one-way for v9.8.0, so OPERATIONS.md backs the database
+up first.
+
+Rejected for now:
+
+- **A higher memory limit.** It takes memory from guests and only moves the ceiling.
+- **v10.1.0.** It uses the least memory, but its image has no shell and no `wget`, so it
+  needs a new health probe, which is a new mechanism that v9.10.0 does not need. It is
+  also only safe from a v9.10 database: from an older one it clears the storage. Behind
+  the gate it refused forged tokens (401), and the gate's own refusals were unchanged,
+  so the path stays open.
+
+Owner's three questions: no new mechanism, state or knob; one digest changes. A test
+pins the measured image beside the limits it was measured under. The simulation does
+not model the cache server and is unchanged. No `fleet.v1` or `fleet.db` change;
+authority limits are unchanged.

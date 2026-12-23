@@ -2312,7 +2312,7 @@ every save and restore over the WAN. It is three pieces, all in
 
 | Piece | What it is | Where it listens |
 | --- | --- | --- |
-| `tart-runner-fleet-actions-cache.service` | falcondev-oss/github-actions-cache-server v9.8.0, a rootless quadlet | `127.0.0.1:3018` only |
+| `tart-runner-fleet-actions-cache.service` | falcondev-oss/github-actions-cache-server v9.10.0, a rootless quadlet | `127.0.0.1:3018` only |
 | `tart-runner-fleet-cache-gate.service` | `fleet cache-gate`: refuses pull-request saves, routes cache calls to the server and everything else to GitHub | `0.0.0.0:3017` (guests use `host.containers.internal:3017`) |
 | `localhost/trf-runner-amd64:<base>-actions-cache.N` | the node's runner image plus `runner-tools.txt` (the tool list the arm64 Tart base shares, `zstd` included), the results-URL patch and `ACTIONS_RESULTS_URL` | — |
 
@@ -2427,6 +2427,38 @@ sending is never interrupted.
    `curl -s http://127.0.0.1:3018/metrics | grep cache_storage_bytes`.
 3. A pull-request save must log `Failed to save: ... permission_denied` and add
    a `cache write refused` line to `cache-gate.log` naming `refs/pull/N/merge`.
+
+### Upgrade the server from v9.8.0 to v9.10.0
+
+Do this between rollouts, one node at a time. Cache calls in flight fail when the
+service stops, and jobs run cold until it is back. On its first start v9.10.0
+migrates the database, and v9.8.0 then refuses to start on it (`corrupted
+migrations`), so back the database up while the service is stopped:
+
+```sh
+set -eu
+REPO=/path/to/a/clone/of/tart-runner-fleet
+UNIT=~/.config/containers/systemd/tart-runner-fleet-actions-cache.container
+DATA=~/.local/share/tart-runner-fleet-actions-cache
+BACKUP=~/.local/share/tart-runner-fleet-actions-cache-v9.8.0
+podman pull "$(sed -n 's/^Image=//p' "$REPO/deploy/actions-cache/tart-runner-fleet-actions-cache.container")"
+mkdir "$BACKUP"
+systemctl --user stop tart-runner-fleet-actions-cache.service
+cp -a "$DATA"/sqlite.db* "$UNIT" "$BACKUP"/
+install -m 0644 "$REPO/deploy/actions-cache/tart-runner-fleet-actions-cache.container" "$UNIT"
+systemctl --user daemon-reload
+systemctl --user start tart-runner-fleet-actions-cache.service
+```
+
+Then run the checks under Health. To go back, stop the service, delete
+`$DATA/sqlite.db*`, copy the backed-up database and unit into place, reload systemd
+and start the service. Entries saved since the backup are lost. Delete the backup
+once the new version has served a normal day of CI.
+
+Do not go to v10 by changing the digest. It clears the storage of a database older
+than v9.10, and its image has no shell and no `wget`, so the quadlet's health probe
+would fail every time and kill the server in a loop. See the 2026-12-23 amendment of
+[ADR 0078](adr/0078-a-node-serves-its-guests-actions-cache-pull-requests-only-read-it.md).
 
 ### Roll back
 
