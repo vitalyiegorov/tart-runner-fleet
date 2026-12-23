@@ -74,7 +74,7 @@ func TestShippedCacheSidecarRunsTheImageMeasuredUnderItsMemoryLimit(t *testing.T
 	if image := shippedCacheSidecarValue(t, "Image"); image != measured {
 		t.Errorf("cache sidecar image is %q, want the v9.10.0 index %q measured under its memory limit", image, measured)
 	}
-	if args := shippedCacheSidecarValue(t, "PodmanArgs"); !strings.Contains(args, "--memory=1536m --memory-swap=1536m") {
+	if args := shippedCacheSidecarValue(t, "PodmanArgs"); args != "--memory=1536m --memory-swap=1536m --cpus=2" {
 		t.Errorf("cache sidecar limits %q differ from the ones the image was measured under", args)
 	}
 }

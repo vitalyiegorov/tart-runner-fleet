@@ -344,7 +344,9 @@ Rejected for now:
   needs a new health probe, which is a new mechanism that v9.10.0 does not need. It is
   also only safe from a v9.10 database: from an older one it clears the storage. Behind
   the gate it refused forged tokens (401), and the gate's own refusals were unchanged,
-  so the path stays open.
+  so the path stays open. v9.10.0 is the last v9 release, and the fix for corrupted
+  BuildKit restores (upstream #315) is only in v10, so revisit this before a repository
+  uses BuildKit's `type=gha` cache.
 
 Owner's three questions: no new mechanism, state or knob; one digest changes. A test
 pins the measured image beside the limits it was measured under. The simulation does

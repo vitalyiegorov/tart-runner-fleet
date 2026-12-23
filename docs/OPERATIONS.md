@@ -2442,6 +2442,8 @@ UNIT=~/.config/containers/systemd/tart-runner-fleet-actions-cache.container
 DATA=~/.local/share/tart-runner-fleet-actions-cache
 BACKUP=~/.local/share/tart-runner-fleet-actions-cache-v9.8.0
 podman pull "$(sed -n 's/^Image=//p' "$REPO/deploy/actions-cache/tart-runner-fleet-actions-cache.container")"
+test -f "$DATA/sqlite.db"
+test -f "$UNIT"
 mkdir "$BACKUP"
 systemctl --user stop tart-runner-fleet-actions-cache.service
 cp -a "$DATA"/sqlite.db* "$UNIT" "$BACKUP"/
@@ -2450,10 +2452,33 @@ systemctl --user daemon-reload
 systemctl --user start tart-runner-fleet-actions-cache.service
 ```
 
-Then run the checks under Health. To go back, stop the service, delete
-`$DATA/sqlite.db*`, copy the backed-up database and unit into place, reload systemd
-and start the service. Entries saved since the backup are lost. Delete the backup
-once the new version has served a normal day of CI.
+If the copy fails, nothing has changed yet: start the service again and delete the
+partial backup. Otherwise run the checks under Health, and confirm that
+`podman inspect fleet-actions-cache --format '{{.ImageName}}'` names the new digest.
+Delete the backup once the new version has served a normal day of CI.
+
+To go back:
+
+```sh
+set -eu
+UNIT=~/.config/containers/systemd/tart-runner-fleet-actions-cache.container
+DATA=~/.local/share/tart-runner-fleet-actions-cache
+BACKUP=~/.local/share/tart-runner-fleet-actions-cache-v9.8.0
+test -f "$BACKUP/sqlite.db"
+podman pull "$(sed -n 's/^Image=//p' "$BACKUP/tart-runner-fleet-actions-cache.container")"
+systemctl --user stop tart-runner-fleet-actions-cache.service
+mkdir "$BACKUP/replaced"
+mv "$DATA"/sqlite.db* "$BACKUP/replaced"/
+cp -a "$BACKUP"/sqlite.db* "$DATA"/
+install -m 0644 "$BACKUP/tart-runner-fleet-actions-cache.container" "$UNIT"
+systemctl --user daemon-reload
+systemctl --user start tart-runner-fleet-actions-cache.service
+```
+
+The backup holds the database, not the 60 GiB of entries. Entries saved, merged or
+evicted since then become cache misses, never wrong data. The files v9.10.0 wrote are
+outside the size budget until the server removes them a day or two later, so check the
+free disk space first.
 
 Do not go to v10 by changing the digest. It clears the storage of a database older
 than v9.10, and its image has no shell and no `wget`, so the quadlet's health probe
