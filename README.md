@@ -384,7 +384,7 @@ workspace beside the Go module. It needs Node 24 and Bun 1.5.0 (pinned in
 ```sh
 bun install
 bun run landing:dev       # http://localhost:3200
-bun run landing:check     # format, lint, typecheck, dead code
+bun run landing:check     # format, lint, types, dead code, duplication
 bun run --cwd apps/landing playwright install chromium   # once per machine
 bun run landing:build && bun run landing:test:e2e   # Playwright + axe smoke
 ```

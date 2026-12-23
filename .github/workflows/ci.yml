@@ -302,9 +302,11 @@ jobs:
       - name: Lint
         run: bun run lint
       - name: Typecheck
-        run: bun run typecheck
+        run: bun run ts
       - name: Dead code
         run: bun run deadcode
+      - name: Duplication
+        run: bun run cpd
       - name: Production build
         run: bun run build
       - name: Install Chromium for the smoke suite

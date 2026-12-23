@@ -1,0 +1,10 @@
+{
+    "threshold": 0,
+    "reporters": ["console"],
+    "absolute": false,
+    "gitignore": true,
+    "minLines": 10,
+    "minTokens": 50,
+    "path": ["src"],
+    "pattern": "**/*.{ts,tsx}"
+}

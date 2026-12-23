@@ -1,5 +1,4 @@
 {
-    "$schema": "./node_modules/oxlint/configuration_schema.json",
     "plugins": ["typescript", "import", "promise", "node", "react", "jsx-a11y", "nextjs", "unicorn", "oxc"],
     "categories": {
         "correctness": "error",
@@ -21,21 +20,196 @@
             "rootDir": ["."]
         },
         "react": {
-            "linkComponents": [{ "name": "Link", "linkAttribute": "href" }],
+            "linkComponents": [
+                {
+                    "name": "Link",
+                    "linkAttribute": "href"
+                }
+            ],
             "version": "19.3"
         }
     },
     "ignorePatterns": [".next/**", "node_modules/**", "next-env.d.ts", "test-results/**", "playwright-report/**"],
     "rules": {
         "react/react-in-jsx-scope": "off",
-        "react/jsx-filename-extension": ["error", { "extensions": [".tsx"] }],
-        "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
-        "max-lines": ["error", { "max": 300, "skipBlankLines": true }],
-        "max-lines-per-function": "off",
+        "react/jsx-filename-extension": [
+            "error",
+            {
+                "allow": "as-needed",
+                "extensions": [".tsx"]
+            }
+        ],
+        "import/no-unassigned-import": [
+            "error",
+            {
+                "allow": ["**/*.css"]
+            }
+        ],
+        "max-lines": [
+            "error",
+            {
+                "max": 300,
+                "skipBlankLines": true
+            }
+        ],
+        "max-lines-per-function": [
+            "error",
+            {
+                "max": 80,
+                "skipBlankLines": true,
+                "skipComments": true
+            }
+        ],
         "typescript/no-explicit-any": "error",
         "typescript/consistent-type-imports": "error",
         "typescript/prefer-readonly-parameter-types": "off",
         "jsx-a11y/prefer-tag-over-role": "off",
-        "jsx-a11y/no-noninteractive-tabindex": ["error", { "tags": ["pre"] }]
-    }
+        "jsx-a11y/no-noninteractive-tabindex": [
+            "error",
+            {
+                "tags": ["pre"]
+            }
+        ],
+        "curly": ["error", "all"],
+        "default-case-last": "error",
+        "default-param-last": "error",
+        "guard-for-in": "error",
+        "import/first": "error",
+        "import/no-cycle": "error",
+        "import/no-mutable-exports": "error",
+        "logical-assignment-operators": "error",
+        "max-params": [
+            "error",
+            {
+                "max": 3
+            }
+        ],
+        "no-console": "error",
+        "no-empty": "error",
+        "no-labels": "error",
+        "no-nested-ternary": "error",
+        "no-proto": "error",
+        "no-return-assign": "error",
+        "no-sequences": "error",
+        "no-var": "error",
+        "object-shorthand": "error",
+        "prefer-const": "error",
+        "prefer-exponentiation-operator": "error",
+        "prefer-object-has-own": "error",
+        "prefer-object-spread": "error",
+        "prefer-rest-params": "error",
+        "prefer-spread": "error",
+        "react/button-has-type": "error",
+        "react/jsx-boolean-value": "error",
+        "react/jsx-fragments": "error",
+        "react/no-clone-element": "error",
+        "react/no-react-children": "error",
+        "react/prefer-function-component": "error",
+        "react/self-closing-comp": "error",
+        "typescript/array-type": [
+            "error",
+            {
+                "default": "array"
+            }
+        ],
+        "typescript/consistent-generic-constructors": "error",
+        "typescript/consistent-indexed-object-style": "error",
+        "typescript/consistent-type-assertions": [
+            "error",
+            {
+                "assertionStyle": "never"
+            }
+        ],
+        "typescript/consistent-type-definitions": ["error", "interface"],
+        "typescript/consistent-type-exports": "error",
+        "typescript/dot-notation": "error",
+        "typescript/no-empty-object-type": "error",
+        "typescript/no-namespace": "error",
+        "typescript/no-non-null-assertion": "error",
+        "typescript/no-unnecessary-condition": "error",
+        "typescript/no-unnecessary-qualifier": "error",
+        "typescript/no-unsafe-enum-assignment": "error",
+        "typescript/non-nullable-type-assertion-style": "error",
+        "typescript/prefer-destructuring": "error",
+        "typescript/prefer-find": "error",
+        "typescript/prefer-for-of": "error",
+        "typescript/prefer-optional-chain": "error",
+        "typescript/prefer-readonly": "error",
+        "typescript/prefer-reduce-type-parameter": "error",
+        "typescript/prefer-regexp-exec": "error",
+        "typescript/prefer-return-this-type": "error",
+        "typescript/prefer-string-starts-ends-with": "error",
+        "typescript/unified-signatures": "error",
+        "typescript/use-unknown-in-catch-callback-variable": "error",
+        "unicorn/catch-error-name": [
+            "error",
+            {
+                "name": "error"
+            }
+        ],
+        "unicorn/consistent-date-clone": "error",
+        "unicorn/consistent-existence-index-check": "error",
+        "unicorn/custom-error-definition": "error",
+        "unicorn/explicit-timer-delay": "error",
+        "unicorn/filename-case": [
+            "error",
+            {
+                "case": "kebabCase"
+            }
+        ],
+        "unicorn/no-document-cookie": "error",
+        "unicorn/no-magic-array-flat-depth": "error",
+        "unicorn/no-useless-collection-argument": "error",
+        "unicorn/no-useless-error-capture-stack-trace": "error",
+        "unicorn/prefer-array-index-of": "error",
+        "unicorn/prefer-default-parameters": "error",
+        "unicorn/prefer-logical-operator-over-ternary": "error",
+        "unicorn/prefer-modern-math-apis": "error",
+        "unicorn/prefer-negative-index": "error",
+        "unicorn/prefer-node-protocol": "error",
+        "unicorn/prefer-object-from-entries": "error",
+        "unicorn/prefer-response-static-json": "error",
+        "unicorn/require-array-join-separator": "error",
+        "unicorn/require-module-attributes": "error",
+        "import/no-default-export": "error",
+        "typescript/no-non-null-asserted-nullish-coalescing": "error",
+        "no-restricted-globals": [
+            "error",
+            {
+                "name": "Bun",
+                "message": "This code runs on Node."
+            }
+        ],
+        "no-restricted-imports": [
+            "error",
+            {
+                "patterns": [
+                    {
+                        "group": ["bun", "bun:*"],
+                        "message": "This code runs on Node."
+                    }
+                ]
+            }
+        ]
+    },
+    "overrides": [
+        {
+            "files": ["src/app/**", "*.config.{ts,mjs}"],
+            "rules": {
+                "import/no-default-export": "off"
+            }
+        },
+        {
+            "files": ["tests/**"],
+            "rules": {
+                "no-restricted-properties": [
+                    "error",
+                    {
+                        "property": "only",
+                        "message": "A focused test skips the others."
+                    }
+                ]
+            }
+        }
+    ]
 }

@@ -57,7 +57,9 @@ all changes as safety critical.
 - `tests/simulation`: deterministic simulation of the whole fleet (ADR 0031).
 - `docs/adr`: decisions that must be updated when architecture changes.
 - `apps/landing`: the Unyoke marketing site (Next.js, Bun workspace). It is
-  independent of the Go module; `make` never builds it and it never imports Go code.
+  independent of the Go module; `make` never builds it and it never imports Go code. Its
+  checks are `bun run landing:check` and, after `bun run landing:build`,
+  `bun run landing:test:e2e`.
 
 ## Agent inspection recipe
 

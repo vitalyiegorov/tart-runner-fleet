@@ -8,12 +8,13 @@
         "dev": "next dev --port 3200",
         "build": "next build",
         "start": "next start --port 3200",
-        "lint": "oxlint --type-aware --deny-warnings",
-        "fmt": "oxfmt",
-        "fmt:check": "oxfmt --check",
-        "typecheck": "next typegen && tsc6 --noEmit",
+        "lint": "bun lint --no-script --type-aware --deny-warnings",
+        "fmt": "bun fmt --no-script",
+        "fmt:check": "bun fmt --no-script --check",
+        "ts": "next typegen && bun check --no-script . .next/types",
         "deadcode": "knip",
-        "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run deadcode",
+        "cpd": "jscpd",
+        "check": "bun run fmt:check && bun run lint && bun run ts && bun run deadcode && bun run cpd",
         "test:e2e": "playwright test"
     },
     "dependencies": {
@@ -29,11 +30,9 @@
         "@types/node": "24.19.2",
         "@types/react": "19.3.0",
         "@types/react-dom": "19.3.0",
+        "jscpd": "5.4.4",
         "knip": "6.45.1",
-        "oxfmt": "0.78.0",
-        "oxlint": "1.93.0",
-        "oxlint-tsgolint": "7.0.2007",
         "tailwindcss": "4.3.5",
-        "typescript": "npm:@typescript/typescript6@6.0.2"
+        "typescript": "7.1.2"
     }
 }
