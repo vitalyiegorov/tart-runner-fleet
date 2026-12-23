@@ -2446,7 +2446,8 @@ test -f "$DATA/sqlite.db"
 test -f "$UNIT"
 mkdir "$BACKUP"
 systemctl --user stop tart-runner-fleet-actions-cache.service
-cp -a "$DATA"/sqlite.db* "$UNIT" "$BACKUP"/
+cp -a "$DATA"/sqlite.db* "$BACKUP"/
+cp -a "$UNIT" "$BACKUP"/
 install -m 0644 "$REPO/deploy/actions-cache/tart-runner-fleet-actions-cache.container" "$UNIT"
 systemctl --user daemon-reload
 systemctl --user start tart-runner-fleet-actions-cache.service
