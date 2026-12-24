@@ -808,10 +808,11 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 // container that is gone is success no matter which way it went. It is shared by
 // Delete and Reap because the difference between those verbs is entirely in the
 // evidence they demand beforehand, never in the removal itself.
+//
+// Only the caller's deadline bounds it, never CommandTimeout: killing a removal
+// makes the next podman process finish it under the storage lock (ADR 0107).
 func (a *Adapter) remove(ctx context.Context, op, name string, args ...string) error {
-	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
-	_, commandErr := a.runner().Run(commandCtx, args...)
-	cancel()
+	_, commandErr := a.runner().Run(ctx, args...)
 	if commandErr == nil {
 		return nil
 	}

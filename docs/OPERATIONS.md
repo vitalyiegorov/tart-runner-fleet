@@ -2408,6 +2408,12 @@ quoted string` and the server never stayed up on that node. A guest that cannot 
 server logs `Failed to restore` / `Failed to save` as warnings and runs cold; its
 artifact uploads do not touch the server.
 
+A health check that runs for minutes while the controller stops ticking is usually
+finishing a removal that was killed: it holds `storage.lock` (its PID is in
+`/proc/locks`) and deletes `~/.local/share/containers/storage/overlay/tempdirs`.
+Let it finish; killing it hands the same work to the next podman command
+([ADR 0107](adr/0107-a-container-removal-is-not-cut-short.md)).
+
 The gate judges a refusal before the cache server verifies the token, so it
 bounds what an unverified caller can cost it: a refused scope is quoted to at
 most 128 bytes, refusals are logged at most 60 a minute with the excess counted
