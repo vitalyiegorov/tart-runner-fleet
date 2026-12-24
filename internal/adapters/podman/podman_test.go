@@ -39,11 +39,14 @@ type fakePodman struct {
 	onFailure  func(*fakePodman)
 	info       string
 	infoError  error
+	// deadlines is the last deadline each verb ran under; zero is none.
+	deadlines map[string]time.Time
 }
 
 func newFakePodman() *fakePodman {
 	return &fakePodman{containers: map[string]string{}, images: map[string]string{},
-		labels: map[string]map[string]string{}, fail: map[string]error{}, inert: map[string]bool{}, info: rootlessInfo}
+		labels: map[string]map[string]string{}, fail: map[string]error{}, inert: map[string]bool{}, info: rootlessInfo,
+		deadlines: map[string]time.Time{}}
 }
 
 // with puts one container on the host in the given podman state, labelled as
@@ -63,11 +66,12 @@ func (f *fakePodman) foreign(name, state string) *fakePodman {
 	return f
 }
 
-func (f *fakePodman) Run(_ context.Context, args ...string) ([]byte, error) {
+func (f *fakePodman) Run(ctx context.Context, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.argv = append(f.argv, append([]string(nil), args...))
 	verb := args[0]
+	f.deadlines[verb], _ = ctx.Deadline()
 	if verb == "info" {
 		return []byte(f.info), f.infoError
 	}
@@ -1062,6 +1066,34 @@ func TestReap(t *testing.T) {
 				if got := commands[len(commands)-1]; got != testCase.wantVector {
 					t.Errorf("removal vector = %q, want %q", got, testCase.wantVector)
 				}
+			}
+		})
+	}
+}
+
+// TestARemovalKeepsItsCallersDeadline replays issue #568: a `podman rm` killed at
+// CommandTimeout left its layer half deleted, and the next podman process
+// finished the job while holding the storage lock every other one waits for.
+func TestARemovalKeepsItsCallersDeadline(t *testing.T) {
+	for verb, remove := range map[string]func(*Adapter, context.Context) error{
+		"Delete": func(a *Adapter, ctx context.Context) error { return a.Delete(ctx, "trf-small-abc", testOwnership) },
+		"Reap":   func(a *Adapter, ctx context.Context) error { return a.Reap(ctx, "trf-small-abc", testOwnership) },
+	} {
+		t.Run(verb, func(t *testing.T) {
+			host := newFakePodman().with("trf-small-abc", "exited")
+			adapter := adapterFor(host, ownedBy("trf-small-abc", testOwnership))
+			adapter.CommandTimeout = time.Minute
+			callers := time.Now().Add(time.Hour)
+			ctx, cancel := context.WithDeadline(context.Background(), callers)
+			defer cancel()
+			if err := remove(adapter, ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := host.deadlines["rm"]; !got.Equal(callers) {
+				t.Errorf("rm deadline = %v, want the caller's %v", got, callers)
+			}
+			if got := host.deadlines["ps"]; got.IsZero() || !got.Before(callers) {
+				t.Errorf("ps deadline = %v, want CommandTimeout to bound it", got)
 			}
 		})
 	}
