@@ -1092,7 +1092,7 @@ func TestARemovalKeepsItsCallersDeadline(t *testing.T) {
 			if got := host.deadlines["rm"]; !got.Equal(callers) {
 				t.Errorf("rm deadline = %v, want the caller's %v", got, callers)
 			}
-			if got := host.deadlines["ps"]; !got.Before(callers) {
+			if got := host.deadlines["ps"]; got.IsZero() || !got.Before(callers) {
 				t.Errorf("ps deadline = %v, want CommandTimeout to bound it", got)
 			}
 		})
