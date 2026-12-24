@@ -63,6 +63,22 @@ func TestShippedCacheSidecarHealthCheckNeedsNoQuoting(t *testing.T) {
 	}
 }
 
+// Replay of #573: v9.8.0 holds every upload part in memory, so ten parallel
+// saves reached 1506 MiB under the shipped 1536 MiB limit, and the kernel killed
+// the live server eight times in 40 minutes. Under the same load v9.10.0 peaked
+// at 367 MiB. A later pin must repeat that measurement, and v10 must also bring
+// its own probe: its image has no shell and no wget, so the shipped HealthCmd
+// would fail every time and HealthOnFailure=kill would restart it forever.
+func TestShippedCacheSidecarRunsTheImageMeasuredUnderItsMemoryLimit(t *testing.T) {
+	const measured = "ghcr.io/falcondev-oss/github-actions-cache-server@sha256:efa60df9a15f05402220400072f2f43813d6171deb28a70d7935b0126a2301c9"
+	if image := shippedCacheSidecarValue(t, "Image"); image != measured {
+		t.Errorf("cache sidecar image is %q, want the v9.10.0 index %q measured under its memory limit", image, measured)
+	}
+	if args := shippedCacheSidecarValue(t, "PodmanArgs"); args != "--memory=1536m --memory-swap=1536m --cpus=2" {
+		t.Errorf("cache sidecar limits %q differ from the ones the image was measured under", args)
+	}
+}
+
 // shippedCacheSidecarValue reads one key from the Quadlet unit the repository
 // actually ships, so a test cannot drift from a second copy of it.
 func shippedCacheSidecarValue(t *testing.T, key string) string {
