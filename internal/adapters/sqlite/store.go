@@ -140,11 +140,10 @@ func Open(ctx context.Context, path string, options ...Option) (*Store, error) {
 			return nil, fmt.Errorf("create sqlite directory: %w", err)
 		}
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := openConnection(path)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	db.SetMaxOpenConns(1)
 	store := &Store{db: db, clock: time.Now}
 	for _, option := range options {
 		option(store)
@@ -161,31 +160,28 @@ func Open(ctx context.Context, path string, options ...Option) (*Store, error) {
 	}
 	// Opened after Migrate so the schema and the file's persistent journal mode
 	// are already established; this connection only ever renews a lease.
-	if err := store.openLeaseConnection(ctx, path); err != nil {
+	if store.leaseDB, err = openConnection(path); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, fmt.Errorf("open sqlite lease connection: %w", err)
 	}
 	return store, nil
 }
 
-// openLeaseConnection gives the authority lease a connection of its own. The
-// per-connection pragmas are re-applied here because SQLite scopes them to a
-// connection: busy_timeout in particular, which is what bounds the wait when
-// this connection's UPDATE meets the scheduler's writer.
-func (s *Store) openLeaseConnection(ctx context.Context, path string) error {
-	db, err := sql.Open("sqlite", path)
+// openConnection opens the database with one connection. SQLite scopes these
+// settings to a connection, and database/sql replaces one whose statement was
+// interrupted, so they travel in the DSN: without busy_timeout a write fails as
+// soon as it meets another writer.
+func openConnection(path string) (*sql.DB, error) {
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	db, err := sql.Open("sqlite", path+separator+"_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)")
 	if err != nil {
-		return fmt.Errorf("open sqlite lease connection: %w", err)
+		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	for _, pragma := range []string{`PRAGMA synchronous=FULL`, `PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout=5000`} {
-		if _, err := db.ExecContext(ctx, pragma); err != nil {
-			_ = db.Close()
-			return fmt.Errorf("configure sqlite lease connection: %w", err)
-		}
-	}
-	s.leaseDB = db
-	return nil
+	return db, nil
 }
 
 func (s *Store) Close() error {
@@ -381,10 +377,8 @@ func insertOperation(ctx context.Context, tx *sql.Tx, operation operations.Opera
 }
 
 func (s *Store) Migrate(ctx context.Context) error {
-	for _, pragma := range []string{`PRAGMA journal_mode=WAL`, `PRAGMA synchronous=FULL`, `PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout=5000`} {
-		if _, err := s.dbExec(ctx, "migrate.pragma", pragma); err != nil {
-			return fmt.Errorf("configure sqlite: %w", err)
-		}
+	if _, err := s.dbExec(ctx, "migrate.pragma", `PRAGMA journal_mode=WAL`); err != nil {
+		return fmt.Errorf("configure sqlite: %w", err)
 	}
 	tx, err := s.beginTx(ctx, "migrate.begin")
 	if err != nil {

@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ type workerStore struct {
 	completeErr    error
 	retryErr       error
 	renewErr       error
+	renew          func(ctx context.Context, attempt int) error
 	claimLimit     int
 	completed      int
 	retried        int
@@ -26,8 +28,11 @@ type workerStore struct {
 	retryError     string
 }
 
-func (s *workerStore) Claim(_ context.Context, _ string, limit int, _ time.Time, _ time.Duration) ([]Operation, error) {
+func (s *workerStore) Claim(_ context.Context, _ string, limit int, now time.Time, leaseFor time.Duration) ([]Operation, error) {
 	s.claimLimit = limit
+	for index := range s.claimed {
+		s.claimed[index].LeaseUntil = now.Add(leaseFor)
+	}
 	return s.claimed, s.claimErr
 }
 
@@ -50,12 +55,15 @@ func (s *workerStore) Retry(_ context.Context, _, _, message string, available t
 	return s.retryErr
 }
 
-func (s *workerStore) RenewOperation(context.Context, string, string, time.Time, time.Duration) error {
+func (s *workerStore) RenewOperation(ctx context.Context, _, _ string, _ time.Time, _ time.Duration) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.renewed++
 	if s.renewed == 1 && s.renewedSignal != nil {
 		close(s.renewedSignal)
+	}
+	if s.renew != nil {
+		return s.renew(ctx, s.renewed)
 	}
 	return s.renewErr
 }
@@ -167,6 +175,150 @@ func TestWorkerRenewsLeaseAndFencesLostLease(t *testing.T) {
 	worker.Executors["run"] = ExecutorFunc(func(context.Context, Operation) error { <-store.renewedSignal; return nil })
 	if completed, err := worker.RunOnce(context.Background()); completed != 0 || !errors.Is(err, ErrLeaseLost) {
 		t.Fatalf("lost lease not fenced: %d %v", completed, err)
+	}
+}
+
+// renewalClock is the worker's time: every wait elapses at once and moves it.
+type renewalClock struct {
+	mutex sync.Mutex
+	at    time.Time
+	waits []time.Duration
+}
+
+func (c *renewalClock) now() time.Time {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.at
+}
+
+func (c *renewalClock) advance(elapsed time.Duration) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	c.at = c.at.Add(elapsed)
+}
+
+func (c *renewalClock) after(delay time.Duration) <-chan time.Time {
+	c.advance(delay)
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	c.waits = append(c.waits, delay)
+	fired := make(chan time.Time, 1)
+	fired <- c.at
+	return fired
+}
+
+// runUntil executes one operation that ends when finish closes, or fails with
+// its context, as a podman command does.
+func runUntil(store *workerStore, clock *renewalClock, finish <-chan struct{}) (int, error) {
+	store.claimed = []Operation{workerOperation("removal", "run")}
+	worker := Worker{Store: store, Owner: "worker", OperationDeadline: -1, Now: clock.now, After: clock.after,
+		Executors: map[string]Executor{"run": ExecutorFunc(func(ctx context.Context, _ Operation) error {
+			select {
+			case <-finish:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})}}
+	return worker.RunOnce(context.Background())
+}
+
+// Replays Omarchy, 2026-12-25 (issue #577): a container removal was killed long
+// before its deadline because one lease renewal failed on a stalled disk.
+func TestAFailedRenewalDoesNotEndAnOperationWhoseLeaseIsStillValid(t *testing.T) {
+	renewed := make(chan struct{})
+	store := &workerStore{}
+	store.renew = func(_ context.Context, attempt int) error {
+		if attempt < 3 {
+			return errors.New("database is locked")
+		}
+		if attempt == 3 {
+			close(renewed)
+		}
+		return nil
+	}
+	if completed, err := runUntil(store, &renewalClock{at: time.Unix(1000, 0)}, renewed); err != nil || completed != 1 {
+		t.Fatalf("operation ended by a renewal that could be retried: completed=%d err=%v", completed, err)
+	}
+}
+
+func TestAnOperationEndsBeforeALeaseItCannotRenewExpires(t *testing.T) {
+	busy := errors.New("database is locked")
+	start := time.Unix(1000, 0)
+	clock := &renewalClock{at: start}
+	completed, err := runUntil(&workerStore{renewErr: busy}, clock, nil)
+	if completed != 0 || !errors.Is(err, busy) {
+		t.Fatalf("unrenewable lease not fenced: completed=%d err=%v", completed, err)
+	}
+	if held := clock.now().Sub(start); held <= 40*time.Second || held >= time.Minute {
+		t.Fatalf("operation ended after %v, want late in its one-minute lease but inside it", held)
+	}
+	var reason interface{ FailureReason() string }
+	if !errors.As(err, &reason) || reason.FailureReason() != "operation_lease_renewal_failed" {
+		t.Fatalf("renewal failure is not attributable: %v", err)
+	}
+}
+
+// The store cannot return from a lock wait or a stalled fsync, so the operation
+// must end with its lease even though the renewal has not answered, and a
+// renewal that then succeeds is too late. The wall clock stands still here: a
+// step back must not hide why the operation ended.
+func TestAnOperationEndsWithItsLeaseWhileARenewalIsStuck(t *testing.T) {
+	ended := make(chan struct{})
+	store := &workerStore{claimed: []Operation{workerOperation("stuck", "run")}}
+	store.renew = func(context.Context, int) error {
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Error("operation outlived its lease")
+		}
+		return nil
+	}
+	start := time.Now()
+	worker := Worker{Store: store, Owner: "worker", LeaseFor: renewRetry + 100*time.Millisecond, RenewEvery: time.Millisecond, OperationDeadline: -1,
+		Now: func() time.Time { return start }, After: func(time.Duration) <-chan time.Time { return time.After(0) },
+		Executors: map[string]Executor{"run": ExecutorFunc(func(ctx context.Context, _ Operation) error {
+			select {
+			case <-ctx.Done():
+				close(ended)
+			case <-time.After(6 * time.Second):
+			}
+			return ctx.Err()
+		})}}
+	if completed, err := worker.RunOnce(context.Background()); completed != 0 || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("completed=%d err=%v", completed, err)
+	}
+}
+
+func TestALostLeaseIsNotRetried(t *testing.T) {
+	store := &workerStore{renewErr: ErrLeaseLost}
+	if completed, err := runUntil(store, &renewalClock{at: time.Unix(1000, 0)}, nil); completed != 0 || !errors.Is(err, ErrLeaseLost) || store.renewed != 1 {
+		t.Fatalf("lost lease: completed=%d attempts=%d err=%v", completed, store.renewed, err)
+	}
+}
+
+// The lease runs from when a renewal began, so a slow one brings the next closer.
+func TestASlowRenewalBringsTheNextOneCloser(t *testing.T) {
+	clock := &renewalClock{at: time.Unix(1000, 0)}
+	finish := make(chan struct{})
+	store := &workerStore{}
+	store.renew = func(_ context.Context, attempt int) error {
+		switch attempt {
+		case 1:
+			clock.advance(15 * time.Second)
+		case 2:
+			clock.advance(25 * time.Second)
+		case 3:
+			close(finish)
+		}
+		return nil
+	}
+	if completed, err := runUntil(store, clock, finish); err != nil || completed != 1 {
+		t.Fatalf("completed=%d err=%v", completed, err)
+	}
+	want := []time.Duration{20 * time.Second, 5 * time.Second, renewRetry}
+	if len(clock.waits) < len(want) || !slices.Equal(clock.waits[:len(want)], want) {
+		t.Fatalf("renewals waited %v, want %v first", clock.waits, want)
 	}
 }
 

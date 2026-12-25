@@ -1920,6 +1920,12 @@ A blocked plan is not a loop failure. Fail-closed admission on a stale or
 unavailable observation returns no error, so it is visible as a non-`ready` plan
 status and in `observations` rather than as a warning.
 
+On component `operations`, `operation_lease_renewal_failed` means that a running
+operation was ended because its lease was lost or could not be renewed in time.
+Its command was killed and the operation is retried; check disk stalls and host
+load ([ADR 0108](adr/0108-an-operation-outlives-a-failed-lease-renewal.md)). A
+killed container removal can hold podman's storage lock for minutes afterwards.
+
 The warning above is rate limited to one line per component and reason per
 minute, so it records *that* a loop is failing and never *how often*. Use the
 counter for that:

@@ -1736,7 +1736,7 @@ func (g *authorityLease) renew(ctx context.Context, after func(time.Duration) <-
 		if ctx.Err() != nil {
 			return
 		}
-		if !transientRenewFailure(err) || !renewRetryFits(g.now().UTC(), lease.ExpiresAt) {
+		if !operations.TransientRenewFailure(err) || !renewRetryFits(g.now().UTC(), lease.ExpiresAt) {
 			g.lose(err)
 			return
 		}
@@ -1758,13 +1758,6 @@ func nextRenewal(now, expiresAt time.Time) time.Duration {
 // scheduling an attempt that would land after expiry.
 func renewRetryFits(now, expiresAt time.Time) bool {
 	return now.Add(authorityLeaseRenewRetry).Before(expiresAt)
-}
-
-// transientRenewFailure separates "the renewal did not complete" from "the lease
-// is no longer ours". Only the latter is durable evidence of lost authority; the
-// former is an I/O outcome that the remaining TTL exists to absorb.
-func transientRenewFailure(err error) bool {
-	return !errors.Is(err, operations.ErrLeaseLost) && !errors.Is(err, operations.ErrInvalid)
 }
 
 func (g *authorityLease) Close() {

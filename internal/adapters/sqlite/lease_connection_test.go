@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"testing"
 	"time"
@@ -100,5 +102,27 @@ func TestLeaseLossIsStillDetectedOnItsOwnConnection(t *testing.T) {
 	// The first lease's token is now stale.
 	if _, err := store.RenewLease(ctx, lease, now.Add(time.Minute), 30*time.Second); !errors.Is(err, operations.ErrLeaseLost) {
 		t.Fatalf("RenewLease on a superseded lease = %v, want ErrLeaseLost", err)
+	}
+}
+
+// An interrupted statement makes database/sql replace the connection. The new one
+// must still wait for a lock and enforce foreign keys (issue #577).
+func TestAReplacementConnectionKeepsTheStoreSettings(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	for name, db := range map[string]*sql.DB{"shared": store.db, "lease": store.leaseDB} {
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatalf("%s connection: %v", name, err)
+		}
+		if err := conn.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(err, driver.ErrBadConn) {
+			t.Fatalf("discard %s connection: %v", name, err)
+		}
+		for pragma, want := range map[string]int{"busy_timeout": 5000, "foreign_keys": 1, "synchronous": 2} {
+			var got int
+			if err := db.QueryRowContext(ctx, "PRAGMA "+pragma).Scan(&got); err != nil || got != want {
+				t.Errorf("%s connection: %s=%d after replacement, want %d (err=%v)", name, pragma, got, want, err)
+			}
+		}
 	}
 }

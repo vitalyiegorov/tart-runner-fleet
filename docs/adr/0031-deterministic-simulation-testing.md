@@ -107,6 +107,9 @@ The code under test is production code, not a model of it:
   drain re-verifies its premise against the real durable adapters and aborts on
   contrary evidence, and GitHub refuses to deregister a runner that is EXECUTING
   a job -- the edge that makes a recovery drain a loop rather than a kill.
+  It does not run `operations.Worker`; a world of its own does, on the real store
+  through seeded disk stalls, for the lease rule of
+  [ADR 0108](0108-an-operation-outlives-a-failed-lease-renewal.md).
 - **Job duration.** Work runs for a configured number of ticks, and a trace may
   make a job outlive a recovery deadline. Until it could, no job ever did, and
   the whole abort class of ADR 0028 was unreachable.
