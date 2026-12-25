@@ -1916,15 +1916,15 @@ bug rather than the norm:
 | `plan_commit_rejected` | The durable layer refused the plan as malformed, e.g. an unknown profile, a drain of an instance whose durable state cannot be drained, or a write that violates a schema constraint. | Repeats every tick until the inputs change. Reconcile the inventory and configuration; this is not a database fault. Confirm with `scheduler_state.version` never advancing and `plans` gaining no row — see [ADR 0027](adr/0027-one-tick-admits-a-demand-once.md) and [ADR 0028](adr/0028-a-repeated-decision-is-a-new-attempt.md) for the two plans that reached production this way. |
 | `plan_invalid` | The scheduler could not form a usable plan, e.g. a live instance with an unrecognized platform. The durable write was never attempted. | Reconcile the inventory; this is not a database fault. |
 
+A blocked plan is not a loop failure. Fail-closed admission on a stale or
+unavailable observation returns no error, so it is visible as a non-`ready` plan
+status and in `observations` rather than as a warning.
+
 On component `operations`, `operation_lease_renewal_failed` means that a running
 operation was ended because its lease was lost or could not be renewed in time.
 Its command was killed and the operation is retried; check disk stalls and host
 load ([ADR 0108](adr/0108-an-operation-outlives-a-failed-lease-renewal.md)). A
 killed container removal can hold podman's storage lock for minutes afterwards.
-
-A blocked plan is not a loop failure. Fail-closed admission on a stale or
-unavailable observation returns no error, so it is visible as a non-`ready` plan
-status and in `observations` rather than as a warning.
 
 The warning above is rate limited to one line per component and reason per
 minute, so it records *that* a loop is failing and never *how often*. Use the
