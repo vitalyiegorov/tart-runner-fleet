@@ -24,15 +24,16 @@ The controller's authority lease had the same fault and retries since
 - A renewal that did not complete is tried again after two seconds while the lease
   is valid. A lost lease, or one that no further attempt could renew before it
   expires, ends the operation.
+- Each attempt may take only what is left of the lease.
 - The next renewal is due 20 seconds after the last successful one *began*, because
   the lease runs from there too. A slow commit no longer eats that margin.
 - The failure carries the reason `operation_lease_renewal_failed`.
 
 ## Consequences
 
-- An operation can run up to a minute after its last successful renewal, never
-  past the lease it holds, except while a single attempt is stuck in the store.
-  That exception is not new.
+- A failed renewal ends the operation later than before, at the latest when its
+  lease expires. Only an attempt inside a stalled `fsync`, which the store cannot
+  abandon, can delay that.
 - A disk that stalls for the whole lease still ends the operation.
 
 ## Rejected

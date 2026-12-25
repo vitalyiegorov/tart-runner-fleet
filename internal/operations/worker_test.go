@@ -17,7 +17,7 @@ type workerStore struct {
 	completeErr    error
 	retryErr       error
 	renewErr       error
-	renew          func(attempt int) error
+	renew          func(ctx context.Context, attempt int) error
 	claimLimit     int
 	completed      int
 	retried        int
@@ -52,7 +52,7 @@ func (s *workerStore) Retry(_ context.Context, _, _, message string, available t
 	return s.retryErr
 }
 
-func (s *workerStore) RenewOperation(context.Context, string, string, time.Time, time.Duration) error {
+func (s *workerStore) RenewOperation(ctx context.Context, _, _ string, _ time.Time, _ time.Duration) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.renewed++
@@ -60,7 +60,7 @@ func (s *workerStore) RenewOperation(context.Context, string, string, time.Time,
 		close(s.renewedSignal)
 	}
 	if s.renew != nil {
-		return s.renew(s.renewed)
+		return s.renew(ctx, s.renewed)
 	}
 	return s.renewErr
 }
@@ -225,7 +225,7 @@ func runUntil(store *workerStore, clock *renewalClock, finish <-chan struct{}) (
 func TestAFailedRenewalDoesNotEndAnOperationWhoseLeaseIsStillValid(t *testing.T) {
 	renewed := make(chan struct{})
 	store := &workerStore{}
-	store.renew = func(attempt int) error {
+	store.renew = func(_ context.Context, attempt int) error {
 		if attempt < 3 {
 			return errors.New("database is locked")
 		}
@@ -256,6 +256,23 @@ func TestAnOperationEndsBeforeALeaseItCannotRenewExpires(t *testing.T) {
 	}
 }
 
+// An attempt stuck in the store must not carry the operation past its lease.
+func TestARenewalAttemptIsBoundedByTheLeaseItRenews(t *testing.T) {
+	clock := &renewalClock{at: time.Unix(1000, 0)}
+	expires := clock.now().Add(time.Minute)
+	store := &workerStore{}
+	store.renew = func(ctx context.Context, attempt int) error {
+		deadline, bounded := ctx.Deadline()
+		if left := expires.Sub(clock.now()); !bounded || time.Until(deadline) > left {
+			t.Errorf("attempt %d may run until %v (bounded=%v) with %v of lease left", attempt, deadline, bounded, left)
+		}
+		return errors.New("database is locked")
+	}
+	if completed, err := runUntil(store, clock, nil); completed != 0 || err == nil {
+		t.Fatalf("completed=%d err=%v", completed, err)
+	}
+}
+
 func TestALostLeaseIsNotRetried(t *testing.T) {
 	store := &workerStore{renewErr: ErrLeaseLost}
 	if completed, err := runUntil(store, &renewalClock{at: time.Unix(1000, 0)}, nil); completed != 0 || !errors.Is(err, ErrLeaseLost) || store.renewed != 1 {
@@ -268,12 +285,12 @@ func TestASlowRenewalBringsTheNextOneCloser(t *testing.T) {
 	clock := &renewalClock{at: time.Unix(1000, 0)}
 	finish := make(chan struct{})
 	store := &workerStore{}
-	store.renew = func(attempt int) error {
+	store.renew = func(_ context.Context, attempt int) error {
 		switch attempt {
 		case 1:
 			clock.advance(15 * time.Second)
 		case 2:
-			clock.advance(45 * time.Second)
+			clock.advance(25 * time.Second)
 		case 3:
 			close(finish)
 		}

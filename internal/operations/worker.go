@@ -163,14 +163,16 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id st
 			return
 		case <-w.after(delay):
 		}
-		began := w.now()
-		err := w.Store.RenewOperation(context.WithoutCancel(ctx), id, w.Owner, began, w.leaseFor())
+		began, expires := w.now(), renewedAt.Add(w.leaseFor())
+		attempt, stopAttempt := context.WithTimeout(context.WithoutCancel(ctx), expires.Sub(began))
+		err := w.Store.RenewOperation(attempt, id, w.Owner, began, w.leaseFor())
+		stopAttempt()
 		if err == nil {
 			renewedAt = began
 			delay = w.untilRenewal(renewedAt)
 			continue
 		}
-		if !TransientRenewFailure(err) || !w.now().Add(renewRetry).Before(renewedAt.Add(w.leaseFor())) {
+		if !TransientRenewFailure(err) || !w.now().Add(renewRetry).Before(expires) {
 			cancel()
 			done <- renewalFailure{err}
 			return
