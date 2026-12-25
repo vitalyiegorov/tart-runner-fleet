@@ -168,15 +168,18 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, opera
 		// The store cannot return from a lock wait or a stalled fsync, so the
 		// deadline itself ends the operation.
 		stopExpiry := context.AfterFunc(attempt, cancel)
-		err := errors.Join(w.Store.RenewOperation(attempt, operation.ID, w.Owner, began, w.leaseFor()), attempt.Err())
-		stopExpiry()
+		err := w.Store.RenewOperation(attempt, operation.ID, w.Owner, began, w.leaseFor())
+		expired := !stopExpiry()
+		if expired {
+			err = errors.Join(err, attempt.Err())
+		}
 		stopAttempt()
 		if err == nil {
 			expires = began.Add(w.leaseFor())
 			delay = w.untilRenewal(expires)
 			continue
 		}
-		if !TransientRenewFailure(err) || !w.now().Add(renewRetry).Before(expires) {
+		if expired || !TransientRenewFailure(err) || !w.now().Add(renewRetry).Before(expires) {
 			cancel()
 			done <- renewalFailure{err}
 			return
@@ -186,9 +189,10 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, opera
 }
 
 // untilRenewal counts back from the expiry, so a slow commit brings the next
-// renewal closer instead of eating its margin.
+// renewal closer instead of eating its margin. The pause that remains lets an
+// operation that finished meanwhile stop the renewals first.
 func (w Worker) untilRenewal(expires time.Time) time.Duration {
-	return max(0, expires.Add(w.renewEvery()-w.leaseFor()).Sub(w.now()))
+	return max(renewRetry, expires.Add(w.renewEvery()-w.leaseFor()).Sub(w.now()))
 }
 
 func (w Worker) concurrency() int {

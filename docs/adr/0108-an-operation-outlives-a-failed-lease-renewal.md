@@ -36,7 +36,8 @@ The controller's authority lease had the same fault and retries since
 
 - A failed renewal ends the operation later than before, at the latest when its
   lease expires.
-- A disk that stalls for the whole lease still ends the operation.
+- A disk that stalls for the whole lease still ends the operation. One that had
+  just finished is then run again, which its idempotent effects allow.
 
 ## Rejected
 

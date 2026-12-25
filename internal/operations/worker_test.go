@@ -261,7 +261,8 @@ func TestAnOperationEndsBeforeALeaseItCannotRenewExpires(t *testing.T) {
 
 // The store cannot return from a lock wait or a stalled fsync, so the operation
 // must end with its lease even though the renewal has not answered, and a
-// renewal that then succeeds is too late.
+// renewal that then succeeds is too late. The wall clock stands still here: a
+// step back must not hide why the operation ended.
 func TestAnOperationEndsWithItsLeaseWhileARenewalIsStuck(t *testing.T) {
 	ended := make(chan struct{})
 	store := &workerStore{claimed: []Operation{workerOperation("stuck", "run")}}
@@ -273,7 +274,9 @@ func TestAnOperationEndsWithItsLeaseWhileARenewalIsStuck(t *testing.T) {
 		}
 		return nil
 	}
-	worker := Worker{Store: store, Owner: "worker", LeaseFor: 50 * time.Millisecond, OperationDeadline: -1,
+	start := time.Now()
+	worker := Worker{Store: store, Owner: "worker", LeaseFor: renewRetry + 100*time.Millisecond, RenewEvery: time.Millisecond, OperationDeadline: -1,
+		Now: func() time.Time { return start }, After: func(time.Duration) <-chan time.Time { return time.After(0) },
 		Executors: map[string]Executor{"run": ExecutorFunc(func(ctx context.Context, _ Operation) error {
 			select {
 			case <-ctx.Done():
@@ -313,7 +316,7 @@ func TestASlowRenewalBringsTheNextOneCloser(t *testing.T) {
 	if completed, err := runUntil(store, clock, finish); err != nil || completed != 1 {
 		t.Fatalf("completed=%d err=%v", completed, err)
 	}
-	want := []time.Duration{20 * time.Second, 5 * time.Second, 0}
+	want := []time.Duration{20 * time.Second, 5 * time.Second, renewRetry}
 	if len(clock.waits) < len(want) || !slices.Equal(clock.waits[:len(want)], want) {
 		t.Fatalf("renewals waited %v, want %v first", clock.waits, want)
 	}
