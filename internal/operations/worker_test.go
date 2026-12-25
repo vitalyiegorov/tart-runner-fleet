@@ -259,19 +259,30 @@ func TestAnOperationEndsBeforeALeaseItCannotRenewExpires(t *testing.T) {
 	}
 }
 
-// An attempt stuck in the store must not carry the operation past its lease.
-func TestARenewalAttemptIsBoundedByTheLeaseItRenews(t *testing.T) {
-	clock := &renewalClock{at: time.Unix(1000, 0)}
-	expires := clock.now().Add(time.Minute)
-	store := &workerStore{}
-	store.renew = func(ctx context.Context, attempt int) error {
-		deadline, bounded := ctx.Deadline()
-		if left := expires.Sub(clock.now()); !bounded || time.Until(deadline) > left {
-			t.Errorf("attempt %d may run until %v (bounded=%v) with %v of lease left", attempt, deadline, bounded, left)
+// The store cannot return from a lock wait or a stalled fsync, so the operation
+// must end with its lease even though the renewal has not answered, and a
+// renewal that then succeeds is too late.
+func TestAnOperationEndsWithItsLeaseWhileARenewalIsStuck(t *testing.T) {
+	ended := make(chan struct{})
+	store := &workerStore{claimed: []Operation{workerOperation("stuck", "run")}}
+	store.renew = func(context.Context, int) error {
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			t.Error("operation outlived its lease")
 		}
-		return errors.New("database is locked")
+		return nil
 	}
-	if completed, err := runUntil(store, clock, nil); completed != 0 || err == nil {
+	worker := Worker{Store: store, Owner: "worker", LeaseFor: 50 * time.Millisecond, OperationDeadline: -1,
+		Executors: map[string]Executor{"run": ExecutorFunc(func(ctx context.Context, _ Operation) error {
+			select {
+			case <-ctx.Done():
+				close(ended)
+			case <-time.After(6 * time.Second):
+			}
+			return ctx.Err()
+		})}}
+	if completed, err := worker.RunOnce(context.Background()); completed != 0 || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("completed=%d err=%v", completed, err)
 	}
 }

@@ -165,7 +165,11 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, opera
 		}
 		began := w.now()
 		attempt, stopAttempt := context.WithTimeout(context.WithoutCancel(ctx), expires.Sub(began))
-		err := w.Store.RenewOperation(attempt, operation.ID, w.Owner, began, w.leaseFor())
+		// The store cannot return from a lock wait or a stalled fsync, so the
+		// deadline itself ends the operation.
+		stopExpiry := context.AfterFunc(attempt, cancel)
+		err := errors.Join(w.Store.RenewOperation(attempt, operation.ID, w.Owner, began, w.leaseFor()), attempt.Err())
+		stopExpiry()
 		stopAttempt()
 		if err == nil {
 			expires = began.Add(w.leaseFor())
