@@ -60,8 +60,7 @@ func (w Worker) RunOnce(ctx context.Context) (int, error) {
 	if w.Store == nil || w.Owner == "" {
 		return 0, ErrInvalid
 	}
-	claimedAt := w.now()
-	claimed, err := w.Store.Claim(ctx, w.Owner, w.concurrency(), claimedAt, w.leaseFor())
+	claimed, err := w.Store.Claim(ctx, w.Owner, w.concurrency(), w.now(), w.leaseFor())
 	if err != nil {
 		return 0, err
 	}
@@ -74,7 +73,7 @@ func (w Worker) RunOnce(ctx context.Context) (int, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			done, err := w.runOperation(ctx, operation, claimedAt)
+			done, err := w.runOperation(ctx, operation)
 			mutex.Lock()
 			defer mutex.Unlock()
 			if done {
@@ -89,7 +88,7 @@ func (w Worker) RunOnce(ctx context.Context) (int, error) {
 	return completed, firstErr
 }
 
-func (w Worker) runOperation(parent context.Context, operation Operation, claimedAt time.Time) (bool, error) {
+func (w Worker) runOperation(parent context.Context, operation Operation) (bool, error) {
 	executor, ok := w.Executors[operation.Kind]
 	if !ok {
 		err := w.Store.Retry(context.WithoutCancel(parent), operation.ID, w.Owner, "unknown operation kind", w.now(), true)
@@ -106,7 +105,7 @@ func (w Worker) runOperation(parent context.Context, operation Operation, claime
 
 	stopRenewal := make(chan struct{})
 	renewalDone := make(chan error, 1)
-	go w.renewLease(ctx, cancel, operation.ID, claimedAt, stopRenewal, renewalDone)
+	go w.renewLease(ctx, cancel, operation, stopRenewal, renewalDone)
 	executionErr := executeSafely(ctx, executor, operation)
 	close(stopRenewal)
 	renewalErr := <-renewalDone
@@ -151,8 +150,9 @@ func executeSafely(ctx context.Context, executor Executor, operation Operation) 
 // complete is tried again while the lease is valid, because cancelling kills the
 // operation's running command; a lost lease, or one that no further attempt
 // could still renew, ends the operation (ADR 0108).
-func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id string, renewedAt time.Time, stop <-chan struct{}, done chan<- error) {
-	delay := w.untilRenewal(renewedAt)
+func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, operation Operation, stop <-chan struct{}, done chan<- error) {
+	expires := operation.LeaseUntil
+	delay := w.untilRenewal(expires)
 	for {
 		select {
 		case <-stop:
@@ -163,13 +163,13 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id st
 			return
 		case <-w.after(delay):
 		}
-		began, expires := w.now(), renewedAt.Add(w.leaseFor())
+		began := w.now()
 		attempt, stopAttempt := context.WithTimeout(context.WithoutCancel(ctx), expires.Sub(began))
-		err := w.Store.RenewOperation(attempt, id, w.Owner, began, w.leaseFor())
+		err := w.Store.RenewOperation(attempt, operation.ID, w.Owner, began, w.leaseFor())
 		stopAttempt()
 		if err == nil {
-			renewedAt = began
-			delay = w.untilRenewal(renewedAt)
+			expires = began.Add(w.leaseFor())
+			delay = w.untilRenewal(expires)
 			continue
 		}
 		if !TransientRenewFailure(err) || !w.now().Add(renewRetry).Before(expires) {
@@ -181,10 +181,10 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id st
 	}
 }
 
-// untilRenewal counts from when the last renewal began, as the lease does, so a
-// slow commit brings the next renewal closer instead of eating its margin.
-func (w Worker) untilRenewal(renewedAt time.Time) time.Duration {
-	return max(0, renewedAt.Add(w.renewEvery()).Sub(w.now()))
+// untilRenewal counts back from the expiry, so a slow commit brings the next
+// renewal closer instead of eating its margin.
+func (w Worker) untilRenewal(expires time.Time) time.Duration {
+	return max(0, expires.Add(w.renewEvery()-w.leaseFor()).Sub(w.now()))
 }
 
 func (w Worker) concurrency() int {

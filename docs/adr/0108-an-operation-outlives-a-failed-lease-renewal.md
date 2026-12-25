@@ -24,16 +24,21 @@ The controller's authority lease had the same fault and retries since
 - A renewal that did not complete is tried again after two seconds while the lease
   is valid. A lost lease, or one that no further attempt could renew before it
   expires, ends the operation.
-- Each attempt may take only what is left of the lease.
+- Each attempt may take only what is left of the lease. Ending one can make
+  `database/sql` replace the store's connection, so the settings SQLite keeps per
+  connection now travel in the DSN.
 - The next renewal is due 20 seconds after the last successful one *began*, because
   the lease runs from there too. A slow commit no longer eats that margin.
 - The failure carries the reason `operation_lease_renewal_failed`.
 
 ## Consequences
 
-- A failed renewal ends the operation later than before, at the latest when its
-  lease expires. Only an attempt inside a stalled `fsync`, which the store cannot
-  abandon, can delay that.
+- A failed renewal ends the operation later than before, normally by the time its
+  lease expires. An attempt that is waiting for a lock (up to the five-second
+  `busy_timeout`) or inside a stalled `fsync` cannot be abandoned and delays that.
+  This fences nothing less: the worker claims again only after its whole batch has
+  ended, and the kernel lock excludes another controller
+  ([ADR 0106](0106-the-kernel-decides-who-is-the-controller.md)).
 - A disk that stalls for the whole lease still ends the operation.
 
 ## Rejected

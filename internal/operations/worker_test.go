@@ -28,8 +28,11 @@ type workerStore struct {
 	retryError     string
 }
 
-func (s *workerStore) Claim(_ context.Context, _ string, limit int, _ time.Time, _ time.Duration) ([]Operation, error) {
+func (s *workerStore) Claim(_ context.Context, _ string, limit int, now time.Time, leaseFor time.Duration) ([]Operation, error) {
 	s.claimLimit = limit
+	for index := range s.claimed {
+		s.claimed[index].LeaseUntil = now.Add(leaseFor)
+	}
 	return s.claimed, s.claimErr
 }
 
