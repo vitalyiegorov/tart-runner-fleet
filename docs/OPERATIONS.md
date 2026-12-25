@@ -1832,6 +1832,12 @@ fleet status --endpoint "unix://$ROOT/state/fleetd.sock" --output json |
 | `queue_observation_failed` / `queue_observation_stale` | The REST queue inventory is unavailable or aged out for a reason that is neither a rate limit nor a GitHub 5xx (those carry `rate_limited` and `server_error` on the same `github-rest-*` observation). Each request has its own `githubTimeoutSeconds`; the refresh as a whole does not, so a burst of active runs makes it longer, not failed ([ADR 0088](adr/0088-a-slow-rest-inventory-degrades-its-scope-not-the-node.md)). | Check API reachability and the App's Actions permission. |
 | `queue_reconcile_failed` | The REST queue snapshot could not be persisted. | Check the database and disk. |
 
+On component `operations`, `operation_lease_renewal_failed` means that a running
+operation was ended because its lease was lost or could not be renewed in time.
+Its command was killed and the operation is retried; check disk stalls and host
+load ([ADR 0108](adr/0108-an-operation-outlives-a-failed-lease-renewal.md)). A
+killed container removal can hold podman's storage lock for minutes afterwards.
+
 The rate-limited `component loop failure` warning now carries the same
 `reason=` attribute, so stderr and the admin API agree. It names the component
 and nothing else, so a second, binding-scoped warning names the binding:

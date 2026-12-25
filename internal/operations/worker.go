@@ -12,6 +12,24 @@ func errorsJoin(executionErr, storeErr error) error {
 	return errors.Join(fmt.Errorf("execution failed: %w", executionErr), fmt.Errorf("persist retry: %w", storeErr))
 }
 
+// renewRetry paces another attempt after a renewal that did not complete.
+const renewRetry = 2 * time.Second
+
+// renewalFailure is why an operation was ended without its own error. It gives
+// that end a reason: without one it reached the log unattributed (issue #577).
+type renewalFailure struct{ error }
+
+func (e renewalFailure) Unwrap() error { return e.error }
+
+func (renewalFailure) FailureReason() string { return "operation_lease_renewal_failed" }
+
+// TransientRenewFailure separates "the renewal did not complete" from "the lease
+// is no longer ours". Only the latter is durable evidence that it was lost; the
+// former is an I/O outcome that the lease's remaining validity exists to absorb.
+func TransientRenewFailure(err error) bool {
+	return !errors.Is(err, ErrLeaseLost) && !errors.Is(err, ErrInvalid)
+}
+
 type Executor interface {
 	Execute(context.Context, Operation) error
 }
@@ -42,7 +60,8 @@ func (w Worker) RunOnce(ctx context.Context) (int, error) {
 	if w.Store == nil || w.Owner == "" {
 		return 0, ErrInvalid
 	}
-	claimed, err := w.Store.Claim(ctx, w.Owner, w.concurrency(), w.now(), w.leaseFor())
+	claimedAt := w.now()
+	claimed, err := w.Store.Claim(ctx, w.Owner, w.concurrency(), claimedAt, w.leaseFor())
 	if err != nil {
 		return 0, err
 	}
@@ -55,7 +74,7 @@ func (w Worker) RunOnce(ctx context.Context) (int, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			done, err := w.runOperation(ctx, operation)
+			done, err := w.runOperation(ctx, operation, claimedAt)
 			mutex.Lock()
 			defer mutex.Unlock()
 			if done {
@@ -70,7 +89,7 @@ func (w Worker) RunOnce(ctx context.Context) (int, error) {
 	return completed, firstErr
 }
 
-func (w Worker) runOperation(parent context.Context, operation Operation) (bool, error) {
+func (w Worker) runOperation(parent context.Context, operation Operation, claimedAt time.Time) (bool, error) {
 	executor, ok := w.Executors[operation.Kind]
 	if !ok {
 		err := w.Store.Retry(context.WithoutCancel(parent), operation.ID, w.Owner, "unknown operation kind", w.now(), true)
@@ -87,7 +106,7 @@ func (w Worker) runOperation(parent context.Context, operation Operation) (bool,
 
 	stopRenewal := make(chan struct{})
 	renewalDone := make(chan error, 1)
-	go w.renewLease(ctx, cancel, operation.ID, stopRenewal, renewalDone)
+	go w.renewLease(ctx, cancel, operation.ID, claimedAt, stopRenewal, renewalDone)
 	executionErr := executeSafely(ctx, executor, operation)
 	close(stopRenewal)
 	renewalErr := <-renewalDone
@@ -128,7 +147,12 @@ func executeSafely(ctx context.Context, executor Executor, operation Operation) 
 	return executor.Execute(ctx, operation)
 }
 
-func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id string, stop <-chan struct{}, done chan<- error) {
+// renewLease keeps the operation's lease until stop. A renewal that did not
+// complete is tried again while the lease is valid, because cancelling kills the
+// operation's running command; a lost lease, or one that no further attempt
+// could still renew, ends the operation (ADR 0108).
+func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id string, renewedAt time.Time, stop <-chan struct{}, done chan<- error) {
+	delay := w.untilRenewal(renewedAt)
 	for {
 		select {
 		case <-stop:
@@ -137,14 +161,28 @@ func (w Worker) renewLease(ctx context.Context, cancel context.CancelFunc, id st
 		case <-ctx.Done():
 			done <- nil
 			return
-		case <-w.after(w.renewEvery()):
-			if err := w.Store.RenewOperation(context.WithoutCancel(ctx), id, w.Owner, w.now(), w.leaseFor()); err != nil {
-				cancel()
-				done <- err
-				return
-			}
+		case <-w.after(delay):
 		}
+		began := w.now()
+		err := w.Store.RenewOperation(context.WithoutCancel(ctx), id, w.Owner, began, w.leaseFor())
+		if err == nil {
+			renewedAt = began
+			delay = w.untilRenewal(renewedAt)
+			continue
+		}
+		if !TransientRenewFailure(err) || !w.now().Add(renewRetry).Before(renewedAt.Add(w.leaseFor())) {
+			cancel()
+			done <- renewalFailure{err}
+			return
+		}
+		delay = renewRetry
 	}
+}
+
+// untilRenewal counts from when the last renewal began, as the lease does, so a
+// slow commit brings the next renewal closer instead of eating its margin.
+func (w Worker) untilRenewal(renewedAt time.Time) time.Duration {
+	return max(0, renewedAt.Add(w.renewEvery()).Sub(w.now()))
 }
 
 func (w Worker) concurrency() int {
