@@ -12,7 +12,7 @@
     font-weight: 680;
     font-variation-settings: 'opsz' 96;
     line-height: 1.02;
-    letter-spacing: -0.012em;
+    letter-spacing: 0.004em;
     text-wrap: balance;
 }
 
@@ -290,11 +290,11 @@
 .closing-title {
     max-width: 9ch;
     font-family: var(--font-display);
-    font-size: clamp(3.4rem, 1.5rem + 7.4vw, 8.5rem);
+    font-size: clamp(3.2rem, 1.6rem + 5.4vw, 7rem);
     font-weight: 680;
     font-variation-settings: 'opsz' 96;
-    line-height: 0.95;
-    letter-spacing: -0.02em;
+    line-height: 1;
+    letter-spacing: 0;
 }
 
 .closing-take {
@@ -408,8 +408,10 @@
     }
 }
 
-.your-line-copy:hover {
-    background: #e2f3ec;
+@media (hover: hover) {
+    .your-line-copy:hover {
+        background: #e2f3ec;
+    }
 }
 
 @media (prefers-reduced-motion: no-preference) {

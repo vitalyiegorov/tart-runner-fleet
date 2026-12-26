@@ -146,9 +146,12 @@
     transition: background 160ms ease-out;
 }
 
-.button-solid:hover {
-    background: var(--fg);
-    color: var(--bg);
+/* A tap leaves a phone "hovering", and the button would stay in that colour. */
+@media (hover: hover) {
+    .button-solid:hover {
+        background: var(--fg);
+        color: var(--bg);
+    }
 }
 
 .link-line {

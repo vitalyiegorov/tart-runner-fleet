@@ -25,7 +25,7 @@ const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 const DAY: Vec3 = [0.0844, 0.6724, 0.4508];
 const NIGHT: Vec3 = [0, 0.0843, 0.0497];
 
-const WIDE: Shot = { target: [0, 0.6, 0], width: 20.5, height: 17.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72 };
+const WIDE: Shot = { target: [0, 1.1, 0], width: 20.5, height: 18.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72 };
 const TALL: Shot = { ...WIDE, target: [0, 1, 0], width: 21.5, height: 19.5 };
 
 const posesAt = (own: Shape, seconds: number): readonly Pose[] => {
@@ -40,7 +40,7 @@ const posesAt = (own: Shape, seconds: number): readonly Pose[] => {
 
 const viewOf = ({ aspect, isTall, pointer }: Encore): View => {
     const shot = isTall ? TALL : WIDE;
-    const room = isTall ? { x: 0, y: 0, halfWidth: 1, halfHeight: 1 } : { x: 0.43, y: 0.05, halfWidth: 0.55, halfHeight: 0.8 };
+    const room = isTall ? { x: 0, y: 0, halfWidth: 1, halfHeight: 1 } : { x: 0.45, y: 0.02, halfWidth: 0.53, halfHeight: 0.8 };
     return aim({ ...shot, azimuth: shot.azimuth + pointer[0] * 0.09, elevation: shot.elevation - pointer[1] * 0.05 }, room, aspect);
 };
 

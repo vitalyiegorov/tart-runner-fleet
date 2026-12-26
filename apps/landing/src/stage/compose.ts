@@ -104,6 +104,20 @@ const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): read
     return [blendShots(blendShots(near, far, amount), FOLD, close), blendRooms(rooms[from] ?? open, rooms[to] ?? open, amount)];
 };
 
+/** From above, a sheet over the mat would hide it, so the waiting ones hang beyond its far corner. */
+const step = (poses: readonly Pose[], aside: number): readonly Pose[] => {
+    poses.forEach(entry => {
+        const wait = aside * ramp(entry.y, 2.4, 5);
+        entry.x -= wait * 2;
+        entry.z -= wait * 2.3;
+        const size = 1 - wait * 0.26;
+        entry.width *= size;
+        entry.height *= size;
+        entry.depth *= size;
+    });
+    return poses;
+};
+
 /** Everything the page shows at one scroll position and one moment, as plain data. */
 export const compose = (moment: Moment): Frame => {
     const { progress, seconds, night, pointer, measure } = moment;
@@ -119,7 +133,7 @@ export const compose = (moment: Moment): Frame => {
     const clock = storyClock(progress);
     const poses = [
         ...lift(loopJobs(seconds + HERO_START), seconds + HERO_START, ramp(progress, 0.08, 0.7)),
-        ...pose(storyJobs(moment.own), clock),
+        ...step(pose(storyJobs(moment.own), clock), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.1, 3.5))),
         ...guestPoses(show, secondX, seconds),
         ...parcelPoses(drawer, secondX),
         ...lift(moment.queue, seconds, 1 - ramp(progress, 5.4, 5.9))

@@ -34,6 +34,9 @@ export const QueueDemo = () => {
         <div className="queue">
             <YourSize />
             <div className="queue-controls">
+                <p role="status" className="queue-status">
+                    {explain(reading)}
+                </p>
                 <button
                     type="button"
                     className="button-solid w-full justify-center"
@@ -54,9 +57,6 @@ export const QueueDemo = () => {
                 <p className="queue-gauges">
                     <b>{usage.cpu}</b> of {HOST.cpu} CPUs, <b>{usage.memory}</b> of {HOST.memory} GiB, <b>{usage.slots}</b> of {HOST.slots}{' '}
                     jobs
-                </p>
-                <p role="status" className="queue-status">
-                    {explain(reading)}
                 </p>
             </div>
         </div>

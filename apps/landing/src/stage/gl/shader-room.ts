@@ -59,7 +59,7 @@ float cut(vec3 n) {
     if (front > 0.9) {
         vec2 uv = vec2(along + 2.3, -1.4 - vLocal.y) / 6.2 + vec2(0.5, 0.453);
         if (abs(uv.x - 0.5) > 0.42 || abs(uv.y - 0.453) > 0.12) return 1.0;
-        return 1.0 - 0.62 * texture(uPrint, (vec2(mod(mod(uName, 32.0), 4.0), floor(mod(uName, 32.0) / 4.0)) + uv) / vec2(4.0, 5.0)).r;
+        return 1.0 - 0.85 * texture(uPrint, (vec2(mod(mod(uName, 32.0), 4.0), floor(mod(uName, 32.0) / 4.0)) + uv) / vec2(4.0, 5.0)).r;
     }
     if (flank > 0.9 && along > -0.4 && along < 5.2) {
         vec2 at = vec2(mod(along, 0.4) - 0.2, vLocal.y + 1.4);

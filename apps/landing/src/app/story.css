@@ -54,7 +54,7 @@
     font-weight: 680;
     font-variation-settings: 'opsz' 96;
     line-height: 1.02;
-    letter-spacing: -0.012em;
+    letter-spacing: 0.004em;
     text-wrap: balance;
 }
 
@@ -151,8 +151,8 @@
             animation-range:
                 entry 40% entry 100%,
                 exit 0% exit 60%,
-                entry 48% entry 57%,
-                exit 39% exit 48%;
+                entry 48% entry 52%,
+                exit 44% exit 48%;
         }
 
         .story[data-live] .scene-hero .scene-copy {
@@ -465,7 +465,7 @@ body:has(.story[data-live]) .motion-switch {
 
 .queue-status {
     min-height: 2lh;
-    margin-top: 0.85rem;
+    margin-block: 0.75rem 0.5rem;
     line-height: 1.5;
     text-wrap: pretty;
 }
@@ -516,6 +516,19 @@ body:has(.story[data-live]) .motion-switch {
     fill: #ffdf9e;
     stroke: #8a4a10;
     stroke-width: 0.05;
+}
+
+.plan-logo {
+    fill: #e9f5ef;
+}
+
+.plan-mark {
+    fill: #d6f0e4;
+    font-family: var(--font-mono);
+    font-size: 0.55px;
+    font-weight: 600;
+    text-anchor: middle;
+    dominant-baseline: central;
 }
 
 .plan-name {

@@ -10,6 +10,7 @@ import { GIB_PER_UNIT } from '@/stage/shapes';
 /** The printable area of an A4 page on its side with a 12 mm margin, less the line of text under the net. */
 const PAGE = { width: 273, height: 172 };
 const TAB = 9;
+const TURNS: Readonly<Record<string, number>> = { back: 180, left: 90, right: -90, front: 0 };
 
 interface Panel {
     readonly key: string;
@@ -61,6 +62,18 @@ const foldsOf = (lid: Panel, walls: readonly Panel[], base: Panel): string =>
         `M${base.x} ${base.y}h${base.width}v${base.height}h${-base.width}z`
     ].join('');
 
+/** The same register marks as on the live lid, a fixed step in from its corners. */
+const registerOf = ({ x, y, width, height }: Panel): string => {
+    const inset = Math.min(width, height) * 0.115;
+    const arm = inset * 0.3;
+    return [x + inset, x + width - inset]
+        .flatMap(left => [y + inset, y + height - inset].map(top => `M${left - arm} ${top}h${2 * arm}M${left} ${top - arm}v${2 * arm}`))
+        .join('');
+};
+
+/** Each wall hangs from the lid by another edge, so its text is turned to read upright once it is folded down. */
+const upright = (wall: string, x: number, y: number) => `rotate(${TURNS[wall] ?? 0} ${x} ${y})`;
+
 /** Only on paper: the reader's box as a net to cut out, fold and glue. */
 export const CutOut = () => {
     const { draft } = useReading();
@@ -85,6 +98,7 @@ export const CutOut = () => {
                 ))}
                 <path d={foldsOf(lid, walls, base)} className="cut-out-crease" />
                 <path d={foldsOf(lid, walls, base)} className="cut-out-fold" />
+                <path d={registerOf(lid)} className="cut-out-panel" />
                 <g transform={along(centre, middle)}>
                     <text x={centre} y={middle} fontSize={size} className="cut-out-name">
                         {draft.name}
@@ -98,7 +112,7 @@ export const CutOut = () => {
                         key={key}
                         x={x + width / 2}
                         y={y + height / 2}
-                        transform={along(x + width / 2, y + height / 2)}
+                        transform={upright(key, x + width / 2, y + height / 2)}
                         fontSize={Math.min(Math.max(width, height) / 14, Math.min(width, height) * 0.3)}
                         className="cut-out-line"
                     >

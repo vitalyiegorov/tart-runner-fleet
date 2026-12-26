@@ -1,13 +1,17 @@
 'use client';
 
+import { Fragment } from 'react';
+
 import type { Shape } from '@/stage/shapes';
 import type { ReactNode } from 'react';
 
+import { MARK_BAR, MARK_U } from '@/components/brand';
 import { useReading } from '@/lib/use-reading';
 import { FIRST_READING, missing } from '@/stage/playground';
 import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
 
 const SIDE = HOST.cpu;
+const MARKS = Array.from({ length: SIDE }, (_, index) => index + 1);
 const LINES = Array.from({ length: SIDE + 1 }, (_, line) => `M${line} 0V${SIDE}M0 ${line}H${SIDE}`).join('');
 
 /** The mat from above, with boxes corner to corner. */
@@ -25,8 +29,23 @@ const Plan = ({ holding, children }: { holding: readonly Shape[]; children?: Rea
     return (
         <div className="still plan" aria-hidden="true">
             <svg viewBox="-1.2 -5 19 19" className="size-full">
-                <rect x={-0.8} y={-0.8} width={SIDE + 1.6} height={SIDE + 1.6} rx={1.1} className="plan-mat" />
+                <rect x={-0.8} y={-0.8} width={SIDE + 2} height={SIDE + 2} rx={1.1} className="plan-mat" />
                 <path d={LINES} className="plan-lines" />
+                {MARKS.map(mark => (
+                    <Fragment key={mark}>
+                        <text x={mark - 0.5} y={SIDE + 0.55} className="plan-mark">
+                            {mark}
+                        </text>
+                        <text x={SIDE + 0.55} y={SIDE - mark + 0.5} className="plan-mark">
+                            {mark * GIB_PER_UNIT}
+                        </text>
+                    </Fragment>
+                ))}
+                <path
+                    d={`${MARK_U} ${MARK_BAR}`}
+                    transform={`translate(${SIDE - 2.6} ${SIDE - 2.6}) scale(${2 / 64})`}
+                    className="plan-logo"
+                />
                 {boxes.map(({ shape, x, y, depth }) => (
                     <g key={x}>
                         <rect x={x} y={y} width={shape.cpu} height={depth} className="plan-box" />
