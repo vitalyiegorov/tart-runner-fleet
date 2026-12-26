@@ -386,7 +386,7 @@
     display: none;
 }
 
-body:has(.story[data-wait]) .motion-switch {
+body:has(.story:not([data-still])) .motion-switch {
     display: grid;
 }
 
@@ -543,8 +543,9 @@ body:has(.story[data-wait]) .motion-switch {
     color: var(--fg-muted);
 }
 
-/* Nothing here answers without a script, so only the printed plan is shown. */
+/* No button on the page answers without a script, so only what is printed is shown. */
 @media (scripting: none) {
+    button,
     .queue-controls,
     .steppers {
         display: none;

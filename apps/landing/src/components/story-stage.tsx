@@ -3,13 +3,16 @@
 import { useEffect, useRef } from 'react';
 
 import { playground } from '@/lib/demo';
+import { keepPlace } from '@/lib/place';
 
+const PULSE = 0.25;
 const STILL = '(prefers-reduced-motion: reduce)';
 
 /** Keeps the queue moving for readers who see the printed scenes instead of the live one. */
-const runUnseen = () => {
-    playground.tick(performance.now() / 1000);
-};
+const runUnseen = () =>
+    setInterval(() => {
+        playground.tick(PULSE);
+    }, PULSE * 1000);
 
 /** The live picture behind the story. Everything it needs is loaded after the page is readable. */
 export const StoryStage = () => {
@@ -20,7 +23,7 @@ export const StoryStage = () => {
         const story = canvas?.closest<HTMLElement>('.story');
         const closing = document.querySelector<HTMLElement>('.closing-machine');
         if (canvas === null || story === null || story === undefined || closing === null || window.matchMedia(STILL).matches) {
-            const timer = setInterval(runUnseen, 250);
+            const timer = runUnseen();
             return () => {
                 clearInterval(timer);
             };
@@ -37,11 +40,13 @@ export const StoryStage = () => {
         const giveUp = () => {
             if (!signal.aborted) {
                 abort.abort();
-                delete story.dataset.live;
-                delete story.dataset.wait;
-                delete closing.dataset.live;
-                story.dataset.still = '';
-                timer = setInterval(runUnseen, 250);
+                keepPlace(() => {
+                    delete story.dataset.live;
+                    delete story.dataset.wait;
+                    delete closing.dataset.live;
+                    story.dataset.still = '';
+                });
+                timer = runUnseen();
             }
         };
         canvas.addEventListener('webglcontextlost', giveUp, { signal });

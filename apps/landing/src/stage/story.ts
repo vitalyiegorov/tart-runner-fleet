@@ -10,6 +10,9 @@ import { storyStep } from './story-clock';
 import type { Gaze } from './gaze';
 import type { Places } from './hang';
 import type { Playground } from './playground';
+import type { Stage } from './stage';
+
+import { keepPlace } from '@/lib/place';
 
 export interface StoryOptions extends Places {
     readonly canvas: HTMLCanvasElement;
@@ -43,7 +46,7 @@ const markSteps = (steps: readonly Element[], progress: number) => {
 };
 
 /** Wires the loop to what can start, stop or resize it. */
-const listen = ({ story, closing, canvas, signal }: StoryOptions, { wake, rest, refit }: Loop) => {
+const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { wake, rest, refit }: Loop) => {
     const sizes = new ResizeObserver(refit);
     const sight = new IntersectionObserver(() => {
         if (spotNow({ story, closing }) === 'none') {
@@ -53,6 +56,7 @@ const listen = ({ story, closing, canvas, signal }: StoryOptions, { wake, rest, 
         }
     });
     const theme = new MutationObserver(wake);
+    const leaveQueue = playground.subscribe(wake);
     sizes.observe(canvas);
     sizes.observe(story);
     sight.observe(story);
@@ -63,31 +67,19 @@ const listen = ({ story, closing, canvas, signal }: StoryOptions, { wake, rest, 
     document.addEventListener('visibilitychange', wake, { signal });
     signal.addEventListener('abort', () => {
         rest();
+        leaveQueue();
         sizes.disconnect();
         sight.disconnect();
         theme.disconnect();
     });
 };
 
-/** The section the reader came for, or the one they had scrolled to by now. */
-const findPlace = (): Element | undefined => {
-    const target = document.querySelector(':target');
-    const [visit] = performance.getEntriesByType('navigation');
-    const isFresh = visit instanceof PerformanceNavigationTiming && visit.type === 'navigate';
-    if (target !== null && isFresh) {
-        return target;
-    }
-    const sections = [...document.querySelectorAll('main section')];
-    return window.scrollY > 0 ? sections.findLast(section => section.getBoundingClientRect().top < window.innerHeight / 2) : undefined;
-};
-
-/** The live scenes are taller than the printed ones, so the reader is put back in their place. */
 const goLive = ({ story, closing }: Places) => {
-    const place = findPlace();
-    story.dataset.live = '';
-    delete story.dataset.still;
-    closing.dataset.live = '';
-    place?.scrollIntoView({ behavior: 'instant' });
+    keepPlace(() => {
+        story.dataset.live = '';
+        delete story.dataset.still;
+        closing.dataset.live = '';
+    });
 };
 
 const followPointer = (gaze: Gaze, signal: AbortSignal) => {
@@ -102,35 +94,12 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
     );
 };
 
-export const runStory = (options: StoryOptions) => {
-    const { story, closing, canvas, playground, signal } = options;
-    const stage = createStage(canvas);
-    const steps = [...story.querySelectorAll('.steps li')];
-    const gaze = createGaze();
-    let measure = measureStory(story, canvas.clientHeight);
+/** Fits the picture to its canvas, and makes it coarser while the machine cannot keep up. */
+const createSize = (canvas: HTMLCanvasElement, stage: Stage) => {
     const least = Math.min(window.devicePixelRatio, MIN_RATIO);
     let ratio = Math.min(Math.max(window.devicePixelRatio, MIN_RATIO), MAX_RATIO);
-    let frame = 0;
-    let last = 0;
     let slow = 0;
-    let seconds = 0;
-    let own = playground.read().draft;
-    let encoreFrom = 0;
-    let spot = spotNow(options);
-
-    const draw = () => {
-        const aspect = canvas.clientWidth / canvas.clientHeight;
-        if (spot === 'closing') {
-            const isTall = closing.clientWidth < TALL_BREAK;
-            stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect, height: canvas.clientHeight }));
-            return;
-        }
-        const { draft } = playground.read();
-        const queue = gaze.progress > QUEUE_FROM ? playground.tick(seconds) : [];
-        markSteps(steps, gaze.progress);
-        stage.draw(compose({ ...gaze, seconds, queue, draft, own, measure, aspect }));
-    };
-    const resize = () => {
+    const fit = () => {
         stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
     };
     const pace = (delta: number) => {
@@ -138,24 +107,57 @@ export const runStory = (options: StoryOptions) => {
         if (slow > SLOW_LIMIT && ratio > least) {
             ratio = Math.max(least, ratio * 0.8);
             slow = 0;
-            resize();
+            fit();
         }
+    };
+    return { fit, pace };
+};
+
+export const runStory = (options: StoryOptions) => {
+    const { story, closing, canvas, playground, signal } = options;
+    const stage = createStage(canvas);
+    const steps = [...story.querySelectorAll('.steps li')];
+    const gaze = createGaze();
+    const size = createSize(canvas, stage);
+    let measure = measureStory(story, canvas.clientHeight);
+    let frame = 0;
+    let last = 0;
+    let seconds = 0;
+    let own = playground.read().draft;
+    let encoreFrom = 0;
+    let spot = spotNow(options);
+
+    /** `passed` is how much time the demonstration has lived through since the last picture. */
+    const draw = (passed: number) => {
+        const aspect = canvas.clientWidth / canvas.clientHeight;
+        if (spot === 'closing') {
+            const isTall = closing.clientWidth < TALL_BREAK;
+            stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect, height: canvas.clientHeight }));
+            return;
+        }
+        const { draft } = playground.read();
+        const queue = playground.tick(gaze.progress > QUEUE_FROM ? passed : 0);
+        markSteps(steps, gaze.progress);
+        stage.draw(compose({ ...gaze, seconds, queue, draft, own, measure, aspect }));
     };
     const tick = (now: number) => {
         const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
         last = now;
-        pace(delta);
+        size.pace(delta);
         const before = spot;
         spot = spotNow(options);
         if (spot === 'closing' && before !== 'closing') {
             encoreFrom = seconds;
         }
         hang(canvas, options, spot);
-        seconds += isPaused() ? 0 : delta;
+        const passed = isPaused() ? 0 : delta;
+        seconds += passed;
         own = grow(own, playground.read().draft, 1 - Math.exp(-delta * 11));
+        const { draft } = playground.read();
+        const isGrown = own.cpu === draft.cpu && own.memory === draft.memory;
         const hasArrived = advanceGaze(gaze, { stops: measure.stops, playground, delta });
-        draw();
-        frame = isPaused() && hasArrived ? 0 : requestAnimationFrame(tick);
+        draw(passed);
+        frame = isPaused() && hasArrived && isGrown ? 0 : requestAnimationFrame(tick);
     };
     const wake = () => {
         if (frame === 0 && spotNow(options) !== 'none') {
@@ -172,8 +174,8 @@ export const runStory = (options: StoryOptions) => {
             measure = measureStory(story, canvas.clientHeight);
         }
         gaze.progress = progressAt(measure.stops, window.scrollY);
-        resize();
-        draw();
+        size.fit();
+        draw(0);
         wake();
     };
 
@@ -181,5 +183,8 @@ export const runStory = (options: StoryOptions) => {
     refit();
     listen(options, { wake, rest, refit });
     followPointer(gaze, signal);
-    signal.addEventListener('abort', stage.dispose);
+    signal.addEventListener('abort', () => {
+        hang(canvas, options, 'story');
+        stage.dispose();
+    });
 };

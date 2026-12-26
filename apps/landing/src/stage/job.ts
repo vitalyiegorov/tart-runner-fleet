@@ -16,6 +16,12 @@ export interface Job {
     readonly deleted: number;
 }
 
+/** Jobs, and the moment on their clock. */
+export interface Queue {
+    readonly jobs: readonly Job[];
+    readonly now: number;
+}
+
 /** Where one sheet of paper is and what it is doing, ready for the GPU. */
 export interface Pose {
     x: number;

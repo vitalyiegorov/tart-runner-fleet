@@ -45,7 +45,14 @@ export const advanceGaze = (gaze: Gaze, { stops, playground, delta }: Goal): boo
     /* A link to another part of the page cuts there, instead of racing through every scene between. */
     gaze.progress = Math.abs(progress - gaze.progress) > LEAP ? progress : follow(gaze.progress, progress, delta * 14);
     gaze.night = follow(gaze.night, night, delta * 7);
-    gaze.queueFresh = follow(gaze.queueFresh, playground.read().isProbeFresh ? 1 : 0, delta * 8);
+    const fresh = playground.read().isProbeFresh ? 1 : 0;
+    gaze.queueFresh = follow(gaze.queueFresh, fresh, delta * 8);
     gaze.pointer = [follow(gaze.pointer[0], gaze.aimed[0], delta * 4), follow(gaze.pointer[1], gaze.aimed[1], delta * 4)];
-    return gaze.progress === progress && gaze.night === night && gaze.pointer[0] === gaze.aimed[0] && gaze.pointer[1] === gaze.aimed[1];
+    return (
+        gaze.progress === progress &&
+        gaze.night === night &&
+        gaze.queueFresh === fresh &&
+        gaze.pointer[0] === gaze.aimed[0] &&
+        gaze.pointer[1] === gaze.aimed[1]
+    );
 };

@@ -2,7 +2,7 @@ import { BURN_TIME, NEVER } from './job';
 import { enqueue, running, schedule } from './scheduler';
 import { HOST, SHAPES } from './shapes';
 
-import type { Job } from './job';
+import type { Job, Queue } from './job';
 import type { Round, Usage, Verdict } from './scheduler';
 import type { Shape } from './shapes';
 
@@ -25,8 +25,8 @@ export interface Playground {
     readonly choose: (shape: Shape) => void;
     readonly add: () => void;
     readonly toggleProbe: () => void;
-    /** Advances the demonstration to `now` seconds and returns its jobs. */
-    readonly tick: (now: number) => readonly Job[];
+    /** Moves the demonstration on by `delta` seconds, on a clock of its own. */
+    readonly tick: (delta: number) => Queue;
     readonly read: () => Reading;
     readonly subscribe: (listener: () => void) => () => void;
 }
@@ -34,7 +34,7 @@ export interface Playground {
 export const MAX_WAITING = 4;
 
 /** One job is running, and what is left is exactly the size the reader starts with: their first press runs it. */
-const open = (now: number): readonly Job[] => [running(SHAPES.medium, now - 5, now + 18)];
+const OPENING: readonly Job[] = [running(SHAPES.medium, -5, 18)];
 
 const describe = ({ jobs, usage, verdict }: Round, now: number) => ({
     usage,
@@ -46,7 +46,7 @@ const describe = ({ jobs, usage, verdict }: Round, now: number) => ({
 });
 
 export const FIRST_READING: Reading = {
-    ...describe(schedule(open(0), 0, true), 0),
+    ...describe(schedule(OPENING, 0, true), 0),
     isProbeFresh: true,
     draft: SHAPES.giant
 };
@@ -78,9 +78,8 @@ const signature = ({ usage, waiting, verdict, isProbeFresh, draft, next, making,
 
 export const createPlayground = (): Playground => {
     const listeners = new Set<() => void>();
-    let jobs: readonly Job[] = [];
+    let jobs = OPENING;
     let clock = 0;
-    let hasOpened = false;
     let reading = FIRST_READING;
 
     const publish = (next: Reading) => {
@@ -110,14 +109,10 @@ export const createPlayground = (): Playground => {
         toggleProbe: () => {
             run(!reading.isProbeFresh);
         },
-        tick: now => {
-            clock = now;
-            if (!hasOpened) {
-                hasOpened = true;
-                jobs = open(now);
-            }
+        tick: delta => {
+            clock += delta;
             run(reading.isProbeFresh);
-            return jobs;
+            return { jobs, now: clock };
         },
         read: () => reading,
         subscribe: listener => {

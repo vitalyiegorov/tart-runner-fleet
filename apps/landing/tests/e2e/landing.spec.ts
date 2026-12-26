@@ -117,6 +117,16 @@ test('stands where it will stay before the live picture arrives', async ({ page 
     }
 });
 
+test('puts the printed scenes back when its scripts never arrive', async ({ page }) => {
+    await page.clock.install();
+    await page.route(/\/_next\/.*\.js/u, route => route.abort());
+    await page.goto('/');
+    await expect(page.locator('.story[data-wait]')).toHaveCount(1);
+    await page.clock.fastForward(8000);
+    await expect(page.locator('.story[data-still]')).toHaveCount(1);
+    await expect(page.locator('.scene-turn .still')).toBeVisible();
+});
+
 test.describe('the story', () => {
     test('is live on a GPU and printed without one, never both', async ({ page }) => {
         await page.goto('/');
@@ -224,5 +234,6 @@ test.describe('without JavaScript', () => {
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         await expect(page.locator('.still')).toHaveCount(7);
         await expect(page.locator('.still').last()).toBeVisible();
+        await expect(page.locator('button:visible')).toHaveCount(0);
     });
 });

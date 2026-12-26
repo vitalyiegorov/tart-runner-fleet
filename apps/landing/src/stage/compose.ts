@@ -3,14 +3,14 @@ import { mix, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
 import { isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
+import { hasRoom } from './scheduler';
 import { loopJobs, storyJobs } from './script';
 import { SHAPES } from './shapes';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
 
 import type { Room, Shot } from './camera';
 import type { Frame, Machine } from './frame';
-import type { Vec3 } from './gl/matrix';
-import type { Job, Pose } from './job';
+import type { Job, Pose, Queue } from './job';
 import type { Measure } from './measure';
 import type { Shape, Sheet } from './shapes';
 
@@ -21,8 +21,7 @@ export interface Moment {
     readonly pointer: readonly [number, number];
     readonly aspect: number;
     readonly measure: Measure;
-    /** Jobs of the playable queue, on the clock `seconds`. */
-    readonly queue: readonly Job[];
+    readonly queue: Queue;
     readonly queueFresh: number;
     /** The size the reader is setting up. */
     readonly draft: Shape;
@@ -34,8 +33,8 @@ const HERO_START = 5;
 const SECOND = 17.4;
 const FAR = 40;
 const QUEUE_MARKS = 5.85;
-const DAY: Vec3 = [0.8148, 0.8714, 0.8388];
-const NIGHT: Vec3 = [0.003, 0.0075, 0.0075];
+const DAY: Frame['ground'] = [0.8148, 0.8714, 0.8388];
+const NIGHT: Frame['ground'] = [0.003, 0.0075, 0.0075];
 
 const pose = (jobs: readonly Job[], now: number): readonly Pose[] => {
     const live = jobs.filter(job => isLive(job, now));
@@ -129,19 +128,26 @@ export const compose = (moment: Moment): Frame => {
     ];
     const drawer = ramp(progress, 4.6, 4.86) * (1 - ramp(progress, 5.2, 5.38));
     const queueMix = ramp(progress, 5.4, 5.6);
-    const clock = storyClock(progress);
+    const story: Queue = { jobs: storyJobs(moment.own), now: storyClock(progress) };
     const poses = [
         ...lift(loopJobs(seconds + HERO_START), seconds + HERO_START, ramp(progress, 0.08, 0.7)),
-        ...clearView(pose(storyJobs(moment.own), clock), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.52, 3.6))),
+        ...clearView(pose(story.jobs, story.now), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.52, 3.6))),
         ...guestPoses(show, secondX, seconds),
         ...parcelPoses(drawer, secondX),
-        ...lift(moment.queue, seconds, 1 - ramp(progress, 5.4, 5.9))
+        ...lift(moment.queue.jobs, moment.queue.now, 1 - ramp(progress, 5.4, 5.9))
     ];
     const isPlaying = progress > QUEUE_MARKS;
     const wish = isPlaying
-        ? { shape: moment.own, show: ramp(progress, QUEUE_MARKS, 5.97), held: 1, isNamed: false }
+        ? {
+              shape: moment.own,
+              doesFit: hasRoom(moment.queue, moment.draft),
+              show: ramp(progress, QUEUE_MARKS, 5.97),
+              held: 1,
+              isNamed: false
+          }
         : {
               shape: SHAPES.giant,
+              doesFit: hasRoom(story, SHAPES.giant),
               show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.33, 3.36)),
               held: ramp(progress, 3.3, 3.36) * (1 - ramp(progress, 3.5, 3.6)),
               isNamed: true

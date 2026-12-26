@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test';
 
 import { composeEncore } from '../../src/stage/encore';
-import { FOLD_TIME, NEVER, isLive, poseJobs } from '../../src/stage/job';
+import { BURN_TIME, FOLD_TIME, NEVER, isLive, poseJobs } from '../../src/stage/job';
 import { drawMarks } from '../../src/stage/marks';
 import { FIRST_READING, createPlayground } from '../../src/stage/playground';
-import { PATIENCE, enqueue, schedule } from '../../src/stage/scheduler';
+import { PATIENCE, enqueue, hasRoom, schedule } from '../../src/stage/scheduler';
 import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
 import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } from '../../src/stage/shapes';
 import { storyClock } from '../../src/stage/story-clock';
 
 import type { Job } from '../../src/stage/job';
 
-const runningAt = (jobs: readonly Job[], now: number) => jobs.filter(job => job.landed <= now && now < job.deleted);
+/** A machine takes its room from the moment it is made until it is gone. */
+const runningAt = (jobs: readonly Job[], now: number) => jobs.filter(job => job.landed - FOLD_TIME < now && now < job.deleted + BURN_TIME);
 const sum = (jobs: readonly Job[], read: (job: Job) => number) => jobs.reduce((total, job) => total + read(job), 0);
 
 const isWithinHost = (jobs: readonly Job[], now: number) => {
@@ -60,9 +61,11 @@ test.describe('the picture never shows what the fleet would refuse', () => {
 
     test('the first job a reader queues starts at once', () => {
         const playground = createPlayground();
-        playground.tick(100);
         playground.add();
-        playground.tick(101);
+        expect(playground.read().waiting).toBe(1);
+        playground.tick(0);
+        expect(playground.read().waiting).toBe(1);
+        playground.tick(1);
         expect(playground.read()).toMatchObject({ making: FIRST_READING.draft, next: undefined, waiting: 0 });
     });
 
@@ -90,6 +93,15 @@ test.describe('the picture never shows what the fleet would refuse', () => {
         expect(old.jobs.filter(job => job.shape === SHAPES.small && job.landed < NEVER)).toHaveLength(0);
     });
 
+    test('a job that grew old behind another is not overtaken either', () => {
+        const running = schedule(enqueue([], SHAPES.medium, 0), 1, true).jobs;
+        const queue = [SHAPES.large, SHAPES.giant].reduce((jobs, shape) => enqueue(jobs, shape, 1), running);
+        const late = 1 + PATIENCE + 0.5;
+        const { jobs, verdict } = schedule(enqueue(queue, SHAPES.tiny, late - 1), late, true);
+        expect(verdict).toBe('aged');
+        expect(jobs.filter(job => job.landed === NEVER).map(job => job.shape)).toEqual([SHAPES.giant, SHAPES.tiny]);
+    });
+
     test('a stale probe starts nothing and deletes nothing', () => {
         const { jobs } = schedule(enqueue([], SHAPES.small, 0), 1, true);
         const later = schedule(enqueue(jobs, SHAPES.tiny, 2), 60, false);
@@ -105,18 +117,27 @@ test.describe('the mat reads what admission counts', () => {
             const landed = index * 10;
             return { shape, queued: landed - 5, landed, ended: NEVER, deleted: NEVER };
         });
-        const labelsAt = (now: number) =>
-            drawMarks(
-                poseJobs(
-                    [medium, giant].filter(job => job !== undefined),
-                    now
-                ),
-                { shape: SHAPES.medium, show: 1, held: 1, isNamed: false },
-                0
-            ).map(({ sheet }) => sheet?.label);
+        const jobs = [medium, giant].filter(job => job !== undefined);
+        const labelsAt = (now: number) => {
+            const wish = { shape: SHAPES.medium, doesFit: hasRoom({ jobs, now }, SHAPES.medium), show: 1, held: 1, isNamed: false };
+            return drawMarks(poseJobs(jobs, now), wish, 0).map(({ sheet }) => sheet?.label);
+        };
         expect(labelsAt(10 - FOLD_TIME - 0.5)).toContain('fits');
         expect(labelsAt(10 - FOLD_TIME / 2)).toEqual(['admitted']);
         expect(labelsAt(11)).toEqual([]);
+    });
+
+    test('a host with every slot taken offers no room, however empty its mat', () => {
+        const now = 5;
+        const jobs = Array.from({ length: HOST.slots }, (): Job => ({
+            shape: SHAPES.tiny,
+            queued: 0,
+            landed: 3,
+            ended: NEVER,
+            deleted: NEVER
+        }));
+        expect(hasRoom({ jobs: jobs.slice(1), now }, SHAPES.tiny)).toBe(true);
+        expect(hasRoom({ jobs, now }, SHAPES.tiny)).toBe(false);
     });
 
     test('boxes stand corner to corner, so the rulers read the sums', () => {

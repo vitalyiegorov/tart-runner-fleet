@@ -30,6 +30,8 @@ const roomLeft = (poses: readonly Pose[]): Room => ({
 export interface Wish {
     readonly shape: Shape;
     readonly show: number;
+    /** Admission's own answer. The room drawn on the mat glides, so it cannot be asked. */
+    readonly doesFit: boolean;
     /** Whether the picture also names the room that is taken. */
     readonly isNamed: boolean;
     /** How clearly the places of boxes still on their way are drawn. */
@@ -85,7 +87,7 @@ const spentMark = (room: Room, show: number): readonly Mark[] => {
 };
 
 /** Draws the free rectangle, and over it the footprint of the job that wants to stand there. */
-export const drawMarks = (all: readonly Pose[], { shape, show, held, isNamed }: Wish, night: number): readonly Mark[] => {
+export const drawMarks = (all: readonly Pose[], { shape, show, doesFit, held, isNamed }: Wish, night: number): readonly Mark[] => {
     const poses = all.filter(pose => Math.abs(pose.x) < EDGE && Math.abs(pose.z) < EDGE);
     const places = promised(poses, held);
     const room = roomLeft(poses);
@@ -93,7 +95,6 @@ export const drawMarks = (all: readonly Pose[], { shape, show, held, isNamed }: 
         return places;
     }
     const depth = shape.memory / GIB_PER_UNIT;
-    const doesFit = shape.cpu <= room.cpu + 0.1 && depth <= room.units + 0.1;
     const amber = [
         mix(AMBER_DAY[0], AMBER_NIGHT[0], night),
         mix(AMBER_DAY[1], AMBER_NIGHT[1], night),

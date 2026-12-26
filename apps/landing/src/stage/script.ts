@@ -20,7 +20,7 @@ const loop: readonly Job[] = [
     job(SHAPES.mac, [2.6, 19]),
     job(SHAPES.small, [13, 24.5]),
     job(SHAPES.medium, [18, 27]),
-    job(SHAPES.tiny, [21.5, 26])
+    job(SHAPES.tiny, [23.6, 28])
 ];
 
 const shift = (source: Job, by: number): Job => ({
