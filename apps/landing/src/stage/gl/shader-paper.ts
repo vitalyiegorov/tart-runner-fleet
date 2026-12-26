@@ -212,11 +212,11 @@ void main() {
     /* The inside of a burning box is dark. */
     if (vState.z > 0.0 && vSide < 0.0) c *= mix(1.0, 0.22, smoothstep(0.0, 0.2, vState.z));
     if (burnt < 0.16) {
-        float coal = smoothstep(0.16, 0.03, burnt);
+        float coal = 1.0 - smoothstep(0.03, 0.16, burnt);
         c = mix(c, vec3(0.022, 0.014, 0.010), coal * 0.93);
         float live = 0.004 + 0.05 * smoothstep(0.35, 0.75, noise(vLocal.xz * 1.7 + vLocal.y * 1.3));
-        float ember = smoothstep(live, 0.0, burnt) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
-        c += vec3(2.0, 0.50, 0.08) * ember + vec3(0.5, 0.10, 0.01) * coal * smoothstep(0.13, 0.03, burnt) * 0.5;
+        float ember = (1.0 - smoothstep(0.0, live, burnt)) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
+        c += vec3(2.0, 0.50, 0.08) * ember + vec3(0.5, 0.10, 0.01) * coal * (1.0 - smoothstep(0.03, 0.13, burnt)) * 0.5;
     }
     color = vec4(encode(soften(c)), clamp(burnt / width + 0.5, 0.0, 1.0));
 }`;

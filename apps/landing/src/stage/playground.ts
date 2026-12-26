@@ -8,6 +8,8 @@ import type { Shape } from './shapes';
 
 export interface Reading {
     readonly usage: Usage;
+    /** The room that is taken, and what the jobs just queued are about to take. */
+    readonly pledged: Usage;
     readonly waiting: number;
     /** Whether a job has waited so long that nothing may overtake it. */
     readonly isAged: boolean;
@@ -37,8 +39,9 @@ export const MAX_WAITING = 4;
 /** One job is running, and what is left is exactly the size the reader starts with: their first press runs it. */
 const OPENING: readonly Job[] = [running(SHAPES.medium, -5, 18)];
 
-const describe = ({ jobs, usage, isAged }: Round, now: number) => ({
+const describe = ({ jobs, usage, pledged, isAged }: Round, now: number) => ({
     usage,
+    pledged,
     isAged,
     waiting: jobs.filter(job => job.landed === NEVER).length,
     next: jobs.find(job => job.landed === NEVER)?.shape,
@@ -65,7 +68,7 @@ export const missing = ({ usage }: Reading, shape: Shape): string => {
 };
 
 /** Whether the size the reader has set up would start at once. */
-export const canStart = (reading: Reading): boolean => reading.isProbeFresh && !reading.isAged && fits(reading.usage, reading.draft);
+export const canStart = (reading: Reading): boolean => reading.isProbeFresh && !reading.isAged && fits(reading.pledged, reading.draft);
 
 const signature = ({ usage, waiting, isAged, isProbeFresh, draft, next, making, holding }: Reading): string =>
     [

@@ -120,6 +120,49 @@ test.describe('the picture never shows what the fleet would refuse', () => {
     });
 });
 
+test.describe('a size is said to fit', () => {
+    test('only when it would start at once', () => {
+        const playground = createPlayground();
+        const order = (cpu: number, memory: number) => {
+            playground.choose(declareShape(cpu, memory));
+        };
+        expect(canStart(playground.read())).toBe(true);
+        playground.toggleProbe();
+        expect(canStart(playground.read())).toBe(false);
+        playground.toggleProbe();
+        order(10, 4);
+        expect(canStart(playground.read())).toBe(false);
+        order(1, 2);
+        Array.from({ length: HOST.slots - 1 }).forEach(() => {
+            playground.add();
+        });
+        playground.tick(1);
+        expect(playground.read().usage).toEqual({ cpu: 7, memory: 14, slots: HOST.slots });
+        expect(canStart(playground.read())).toBe(false);
+    });
+
+    test('does not offer room that a job queued just before will take', () => {
+        const playground = createPlayground();
+        playground.add();
+        playground.choose(declareShape(6, 16));
+        expect(canStart(playground.read())).toBe(false);
+        playground.add();
+        playground.tick(1);
+        expect(playground.read()).toMatchObject({ making: SHAPES.giant, waiting: 1 });
+    });
+
+    test('a job too big for the room does not keep a smaller one from it', () => {
+        const playground = createPlayground();
+        playground.choose(declareShape(10, 4));
+        playground.add();
+        playground.choose(SHAPES.giant);
+        expect(canStart(playground.read())).toBe(true);
+        playground.add();
+        playground.tick(1);
+        expect(playground.read()).toMatchObject({ making: SHAPES.giant, waiting: 1 });
+    });
+});
+
 test.describe('the mat reads what admission counts', () => {
     test('the scripted wait ends when the big job is admitted, and every word of it is printed ahead', () => {
         const printed = new Set(STORY_SHEETS.map(({ name, label }) => `${name} ${label}`));
@@ -163,26 +206,6 @@ test.describe('the mat reads what admission counts', () => {
         expect(labelsAt(10 - FOLD_TIME)).toEqual(['admitted']);
         expect(labelsAt(10 - FOLD_TIME / 2)).toEqual(['admitted']);
         expect(labelsAt(11)).toEqual([]);
-    });
-
-    test('says a size fits only when it would start at once', () => {
-        const playground = createPlayground();
-        const order = (cpu: number, memory: number) => {
-            playground.choose(declareShape(cpu, memory));
-        };
-        expect(canStart(playground.read())).toBe(true);
-        playground.toggleProbe();
-        expect(canStart(playground.read())).toBe(false);
-        playground.toggleProbe();
-        order(10, 4);
-        expect(canStart(playground.read())).toBe(false);
-        order(1, 2);
-        Array.from({ length: HOST.slots - 1 }).forEach(() => {
-            playground.add();
-        });
-        playground.tick(1);
-        expect(playground.read().usage).toEqual({ cpu: 7, memory: 14, slots: HOST.slots });
-        expect(canStart(playground.read())).toBe(false);
     });
 
     test('names the free room only beside a job that is too big for it', () => {

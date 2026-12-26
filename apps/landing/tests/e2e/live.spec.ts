@@ -142,6 +142,35 @@ test('a lost picture leaves the reader where they were', async ({ page }) => {
     expect(await topOf(page, '#signal')).toBeLessThan(200);
 });
 
+test('a lost picture does not move a reader who is past the story', async ({ page }) => {
+    await openLive(page);
+    const guide = 'section[aria-labelledby="quick-start"]';
+    await page.locator(guide).evaluate(element => {
+        window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY + 200, behavior: 'instant' });
+    });
+    expect(await topOf(page, guide)).toBe(-200);
+    await page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+        canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    });
+    await expect(page.locator('.story[data-still]')).toHaveCount(1);
+    expect(Math.abs((await topOf(page, guide)) + 200)).toBeLessThanOrEqual(1);
+});
+
+test('asks once more whether motion is welcome when its scripts arrive', async ({ page }) => {
+    const delivery = Promise.withResolvers<void>();
+    await page.addInitScript({ content: HIDE_RENDERER });
+    await page.route(/\/_next\/.*\.js/u, async route => {
+        await delivery.promise;
+        await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+    await expect(page.locator('.story:not([data-still])')).toHaveCount(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    delivery.resolve();
+    await expect(page.locator('.story[data-ready]')).toHaveCount(1);
+    await expect(page.locator('.story[data-still]')).toHaveCount(1, { timeout: 2000 });
+});
+
 test('gives way to the prints when the reader asks for less motion, and does not stay paused', async ({ page }) => {
     await openLive(page, '#queue');
     await page.getByRole('button', { name: 'Pause the animation' }).click();

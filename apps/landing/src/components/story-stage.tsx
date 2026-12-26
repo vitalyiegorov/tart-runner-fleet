@@ -54,8 +54,14 @@ const goLive = (stage: HTMLElement, { story, closing }: Places, page: AbortSigna
     };
     story.addEventListener(PRINTS_EVENT, showPrints, { signal });
     canvas.addEventListener('webglcontextlost', giveUp, { signal });
-    window.matchMedia(LIVE).addEventListener('change', giveUp, { signal });
-    void start().catch(giveUp);
+    const welcome = window.matchMedia(LIVE);
+    welcome.addEventListener('change', giveUp, { signal });
+    /* The reader or the window may have changed while this script was on its way. */
+    if (welcome.matches) {
+        void start().catch(giveUp);
+    } else {
+        giveUp();
+    }
 };
 
 /** The live picture behind the story, or the clock of the printed one. */

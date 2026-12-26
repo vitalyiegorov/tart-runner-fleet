@@ -84,21 +84,31 @@ export const YourSize = () => {
     );
 };
 
+/** What the copy button reads, and what a screen reader is told, after each try. */
+const OUTCOMES = {
+    none: { button: 'Copy', status: '' },
+    copied: { button: 'Copied', status: 'Copied' },
+    refused: { button: 'Couldn’t copy', status: 'Select the line and copy it by hand.' }
+};
+
 /** The label they ended up with, ready to take along. */
 export const YourLine = () => {
     const { draft } = useReading();
-    const [copied, setCopied] = useState<Shape>();
+    const [attempt, setAttempt] = useState<{ shape: Shape; outcome: keyof typeof OUTCOMES }>();
+    const outcome = attempt?.shape === draft ? attempt.outcome : 'none';
+    const { button, status } = OUTCOMES[outcome];
     const line = lineFor(draft);
     const copy = async () => {
         try {
             await navigator.clipboard.writeText(line);
-            setCopied(draft);
+            setAttempt({ shape: draft, outcome: 'copied' });
         } catch {
             /* The browser may refuse; the line can still be selected. */
+            setAttempt({ shape: draft, outcome: 'refused' });
         }
     };
     return (
-        <div className="your-line" data-copied={copied === draft ? '' : undefined}>
+        <div className="your-line" data-copied={outcome === 'copied' ? '' : undefined}>
             <RunsOn shape={draft} />
             <button
                 type="button"
@@ -107,11 +117,11 @@ export const YourLine = () => {
                     void copy();
                 }}
             >
-                {copied === draft ? 'Copied' : 'Copy'}
+                {button}
                 <span className="sr-only"> your line</span>
             </button>
             <span aria-live="polite" className="sr-only">
-                {copied === draft ? 'Copied' : ''}
+                {status}
             </span>
         </div>
     );

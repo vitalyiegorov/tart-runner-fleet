@@ -19,6 +19,8 @@ export interface Usage {
 export interface Round {
     readonly jobs: readonly Job[];
     readonly usage: Usage;
+    /** The room taken once the sheets still drifting into the queue have had their turn. */
+    readonly pledged: Usage;
     /** Whether a job has waited so long that nothing may overtake it. */
     readonly isAged: boolean;
 }
@@ -72,16 +74,20 @@ export const schedule = (queue: readonly Job[], now: number, isProbeFresh: boole
     const waiting = jobs.filter(job => job.landed === NEVER);
 
     if (!isProbeFresh) {
-        return { jobs, usage, isAged: false };
+        return { jobs, usage, pledged: usage, isAged: false };
     }
 
+    let pledged = usage;
     const started = new Map<Job, Job>();
     for (const job of waiting) {
-        const isReady = now - job.queued > SETTLE;
-        if (isReady && fits(usage, job.shape)) {
-            const landed = now + FOLD_TIME;
-            started.set(job, { ...job, landed, ended: landed + runTime(job.shape) });
-            usage = { cpu: usage.cpu + job.shape.cpu, memory: usage.memory + job.shape.memory, slots: usage.slots + 1 };
+        if (fits(pledged, job.shape)) {
+            pledged = { cpu: pledged.cpu + job.shape.cpu, memory: pledged.memory + job.shape.memory, slots: pledged.slots + 1 };
+            /* The queue is in order of arrival: every job that is ready comes before the ones that are not. */
+            if (now - job.queued > SETTLE) {
+                const landed = now + FOLD_TIME;
+                started.set(job, { ...job, landed, ended: landed + runTime(job.shape) });
+                usage = pledged;
+            }
         } else if (isOld(job, now)) {
             break;
         }
@@ -90,6 +96,7 @@ export const schedule = (queue: readonly Job[], now: number, isProbeFresh: boole
     return {
         jobs: [...jobs.filter(job => job.landed < NEVER), ...started.values(), ...left],
         usage,
+        pledged,
         isAged: left.some(job => isOld(job, now))
     };
 };

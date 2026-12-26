@@ -116,7 +116,7 @@ test.describe('the story', () => {
             const gl = document.createElement('canvas').getContext('webgl2');
             const info = gl?.getExtension('WEBGL_debug_renderer_info');
             const renderer = info ? String(gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
-            return gl === null || /swiftshader|llvmpipe/iu.test(renderer);
+            return gl === null || /swiftshader|llvmpipe|softpipe|basic render/iu.test(renderer);
         });
         const pause = page.getByRole('button', { name: 'Pause the animation' });
         if (isPrinted) {
@@ -160,6 +160,12 @@ test.describe('the story', () => {
         await expect(page.getByRole('button', { name: 'Copied your line' })).toBeVisible();
         const copied = await page.evaluate(() => navigator.clipboard.readText());
         expect(copied).toBe('runs-on: [self-hosted, linux-tiered, trf-linux-arm64-6x12]');
+        await page.evaluate(() => {
+            navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+        });
+        await page.getByRole('button', { name: 'Copied your line' }).click();
+        await expect(page.getByRole('button', { name: 'Couldn’t copy your line' })).toBeVisible();
+        await expect(page.getByText('Select the line and copy it by hand.')).toHaveCount(1);
     });
 
     test('prints only the box the reader set, as a net to fold', async ({ page }) => {

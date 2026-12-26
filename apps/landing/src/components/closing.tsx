@@ -21,11 +21,11 @@ export const Closing = () => (
             <div className="closing-take">
                 <YourLine />
                 <p className="mt-3 text-pretty">
-                    Your line works once your machine declares that size. The{' '}
+                    Your line works once your machine offers all three labels. The{' '}
                     <a href={repoFile('config/fleet.example.json')} className="closing-link">
                         example configuration
                     </a>{' '}
-                    ships the common ones.
+                    ships the common sizes.
                 </p>
                 <div className="mt-7 flex flex-wrap items-center gap-x-7 gap-y-3">
                     <a href={site.repository} className="closing-button">
