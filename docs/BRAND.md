@@ -109,6 +109,9 @@ The picture has to stay true to the scheduler:
   use them. What is left clean is the largest shape that still fits.
 - One size runs through the page: the reader sets it in the label scene, and the
   boxes, the queue and the line they copy at the end all follow it.
+- A job that does not fit is drawn in amber with its name on the part that sticks
+  out; one that fits is a pale footprint inside the free room. Those two marks and
+  the lost signal are the only warnings on the page.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and nothing burns.
 
