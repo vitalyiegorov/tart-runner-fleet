@@ -93,7 +93,7 @@ float char_(vec3 p) {
     float reach = 1.0 + 0.25 * vSize.x;
     float grain = fbm(p.xz * 1.1 / sqrt(reach) + p.y * 0.9) * 0.55 + fbm(p.zy * 2.6 + p.x * 2.0) * 0.12;
     float climb = clamp(1.0 + p.y / vSize.y, 0.0, 1.0);
-    return (grain + (1.0 - climb) * 0.6) - (vState.z * 1.55 - 0.12);
+    return (grain + (1.0 - climb) * 0.6) - (vState.z * 1.55 - 0.12) - 0.7 * smoothstep(0.5, 0.8, vState.z) * (1.0 - climb);
 }`;
 
 export const PAPER_SHADOW = `

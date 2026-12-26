@@ -16,7 +16,7 @@ const explain = (reading: Reading): string => {
     if (next !== undefined) {
         const need = missing(reading, next);
         const wait = need === '' ? `The ${next.name} job is next.` : `The ${next.name} job waits for ${need}.`;
-        return verdict === 'aged' ? `${wait} It has waited long enough, so nothing may overtake it.` : wait;
+        return verdict === 'aged' ? `${wait} Nothing may overtake it now.` : wait;
     }
     if (verdict === 'starting') {
         return 'A machine is being made for this job.';

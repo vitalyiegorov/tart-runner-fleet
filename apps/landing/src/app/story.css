@@ -59,7 +59,7 @@
 }
 
 .scene-title-hero {
-    font-size: clamp(2.9rem, 1.5rem + 5.6vw, 7rem);
+    font-size: clamp(2.9rem, 1.15rem + 5.2vw, 6.5rem);
     line-height: 0.98;
 }
 
