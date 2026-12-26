@@ -176,10 +176,9 @@ void main() {
     }
     /* No shadow and hardly any lantern light reaches the open table. */
     float key = far < 11.0 ? lit(vWorld + vec3(0, 0.02, 0), 0.2) : 1.0;
-    vec2 air = around(vWorld, vec3(0, 1, 0));
     vec3 c = uGround * mix(1.0, shade, mix(0.95, 0.75, uNight)) * mix(1.0, key, mix(0.20, 0.30, uNight));
     float fade = exp(-dot(vWorld.xz, vWorld.xz) * 0.007);
-    c += LANTERN * air.y * mix(0.045, 0.055, uNight) * fade;
+    if (fade > 0.005) c += LANTERN * around(vWorld, vec3(0, 1, 0)).y * mix(0.045, 0.055, uNight) * fade;
     float grain = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
     color = vec4(encode(c) + grain, 1.0);
 }`;

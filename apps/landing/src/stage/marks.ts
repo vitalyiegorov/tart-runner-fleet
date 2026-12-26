@@ -1,5 +1,4 @@
 import { mix, ramp } from './ease';
-import { fits } from './scheduler';
 import { GIB_PER_UNIT, HOST, freeSheet } from './shapes';
 
 import type { Mark } from './frame';
@@ -34,6 +33,8 @@ interface Wish {
     readonly show: number;
     /** What admission counts as taken. The room drawn on the mat only glides toward it. */
     readonly usage: Usage;
+    /** Admission's own answer, which also knows the free slots and the host's signal. */
+    readonly doesFit: boolean;
     /** Whether the picture also names the room that is taken. */
     readonly isNamed: boolean;
     /** How clearly the places of boxes still on their way are drawn. */
@@ -89,15 +90,14 @@ const spentMark = (room: Room, show: number): readonly Mark[] => {
 };
 
 /** Draws the free rectangle, and over it the footprint of the job that wants to stand there. */
-export const drawMarks = (all: readonly Pose[], { shape, show, usage, held, isNamed }: Wish, night: number): readonly Mark[] => {
-    const poses = all.filter(pose => Math.abs(pose.x) < EDGE && Math.abs(pose.z) < EDGE);
+export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, held, isNamed }: Wish, night: number): readonly Mark[] => {
+    const poses = all.filter(pose => pose.x < EDGE);
     const places = promised(poses, held);
     const room = roomLeft(poses);
     if (show <= 0 || room.cpu < 0.5 || room.units < 0.5) {
         return places;
     }
     const depth = shape.memory / GIB_PER_UNIT;
-    const doesFit = fits(usage, shape);
     const amber = [
         mix(AMBER_DAY[0], AMBER_NIGHT[0], night),
         mix(AMBER_DAY[1], AMBER_NIGHT[1], night),

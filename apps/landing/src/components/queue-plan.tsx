@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 
 import { MARK_BAR, MARK_U } from '@/components/brand';
 import { useReading } from '@/lib/use-reading';
-import { FIRST_READING, missing } from '@/stage/playground';
+import { FIRST_READING, canStart } from '@/stage/playground';
 import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
 
 const SIDE = HOST.cpu;
@@ -75,7 +75,7 @@ export const QueuePlan = () => {
     const reading = useReading();
     const { holding, draft, usage } = reading;
     const depth = draft.memory / GIB_PER_UNIT;
-    const doesFit = missing(reading, draft) === '';
+    const doesFit = canStart(reading);
 
     return (
         <Plan holding={holding}>

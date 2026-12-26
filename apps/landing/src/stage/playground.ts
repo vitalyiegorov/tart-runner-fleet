@@ -64,6 +64,9 @@ export const missing = ({ usage }: Reading, shape: Shape): string => {
     return size === '' && usage.slots >= HOST.slots ? 'a job to finish' : size;
 };
 
+/** Whether the size the reader has set up would start at once. */
+export const canStart = (reading: Reading): boolean => reading.isProbeFresh && !reading.isAged && missing(reading, reading.draft) === '';
+
 const signature = ({ usage, waiting, isAged, isProbeFresh, draft, next, making, holding }: Reading): string =>
     [
         usage.cpu,

@@ -11,14 +11,12 @@ export const RunsOn = ({ shape }: { shape: Shape }) => {
 
     return (
         <p className="runs-on">
-            <span className="runs-on-pool">
-                <span className="runs-on-key">runs-on:</span> [self-hosted, {poolOf(shape)},{' '}
-            </span>
+            <span className="runs-on-key">runs-on:</span> [self-hosted, {poolOf(shape)},{' '}
             <span className="runs-on-label">
                 {shape.label.slice(0, -size.length)}
                 <b>{shape.cpu}</b>x<b>{shape.memory}</b>
             </span>
-            <span className="runs-on-pool">]</span>
+            ]
         </p>
     );
 };

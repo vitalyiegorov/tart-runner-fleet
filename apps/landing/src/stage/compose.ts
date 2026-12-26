@@ -3,7 +3,7 @@ import { mix, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
 import { isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
-import { measure as usageOf } from './scheduler';
+import { fits, measure as usageOf } from './scheduler';
 import { loopJobs, storyJobs } from './script';
 import { SHAPES } from './shapes';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
@@ -22,6 +22,8 @@ interface Moment {
     readonly aspect: number;
     readonly measure: Measure;
     readonly queue: Queue;
+    /** Whether the size the reader is setting up would start at once. */
+    readonly canStart: boolean;
     readonly queueFresh: number;
     /** The size the reader is setting up, while it is still growing or shrinking to it. */
     readonly own: Shape;
@@ -139,6 +141,7 @@ export const compose = (moment: Moment): Frame => {
         ? {
               shape: moment.own,
               usage: usageOf(moment.queue),
+              doesFit: moment.canStart,
               show: ramp(progress, QUEUE_MARKS, 5.97),
               held: 1,
               isNamed: false
@@ -146,6 +149,7 @@ export const compose = (moment: Moment): Frame => {
         : {
               shape: SHAPES.giant,
               usage: usageOf(story),
+              doesFit: fits(usageOf(story), SHAPES.giant),
               show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.33, 3.36)),
               held: ramp(progress, 3.3, 3.36) * (1 - ramp(progress, 3.5, 3.6)),
               isNamed: true

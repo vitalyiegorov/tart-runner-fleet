@@ -301,6 +301,7 @@
     position: relative;
     z-index: 1;
     overflow: clip;
+    --accent: var(--closing-ink);
     background: var(--closing);
     color: var(--closing-ink);
 }
@@ -352,8 +353,9 @@
     mask: none;
 }
 
-.closing-machine[data-live] span {
-    visibility: hidden;
+/* Not shown, so not loaded either, for as long as the live picture is expected. */
+body:has(.story:not([data-still])) .closing-machine span {
+    display: none;
 }
 
 @media (min-width: 900px) {
@@ -425,6 +427,12 @@
     background: #fff;
     color: #142a2a;
     font-weight: 600;
+}
+
+/* Inside, because the paper around it is white in both themes. */
+.your-line-copy:focus-visible {
+    outline-color: #142a2a;
+    outline-offset: -5px;
 }
 
 @media (max-width: 520px) {

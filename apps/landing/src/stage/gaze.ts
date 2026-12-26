@@ -2,6 +2,8 @@ import { progressAt } from './measure';
 
 import type { Playground } from './playground';
 
+import { isNight } from '@/lib/theme';
+
 type Point = readonly [number, number];
 
 /** Everything the picture eases toward: scroll, light, the probe and the pointer. */
@@ -16,21 +18,13 @@ export interface Gaze {
 /** Further than any scroll gesture gets in one frame. */
 const LEAP = 1.2;
 
-export const DARK = '(prefers-color-scheme: dark)';
-
-const nightNow = (): number => {
-    const { theme } = document.documentElement.dataset;
-    const isDark = theme === undefined ? window.matchMedia(DARK).matches : theme === 'dark';
-    return isDark ? 1 : 0;
-};
-
 /** Glides toward a target at the same speed whatever the frame rate. */
 const follow = (value: number, target: number, rate: number): number => {
     const next = target + (value - target) * Math.exp(-rate);
     return Math.abs(next - target) < 0.0004 ? target : next;
 };
 
-export const createGaze = (): Gaze => ({ progress: 0, night: nightNow(), queueFresh: 1, pointer: [0, 0], aimed: [0, 0] });
+export const createGaze = (): Gaze => ({ progress: 0, night: isNight() ? 1 : 0, queueFresh: 1, pointer: [0, 0], aimed: [0, 0] });
 
 interface Goal {
     readonly stops: readonly number[];
@@ -41,7 +35,7 @@ interface Goal {
 /** Moves the gaze one frame on. Returns whether it has arrived. */
 export const advanceGaze = (gaze: Gaze, { stops, playground, delta }: Goal): boolean => {
     const progress = progressAt(stops, window.scrollY);
-    const night = nightNow();
+    const night = isNight() ? 1 : 0;
     /* A link to another part of the page cuts there, instead of racing through every scene between. */
     gaze.progress = Math.abs(progress - gaze.progress) > LEAP ? progress : follow(gaze.progress, progress, delta * 14);
     gaze.night = follow(gaze.night, night, delta * 7);

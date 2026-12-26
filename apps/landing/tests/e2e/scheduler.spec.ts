@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { composeEncore } from '../../src/stage/encore';
 import { BURN_TIME, FOLD_TIME, NEVER, isLive, poseJobs } from '../../src/stage/job';
 import { drawMarks } from '../../src/stage/marks';
-import { FIRST_READING, createPlayground } from '../../src/stage/playground';
+import { FIRST_READING, canStart, createPlayground } from '../../src/stage/playground';
 import { PATIENCE, enqueue, fits, measure, schedule } from '../../src/stage/scheduler';
 import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
 import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } from '../../src/stage/shapes';
@@ -120,7 +120,8 @@ test.describe('the mat reads what admission counts', () => {
         });
         const jobs = [medium, giant].filter(job => job !== undefined);
         const labelsAt = (now: number) => {
-            const wish = { shape: SHAPES.medium, usage: measure({ jobs, now }), show: 1, held: 1, isNamed: false };
+            const usage = measure({ jobs, now });
+            const wish = { shape: SHAPES.medium, usage, doesFit: fits(usage, SHAPES.medium), show: 1, held: 1, isNamed: false };
             return drawMarks(poseJobs(jobs, now), wish, 0).map(({ sheet }) => sheet?.label);
         };
         expect(labelsAt(10 - FOLD_TIME - 0.5)).toContain('fits');
@@ -128,17 +129,24 @@ test.describe('the mat reads what admission counts', () => {
         expect(labelsAt(11)).toEqual([]);
     });
 
-    test('a host with every slot taken offers no room, however empty its mat', () => {
-        const now = 5;
-        const jobs = Array.from({ length: HOST.slots }, (): Job => ({
-            shape: SHAPES.tiny,
-            queued: 0,
-            landed: 3,
-            ended: NEVER,
-            deleted: NEVER
-        }));
-        expect(fits(measure({ jobs: jobs.slice(1), now }), SHAPES.tiny)).toBe(true);
-        expect(fits(measure({ jobs, now }), SHAPES.tiny)).toBe(false);
+    test('says a size fits only when it would start at once', () => {
+        const playground = createPlayground();
+        const order = (cpu: number, memory: number) => {
+            playground.choose(declareShape(cpu, memory));
+        };
+        expect(canStart(playground.read())).toBe(true);
+        playground.toggleProbe();
+        expect(canStart(playground.read())).toBe(false);
+        playground.toggleProbe();
+        order(10, 4);
+        expect(canStart(playground.read())).toBe(false);
+        order(1, 2);
+        Array.from({ length: HOST.slots - 1 }).forEach(() => {
+            playground.add();
+        });
+        playground.tick(1);
+        expect(playground.read().usage).toEqual({ cpu: 7, memory: 14, slots: HOST.slots });
+        expect(canStart(playground.read())).toBe(false);
     });
 
     test('boxes stand corner to corner, so the rulers read the sums', () => {

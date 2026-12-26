@@ -59,8 +59,7 @@ const isSoftware = (gl: WebGL2RenderingContext): boolean => {
 export const createStage = (canvas: HTMLCanvasElement): Stage => {
     const gl = canvas.getContext('webgl2', {
         alpha: false,
-        antialias: true,
-        powerPreference: 'high-performance'
+        antialias: true
     });
     if (gl === null || isSoftware(gl)) {
         throw new Error('No GPU for the live picture');

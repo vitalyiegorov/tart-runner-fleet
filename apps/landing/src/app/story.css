@@ -255,8 +255,11 @@
 }
 
 /* Stills stand in for the live picture: no script, no WebGL 2, or reduced motion. */
-.still,
 .still-night {
+    display: none;
+}
+
+.still {
     display: none;
     width: 100%;
     aspect-ratio: 4 / 3;

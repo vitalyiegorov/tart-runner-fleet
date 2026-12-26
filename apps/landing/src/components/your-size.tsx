@@ -12,9 +12,11 @@ interface StepperProps {
     value: number;
     choices: readonly number[];
     onChange: (value: number) => void;
+    /** The page has two sets of these. Only the one in use speaks. */
+    isSpoken: boolean;
 }
 
-const Stepper = ({ label, value, choices, onChange }: StepperProps) => {
+const Stepper = ({ label, value, choices, onChange, isSpoken }: StepperProps) => {
     const at = choices.indexOf(value);
     const less = choices[at - 1];
     const more = choices[at + 1];
@@ -30,7 +32,7 @@ const Stepper = ({ label, value, choices, onChange }: StepperProps) => {
             >
                 −
             </button>
-            <output>
+            <output aria-live={isSpoken ? 'polite' : 'off'}>
                 {value} <span>{label}</span>
             </output>
             <button
@@ -50,14 +52,24 @@ const Stepper = ({ label, value, choices, onChange }: StepperProps) => {
 /** The reader's own label. Its size runs through the whole page: the first box, the queue and the last line. */
 export const YourSize = () => {
     const { draft } = useReading();
+    const [isSpoken, setIsSpoken] = useState(false);
     return (
         <>
             <RunsOn shape={draft} />
-            <div className="steppers">
+            <div
+                className="steppers"
+                onFocus={() => {
+                    setIsSpoken(true);
+                }}
+                onBlur={() => {
+                    setIsSpoken(false);
+                }}
+            >
                 <Stepper
                     label="CPU"
                     value={draft.cpu}
                     choices={CPU_CHOICES}
+                    isSpoken={isSpoken}
                     onChange={cpu => {
                         playground.choose(declareShape(cpu, draft.memory));
                     }}
@@ -66,6 +78,7 @@ export const YourSize = () => {
                     label="GiB"
                     value={draft.memory}
                     choices={MEMORY_CHOICES}
+                    isSpoken={isSpoken}
                     onChange={memory => {
                         playground.choose(declareShape(draft.cpu, memory));
                     }}
@@ -81,8 +94,12 @@ export const YourLine = () => {
     const [copied, setCopied] = useState('');
     const line = lineFor(draft);
     const copy = async () => {
-        await navigator.clipboard.writeText(line);
-        setCopied(line);
+        try {
+            await navigator.clipboard.writeText(line);
+            setCopied(line);
+        } catch {
+            /* The browser may refuse; the line can still be selected. */
+        }
     };
     return (
         <div className="your-line" data-copied={copied === line ? '' : undefined}>

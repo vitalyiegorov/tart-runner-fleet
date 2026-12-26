@@ -1,8 +1,9 @@
 import { compose } from './compose';
 import { composeEncore } from './encore';
-import { DARK, advanceGaze, createGaze } from './gaze';
+import { advanceGaze, createGaze } from './gaze';
 import { hang, spotNow } from './hang';
 import { TALL_BREAK, measureStory, progressAt } from './measure';
+import { canStart } from './playground';
 import { grow } from './shapes';
 import { createStage } from './stage';
 import { storyStep } from './story-clock';
@@ -11,6 +12,8 @@ import type { Gaze } from './gaze';
 import type { Places } from './hang';
 import type { Playground } from './playground';
 import type { Stage } from './stage';
+
+import { DARK } from '@/lib/theme';
 
 interface StoryOptions extends Places {
     readonly canvas: HTMLCanvasElement;
@@ -26,7 +29,8 @@ interface Loop {
 
 const MAX_RATIO = 2;
 /** A plain monitor gets a finer picture than it has pixels, as long as the machine keeps up. */
-const MIN_RATIO = 1.5;
+const FINE_RATIO = 1.5;
+const MIN_RATIO = 1;
 const SLOW_FRAME = 0.024;
 const SLOW_LIMIT = 30;
 const QUEUE_FROM = 5.35;
@@ -95,16 +99,15 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
 
 /** Fits the picture to its canvas, and makes it coarser while the machine cannot keep up. */
 const createSize = (canvas: HTMLCanvasElement, stage: Stage) => {
-    const least = Math.min(window.devicePixelRatio, MIN_RATIO);
-    let ratio = Math.min(Math.max(window.devicePixelRatio, MIN_RATIO), MAX_RATIO);
+    let ratio = Math.min(Math.max(window.devicePixelRatio, FINE_RATIO), MAX_RATIO);
     let slow = 0;
     const fit = () => {
         stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
     };
     const pace = (delta: number) => {
         slow = delta > SLOW_FRAME ? slow + 1 : Math.max(0, slow - 1);
-        if (slow > SLOW_LIMIT && ratio > least) {
-            ratio = Math.max(least, ratio * 0.8);
+        if (slow > SLOW_LIMIT && ratio > MIN_RATIO) {
+            ratio = Math.max(MIN_RATIO, ratio * 0.8);
             slow = 0;
             fit();
         }
@@ -136,7 +139,7 @@ export const runStory = (options: StoryOptions) => {
         }
         const queue = playground.tick(gaze.progress > QUEUE_FROM ? passed : 0);
         markSteps(steps, gaze.progress);
-        stage.draw(compose({ ...gaze, seconds, queue, own, measure, aspect }));
+        stage.draw(compose({ ...gaze, seconds, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {
         const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
@@ -171,6 +174,10 @@ export const runStory = (options: StoryOptions) => {
         frame = 0;
     };
     const refit = () => {
+        /* On paper there is no picture. */
+        if (canvas.clientHeight === 0) {
+            return;
+        }
         if (spot !== 'closing') {
             measure = measureStory(story, canvas.clientHeight);
         }

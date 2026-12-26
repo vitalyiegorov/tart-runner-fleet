@@ -4,11 +4,7 @@ import { flipLights } from '@/lib/theme';
 
 /** The light switch. Its face and its name follow the colour scheme in CSS, so it is right before any script runs. */
 export const LightsSwitch = () => (
-    <button
-        type="button"
-        onClick={flipLights}
-        className="group inline-flex h-11 items-center gap-2.5 rounded-full px-2 text-sm font-medium"
-    >
+    <button type="button" onClick={flipLights} className="inline-flex h-11 items-center gap-2.5 rounded-full px-2 text-sm font-medium">
         <span className="max-sm:sr-only">Night</span>
         <span className="lights-state sr-only">
             <span className="still-day">off</span>
