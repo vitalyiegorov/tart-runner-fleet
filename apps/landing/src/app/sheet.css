@@ -352,7 +352,7 @@
 }
 
 /* Not shown, so not loaded either, for as long as the live picture is expected. */
-body:has(.story:not([data-still])) .closing-machine span {
+body:has(.story:not([data-still])) .closing-machine :is(.still-day, .still-night) {
     display: none;
 }
 

@@ -28,12 +28,9 @@ const roomOf = (scene: HTMLElement, height: number, isTall: boolean): Room => {
         const bottom = Math.max(copy.offsetTop - 24, HEADER + 120);
         return { x: 0, y: 1 - (HEADER + bottom) / height, halfWidth: 1, halfHeight: (bottom - HEADER) / height };
     }
-    const left = copy.offsetLeft;
-    const right = left + copy.offsetWidth;
-    const isCopyFirst = left < width - right;
-    const from = isCopyFirst ? right : 0;
-    const to = isCopyFirst ? width : left;
-    return { x: (from + to) / width - 1, y: -HEADER / 2 / height, halfWidth: (to - from) / width, halfHeight: (height - HEADER) / height };
+    const from = copy.offsetLeft + copy.offsetWidth;
+    /* A little above the middle of the free room: the shadow below weighs the picture down. */
+    return { x: from / width, y: -HEADER / 2 / height, halfWidth: 1 - from / width, halfHeight: (height - HEADER) / height };
 };
 
 export const measureStory = (story: HTMLElement, height: number): Measure => {

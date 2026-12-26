@@ -1,7 +1,7 @@
 import { aim, blendRooms, blendShots } from './camera';
 import { mix, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
-import { isLive, poseJobs } from './job';
+import { NEVER, isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
 import { OPEN } from './measure';
 import { fits, measure as usageOf } from './scheduler';
@@ -57,8 +57,7 @@ const lift = (jobs: readonly Job[], now: number, gone: number): readonly Pose[] 
     return poses;
 };
 
-const guest = (shape: Job['shape'], from: number): Job => ({ shape, queued: from - 5, landed: from, ended: 1e6, deleted: 1e6 });
-const GUESTS: readonly Job[] = [guest(SHAPES.large, 0)];
+const GUESTS: readonly Job[] = [{ shape: SHAPES.large, queued: -5, landed: 0, ended: NEVER, deleted: NEVER }];
 
 const guestPoses = (show: number, x: number, seconds: number): readonly Pose[] =>
     show <= 0 ? [] : poseJobs(GUESTS, 100 + seconds).map(entry => Object.assign(entry, { x: entry.x + x }));

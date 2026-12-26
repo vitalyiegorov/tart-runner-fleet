@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 
+import { compose } from '../../src/stage/compose';
 import { composeEncore } from '../../src/stage/encore';
 import { BURN_TIME, FOLD_TIME, NEVER, isLive, poseJobs } from '../../src/stage/job';
 import { drawMarks } from '../../src/stage/marks';
 import { FIRST_READING, canStart, createPlayground } from '../../src/stage/playground';
 import { PATIENCE, enqueue, fits, measure, schedule } from '../../src/stage/scheduler';
 import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
-import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } from '../../src/stage/shapes';
+import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, STORY_SHEETS, declareShape } from '../../src/stage/shapes';
 import { storyClock } from '../../src/stage/story-clock';
 
 import type { Job } from '../../src/stage/job';
@@ -120,6 +121,33 @@ test.describe('the picture never shows what the fleet would refuse', () => {
 });
 
 test.describe('the mat reads what admission counts', () => {
+    test('the scripted wait ends when the big job is admitted, and every word of it is printed ahead', () => {
+        const printed = new Set(STORY_SHEETS.map(({ name, label }) => `${name} ${label}`));
+        const wrong = Array.from({ length: 580 }, (_, step) => step / 100).flatMap(progress => {
+            const { marks } = compose({
+                progress,
+                seconds: 0,
+                night: 0,
+                pointer: [0, 0],
+                aspect: 1.6,
+                measure: { stops: [], rooms: [], isTall: false },
+                queue: { jobs: [], now: 0 },
+                canStart: true,
+                queueFresh: 1,
+                own: SHAPES.giant
+            });
+            const words = marks.flatMap(({ sheet }) => (sheet === null ? [] : [`${sheet.name} ${sheet.label}`]));
+            const isAdmitted = runningAt(storyJobs(SHAPES.giant).slice(1), storyClock(progress)).some(
+                ({ shape }) => shape === SHAPES.giant
+            );
+            const isStillWaiting = isAdmitted && words.some(word => /waits|fits/u.test(word));
+            return [...words.filter(word => !printed.has(word)), ...(isStillWaiting ? ['waits'] : [])].map(
+                word => `${word} at ${progress}`
+            );
+        });
+        expect(wrong).toEqual([]);
+    });
+
     test('room promised to a job in the making is not offered to the next one', () => {
         const [medium, giant] = [SHAPES.medium, SHAPES.giant].map((shape, index): Job => {
             const landed = index * 10;

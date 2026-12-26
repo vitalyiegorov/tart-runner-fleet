@@ -48,8 +48,8 @@ export const SHAPE_LIST: readonly Shape[] = Object.values(SHAPES);
 /** Everything the story shows, printed before it starts, so that nothing has to be made while the reader scrolls. */
 export const STORY_SHEETS: readonly Sheet[] = [
     ...SHAPE_LIST,
-    sign('4×8', 'free'),
-    sign('8×16', 'free'),
+    ...['4×8', '6×12', '8×16'].map(name => sign(name, 'free')),
+    sign(SHAPES.small.name, 'admitted'),
     ...['waits', 'fits', 'admitted'].map(label => sign(SHAPES.giant.name, label)),
     MACHINE,
     LINUX,

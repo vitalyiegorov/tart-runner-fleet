@@ -264,7 +264,6 @@
 }
 
 .still span {
-    display: none;
     height: 100%;
     background: center / contain no-repeat;
 }

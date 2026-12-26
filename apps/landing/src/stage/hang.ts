@@ -6,7 +6,7 @@ export interface Places {
 
 export type Spot = 'story' | 'closing' | 'none';
 
-const isSeen = (element: HTMLElement): boolean => {
+export const isSeen = (element: HTMLElement): boolean => {
     const box = element.getBoundingClientRect();
     return box.bottom > 0 && box.top < window.innerHeight;
 };

@@ -31,6 +31,26 @@ test('every scene can be read and reached while the picture is live', async ({ p
     await expect(page.locator('#label .scene-copy')).toHaveCSS('opacity', '1');
 });
 
+test('stands where it will stay before the live picture arrives', async ({ page }) => {
+    await page.addInitScript({ content: HIDE_RENDERER });
+    const scripts = Promise.withResolvers<void>();
+    await page.route(/\/_next\/.*\.js/u, async route => {
+        await scripts.promise;
+        await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+    const parts = [page.getByRole('heading', { level: 1 }), page.getByRole('link', { name: 'Try the scheduler' })];
+    await expect(page.locator('.story:not([data-still])')).toHaveCount(1);
+    await expect(page.locator('.scene-hero .still')).toBeVisible();
+    await page.evaluate(async () => {
+        await document.fonts.ready;
+    });
+    const before = await Promise.all(parts.map(part => part.boundingBox()));
+    scripts.resolve();
+    await expect(page.locator('.story[data-live]')).toHaveCount(1);
+    expect(await Promise.all(parts.map(part => part.boundingBox()))).toEqual(before);
+});
+
 test('the focus can move along the header without moving the page', async ({ page }) => {
     await openLive(page, '#queue');
     const before = await page.evaluate(() => window.scrollY);

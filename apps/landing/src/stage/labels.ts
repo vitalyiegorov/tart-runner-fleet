@@ -39,7 +39,6 @@ const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet)
     pen.fillRect(0, 0, CELL, CELL);
     pen.globalCompositeOperation = 'lighter';
     pen.fillStyle = RED;
-    pen.strokeStyle = RED;
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
     fit(pen, name, size => `800 ${size}px ${display}`);

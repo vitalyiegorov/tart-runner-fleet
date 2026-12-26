@@ -59,9 +59,10 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
     /* A control of a scene that is not on stage would take the focus unseen. */
     story.addEventListener(
         'focusin',
-        ({ target }) => {
-            if (target instanceof Element && target.matches(':focus-visible')) {
-                target.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
+        ({ target, relatedTarget }) => {
+            const scene = target instanceof Element && target.matches(':focus-visible') ? target.closest('.scene') : null;
+            if (scene !== null && !(relatedTarget instanceof Node && scene.contains(relatedTarget))) {
+                scene.scrollIntoView({ behavior: 'instant' });
             }
         },
         { signal }

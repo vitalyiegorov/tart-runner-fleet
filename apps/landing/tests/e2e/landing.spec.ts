@@ -96,27 +96,6 @@ test('is keyboard navigable from the skip link', async ({ page }) => {
     await expect(page).toHaveURL(/#main$/u);
 });
 
-test('stands where it will stay before the live picture arrives', async ({ page }) => {
-    const scripts = Promise.withResolvers<void>();
-    await page.route(/\/_next\/.*\.js/u, async route => {
-        await scripts.promise;
-        await route.continue();
-    });
-    await page.goto('/', { waitUntil: 'commit' });
-    const parts = [page.getByRole('heading', { level: 1 }), page.getByRole('link', { name: 'Try the scheduler' })];
-    await expect(page.locator('.story:not([data-still])')).toHaveCount(1);
-    await expect(page.locator('.scene-hero .still')).toBeVisible();
-    await page.evaluate(async () => {
-        await document.fonts.ready;
-    });
-    const before = await Promise.all(parts.map(part => part.boundingBox()));
-    scripts.resolve();
-    await expect(page.locator('.story[data-live], .story[data-still]')).toHaveCount(1);
-    if ((await page.locator('.story[data-live]').count()) === 1) {
-        expect(await Promise.all(parts.map(part => part.boundingBox()))).toEqual(before);
-    }
-});
-
 test('puts the printed scenes back when its scripts never arrive', async ({ page }) => {
     await page.clock.install();
     await page.route(/\/_next\/.*\.js/u, route => route.abort());
@@ -225,7 +204,8 @@ test('reduced motion shows printed scenes and a queue that still works', async (
     await page.goto('/');
     await expect(page.locator('.story')).toHaveAttribute('data-still', '');
     await expect(page.locator('.still').first()).toBeVisible();
-    await expect(page.locator('.queue-gauges')).toContainText('4 of 12 CPUs', { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Queue this job' }).click();
+    await expect(page.locator('.queue-gauges')).toContainText('12 of 12 CPUs', { timeout: 15_000 });
 });
 
 test.describe('without JavaScript', () => {
