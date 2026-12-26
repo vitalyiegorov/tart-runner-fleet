@@ -72,13 +72,6 @@
     text-wrap: pretty;
 }
 
-.scene-body code,
-.sheet-body code {
-    color: var(--fg);
-    font-size: 0.88em;
-    white-space: nowrap;
-}
-
 @media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
     .scene-hold {
         align-items: center;
@@ -125,7 +118,7 @@
         @keyframes word-in {
             from {
                 opacity: 0;
-                visibility: hidden;
+                pointer-events: none;
                 translate: 0 1rem;
             }
         }
@@ -133,19 +126,21 @@
         @keyframes word-out {
             to {
                 opacity: 0;
-                visibility: hidden;
+                pointer-events: none;
                 translate: 0 -1rem;
             }
         }
 
         .story[data-live] .scene {
             view-timeline: --scene block;
-            /* The header's scroll padding would otherwise shorten the timeline. */
-            view-timeline-inset: 0px;
-            scroll-margin-top: calc(-25lvh - 5rem);
         }
 
-        .story[data-live] .scene-hero {
+        /* Right from the first paint, so that a link into the story need not be corrected later. */
+        .story:not([data-still]) .scene {
+            scroll-margin-top: -25lvh;
+        }
+
+        .story:not([data-still]) .scene-hero {
             scroll-margin-top: 0;
         }
 
@@ -276,24 +271,24 @@
     background: center / contain no-repeat;
 }
 
-:is(.still, .closing-machine) .still-day {
+:is(.still, .closing-machine, .lights-state) .still-day {
     display: block;
 }
 
-:root[data-theme='dark'] :is(.still, .closing-machine) .still-day {
+:root[data-theme='dark'] :is(.still, .closing-machine, .lights-state) .still-day {
     display: none;
 }
 
-:root[data-theme='dark'] :is(.still, .closing-machine) .still-night {
+:root[data-theme='dark'] :is(.still, .closing-machine, .lights-state) .still-night {
     display: block;
 }
 
 @media (prefers-color-scheme: dark) {
-    :root:not([data-theme='light']) :is(.still, .closing-machine) .still-day {
+    :root:not([data-theme='light']) :is(.still, .closing-machine, .lights-state) .still-day {
         display: none;
     }
 
-    :root:not([data-theme='light']) :is(.still, .closing-machine) .still-night {
+    :root:not([data-theme='light']) :is(.still, .closing-machine, .lights-state) .still-night {
         display: block;
     }
 }

@@ -2,7 +2,7 @@ import { compose } from './compose';
 import { composeEncore } from './encore';
 import { DARK, advanceGaze, createGaze } from './gaze';
 import { hang, spotNow } from './hang';
-import { measureStory, progressAt } from './measure';
+import { TALL_BREAK, measureStory, progressAt } from './measure';
 import { grow } from './shapes';
 import { createStage } from './stage';
 import { storyStep } from './story-clock';
@@ -12,9 +12,7 @@ import type { Places } from './hang';
 import type { Playground } from './playground';
 import type { Stage } from './stage';
 
-import { keepPlace } from '@/lib/place';
-
-export interface StoryOptions extends Places {
+interface StoryOptions extends Places {
     readonly canvas: HTMLCanvasElement;
     readonly playground: Playground;
     readonly signal: AbortSignal;
@@ -32,7 +30,6 @@ const MIN_RATIO = 1.5;
 const SLOW_FRAME = 0.024;
 const SLOW_LIMIT = 30;
 const QUEUE_FROM = 5.35;
-const TALL_BREAK = 900;
 
 /** The switch in the header writes it; see `components/motion-switch.tsx`. */
 const isPaused = (): boolean => 'paused' in document.documentElement.dataset;
@@ -62,6 +59,16 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
     sight.observe(story);
     sight.observe(closing);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
+    /* A control of a scene that is not on stage would take the focus unseen. */
+    story.addEventListener(
+        'focusin',
+        ({ target }) => {
+            if (target instanceof Element && target.matches(':focus-visible')) {
+                target.closest('.scene')?.scrollIntoView();
+            }
+        },
+        { signal }
+    );
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
     document.addEventListener('visibilitychange', wake, { signal });
@@ -71,14 +78,6 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
         sizes.disconnect();
         sight.disconnect();
         theme.disconnect();
-    });
-};
-
-const goLive = ({ story, closing }: Places) => {
-    keepPlace(() => {
-        story.dataset.live = '';
-        delete story.dataset.still;
-        closing.dataset.live = '';
     });
 };
 
@@ -135,10 +134,9 @@ export const runStory = (options: StoryOptions) => {
             stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect, height: canvas.clientHeight }));
             return;
         }
-        const { draft } = playground.read();
         const queue = playground.tick(gaze.progress > QUEUE_FROM ? passed : 0);
         markSteps(steps, gaze.progress);
-        stage.draw(compose({ ...gaze, seconds, queue, draft, own, measure, aspect }));
+        stage.draw(compose({ ...gaze, seconds, queue, own, measure, aspect }));
     };
     const tick = (now: number) => {
         const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
@@ -150,10 +148,13 @@ export const runStory = (options: StoryOptions) => {
             encoreFrom = seconds;
         }
         hang(canvas, options, spot);
+        if (spot === 'story' && before === 'closing') {
+            measure = measureStory(story, canvas.clientHeight);
+        }
         const passed = isPaused() ? 0 : delta;
         seconds += passed;
-        own = grow(own, playground.read().draft, 1 - Math.exp(-delta * 11));
         const { draft } = playground.read();
+        own = grow(own, draft, 1 - Math.exp(-delta * 11));
         const isGrown = own.cpu === draft.cpu && own.memory === draft.memory;
         const hasArrived = advanceGaze(gaze, { stops: measure.stops, playground, delta });
         draw(passed);
@@ -179,7 +180,8 @@ export const runStory = (options: StoryOptions) => {
         wake();
     };
 
-    goLive(options);
+    story.dataset.live = '';
+    closing.dataset.live = '';
     refit();
     listen(options, { wake, rest, refit });
     followPointer(gaze, signal);

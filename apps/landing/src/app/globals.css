@@ -41,8 +41,6 @@
 }
 
 @theme inline {
-    --color-bg: var(--bg);
-    --color-line: var(--line);
     --color-fg: var(--fg);
     --color-fg-muted: var(--fg-muted);
     --color-accent: var(--accent);
@@ -56,11 +54,15 @@
 
 @layer base {
     html {
-        /* The story puts the reader back itself when it grows; the browser must not correct it a second time. */
+        /* The story puts the reader back itself when its prints return; the browser must not correct it a second time. */
         overflow-anchor: none;
-        scroll-padding-top: 5rem;
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
+    }
+
+    /* Clears the header. As scroll padding, it would also move the page whenever the header itself takes the focus. */
+    :is([id], main a, main button, footer a, footer button) {
+        scroll-margin-top: 5rem;
     }
 
     body {

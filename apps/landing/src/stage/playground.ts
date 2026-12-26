@@ -3,13 +3,14 @@ import { enqueue, running, schedule } from './scheduler';
 import { HOST, SHAPES } from './shapes';
 
 import type { Job, Queue } from './job';
-import type { Round, Usage, Verdict } from './scheduler';
+import type { Round, Usage } from './scheduler';
 import type { Shape } from './shapes';
 
 export interface Reading {
     readonly usage: Usage;
     readonly waiting: number;
-    readonly verdict: Verdict;
+    /** Whether a job has waited so long that nothing may overtake it. */
+    readonly isAged: boolean;
     readonly isProbeFresh: boolean;
     /** The size the reader is setting up. The picture shows where it would stand. */
     readonly draft: Shape;
@@ -36,9 +37,9 @@ export const MAX_WAITING = 4;
 /** One job is running, and what is left is exactly the size the reader starts with: their first press runs it. */
 const OPENING: readonly Job[] = [running(SHAPES.medium, -5, 18)];
 
-const describe = ({ jobs, usage, verdict }: Round, now: number) => ({
+const describe = ({ jobs, usage, isAged }: Round, now: number) => ({
     usage,
-    verdict,
+    isAged,
     waiting: jobs.filter(job => job.landed === NEVER).length,
     next: jobs.find(job => job.landed === NEVER)?.shape,
     making: jobs.find(job => job.landed < NEVER && now < job.landed)?.shape,
@@ -63,12 +64,12 @@ export const missing = ({ usage }: Reading, shape: Shape): string => {
     return size === '' && usage.slots >= HOST.slots ? 'a job to finish' : size;
 };
 
-const signature = ({ usage, waiting, verdict, isProbeFresh, draft, next, making, holding }: Reading): string =>
+const signature = ({ usage, waiting, isAged, isProbeFresh, draft, next, making, holding }: Reading): string =>
     [
         usage.cpu,
         usage.memory,
         waiting,
-        verdict,
+        isAged,
         isProbeFresh,
         draft.label,
         next?.label,

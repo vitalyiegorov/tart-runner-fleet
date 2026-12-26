@@ -3,7 +3,7 @@ import { mix, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
 import { isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
-import { hasRoom } from './scheduler';
+import { measure as usageOf } from './scheduler';
 import { loopJobs, storyJobs } from './script';
 import { SHAPES } from './shapes';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
@@ -14,7 +14,7 @@ import type { Job, Pose, Queue } from './job';
 import type { Measure } from './measure';
 import type { Shape, Sheet } from './shapes';
 
-export interface Moment {
+interface Moment {
     readonly progress: number;
     readonly seconds: number;
     readonly night: number;
@@ -23,9 +23,7 @@ export interface Moment {
     readonly measure: Measure;
     readonly queue: Queue;
     readonly queueFresh: number;
-    /** The size the reader is setting up. */
-    readonly draft: Shape;
-    /** The same size while it is still growing or shrinking to it. */
+    /** The size the reader is setting up, while it is still growing or shrinking to it. */
     readonly own: Shape;
 }
 
@@ -140,14 +138,14 @@ export const compose = (moment: Moment): Frame => {
     const wish = isPlaying
         ? {
               shape: moment.own,
-              doesFit: hasRoom(moment.queue, moment.draft),
+              usage: usageOf(moment.queue),
               show: ramp(progress, QUEUE_MARKS, 5.97),
               held: 1,
               isNamed: false
           }
         : {
               shape: SHAPES.giant,
-              doesFit: hasRoom(story, SHAPES.giant),
+              usage: usageOf(story),
               show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.33, 3.36)),
               held: ramp(progress, 3.3, 3.36) * (1 - ramp(progress, 3.5, 3.6)),
               isNamed: true

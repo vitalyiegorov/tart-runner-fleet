@@ -9,14 +9,14 @@ import { MAX_WAITING, missing } from '@/stage/playground';
 import { HOST } from '@/stage/shapes';
 
 const explain = (reading: Reading): string => {
-    const { verdict, next, making, draft, isProbeFresh } = reading;
+    const { isAged, next, making, draft, isProbeFresh } = reading;
     if (!isProbeFresh) {
         return 'The host went quiet. Running jobs carry on, but nothing new starts and nothing is deleted.';
     }
     if (next !== undefined) {
         const need = missing(reading, next);
         const wait = need === '' ? `The ${next.name} job is next.` : `The ${next.name} job waits for ${need}.`;
-        return verdict === 'aged' ? `${wait} Nothing may overtake it now.` : wait;
+        return isAged ? `${wait} Nothing may overtake it now.` : wait;
     }
     if (making !== undefined) {
         return `A machine is being made for ${making.name}.`;

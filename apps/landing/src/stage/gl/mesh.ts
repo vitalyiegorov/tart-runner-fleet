@@ -4,7 +4,7 @@ export interface Geometry {
     readonly indices: Uint16Array;
 }
 
-export interface Mesh {
+interface Mesh {
     readonly draw: (instances?: number) => void;
     readonly instance: (data: Float32Array) => void;
 }

@@ -44,7 +44,7 @@ export const Promises = () => (
                 <h2 id="promises" className="sheet-title">
                     Every promise has a number.
                 </h2>
-                <p className="sheet-body max-w-xl text-lg leading-relaxed text-pretty text-fg-muted">
+                <p className="max-w-xl text-lg leading-relaxed text-pretty text-fg-muted">
                     Each rule is a public decision record, with the reasoning behind it. Open one here, or{' '}
                     <a href={repoFile('docs/adr')} className="link-line text-fg">
                         browse them all

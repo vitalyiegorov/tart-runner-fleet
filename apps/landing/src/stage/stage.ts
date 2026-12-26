@@ -134,9 +134,6 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             drawMarks(gl, kit, frame);
         },
         dispose: () => {
-            Object.values(programs).forEach(program => {
-                program.dispose();
-            });
             gl.getExtension('WEBGL_lose_context')?.loseContext();
         }
     };

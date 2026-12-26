@@ -32,7 +32,7 @@ const follow = (value: number, target: number, rate: number): number => {
 
 export const createGaze = (): Gaze => ({ progress: 0, night: nightNow(), queueFresh: 1, pointer: [0, 0], aimed: [0, 0] });
 
-export interface Goal {
+interface Goal {
     readonly stops: readonly number[];
     readonly playground: Playground;
     readonly delta: number;

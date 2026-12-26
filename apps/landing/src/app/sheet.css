@@ -86,8 +86,7 @@
         border-left: 1.5px dashed var(--line-strong);
     }
 
-    .net > li::before,
-    .net > li:nth-child(2)::after {
+    .net > li::before {
         content: '';
         position: absolute;
         inset: auto 0 100%;
@@ -100,10 +99,6 @@
     .net > li:nth-child(even)::before {
         inset: 100% 0 auto;
         scale: 1 -1;
-    }
-
-    .net > li:nth-child(2)::after {
-        display: none;
     }
 }
 

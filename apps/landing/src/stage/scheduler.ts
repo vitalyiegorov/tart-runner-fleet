@@ -10,8 +10,6 @@ export const PATIENCE = 7;
 /** A sheet drifts into the queue for this long before it is considered. */
 const SETTLE = 0.9;
 
-export type Verdict = 'running' | 'starting' | 'waiting-fit' | 'waiting-probe' | 'aged' | 'idle';
-
 export interface Usage {
     readonly cpu: number;
     readonly memory: number;
@@ -21,13 +19,14 @@ export interface Usage {
 export interface Round {
     readonly jobs: readonly Job[];
     readonly usage: Usage;
-    readonly verdict: Verdict;
+    /** Whether a job has waited so long that nothing may overtake it. */
+    readonly isAged: boolean;
 }
 
 /** A job holds its room from its admission, a fold before it lands, until its box has burned away. */
 const takesRoom = (job: Job, now: number): boolean => now > job.landed - FOLD_TIME - 1e-6 && now < job.deleted + BURN_TIME;
 
-const measure = (jobs: readonly Job[], now: number): Usage =>
+export const measure = ({ jobs, now }: Queue): Usage =>
     jobs
         .filter(job => takesRoom(job, now))
         .reduce((sum, { shape }) => ({ cpu: sum.cpu + shape.cpu, memory: sum.memory + shape.memory, slots: sum.slots + 1 }), {
@@ -36,13 +35,10 @@ const measure = (jobs: readonly Job[], now: number): Usage =>
             slots: 0
         });
 
-const fits = (usage: Usage, shape: Shape): boolean =>
+export const fits = (usage: Usage, shape: Shape): boolean =>
     usage.cpu + shape.cpu <= HOST.cpu && usage.memory + shape.memory <= HOST.memory && usage.slots < HOST.slots;
 
-/** Whether a job of this size would be admitted at this moment. */
-export const hasRoom = ({ jobs, now }: Queue, shape: Shape): boolean => fits(measure(jobs, now), shape);
-
-const isAged = (job: Job, now: number): boolean => now - job.queued > PATIENCE;
+const isOld = (job: Job, now: number): boolean => now - job.queued > PATIENCE;
 
 const release = (job: Job, now: number): Job => ({ ...job, deleted: now });
 
@@ -72,11 +68,11 @@ export const schedule = (queue: readonly Job[], now: number, isProbeFresh: boole
     const jobs = queue
         .filter(job => now < job.deleted + BURN_TIME + 1)
         .map(job => (isProbeFresh && now >= job.ended && job.deleted === NEVER ? release(job, now) : job));
-    let usage = measure(jobs, now);
+    let usage = measure({ jobs, now });
     const waiting = jobs.filter(job => job.landed === NEVER).toSorted((a, b) => a.queued - b.queued);
 
     if (!isProbeFresh) {
-        return { jobs, usage, verdict: waiting.length > 0 || jobs.some(job => now >= job.ended) ? 'waiting-probe' : 'running' };
+        return { jobs, usage, isAged: false };
     }
 
     const started = new Map<Job, Job>();
@@ -86,17 +82,14 @@ export const schedule = (queue: readonly Job[], now: number, isProbeFresh: boole
             const landed = now + FOLD_TIME;
             started.set(job, { ...job, landed, ended: landed + runTime(job.shape) });
             usage = { cpu: usage.cpu + job.shape.cpu, memory: usage.memory + job.shape.memory, slots: usage.slots + 1 };
-        } else if (isAged(job, now)) {
+        } else if (isOld(job, now)) {
             break;
         }
     }
-    const placed = [...jobs.filter(job => job.landed < NEVER), ...started.values(), ...waiting.filter(job => !started.has(job))];
-    const heldUp = waiting.find(job => !started.has(job) && now - job.queued > SETTLE);
-    if (heldUp !== undefined) {
-        return { jobs: placed, usage, verdict: isAged(heldUp, now) ? 'aged' : 'waiting-fit' };
-    }
-    if (placed.some(job => now < job.landed)) {
-        return { jobs: placed, usage, verdict: 'starting' };
-    }
-    return { jobs: placed, usage, verdict: usage.slots > 0 ? 'running' : 'idle' };
+    const left = waiting.filter(job => !started.has(job));
+    return {
+        jobs: [...jobs.filter(job => job.landed < NEVER), ...started.values(), ...left],
+        usage,
+        isAged: left.some(job => isOld(job, now))
+    };
 };

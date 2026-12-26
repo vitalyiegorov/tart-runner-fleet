@@ -1,8 +1,10 @@
 import { mix, ramp } from './ease';
+import { fits } from './scheduler';
 import { GIB_PER_UNIT, HOST, freeSheet } from './shapes';
 
 import type { Mark } from './frame';
 import type { Pose } from './job';
+import type { Usage } from './scheduler';
 import type { Shape, Sheet } from './shapes';
 
 const EDGE = HOST.cpu / 2;
@@ -27,11 +29,11 @@ const roomLeft = (poses: readonly Pose[]): Room => ({
     units: poses.reduce<number>((left, { takes }) => left - takes[1], HOST.memory / GIB_PER_UNIT)
 });
 
-export interface Wish {
+interface Wish {
     readonly shape: Shape;
     readonly show: number;
-    /** Admission's own answer. The room drawn on the mat glides, so it cannot be asked. */
-    readonly doesFit: boolean;
+    /** What admission counts as taken. The room drawn on the mat only glides toward it. */
+    readonly usage: Usage;
     /** Whether the picture also names the room that is taken. */
     readonly isNamed: boolean;
     /** How clearly the places of boxes still on their way are drawn. */
@@ -87,7 +89,7 @@ const spentMark = (room: Room, show: number): readonly Mark[] => {
 };
 
 /** Draws the free rectangle, and over it the footprint of the job that wants to stand there. */
-export const drawMarks = (all: readonly Pose[], { shape, show, doesFit, held, isNamed }: Wish, night: number): readonly Mark[] => {
+export const drawMarks = (all: readonly Pose[], { shape, show, usage, held, isNamed }: Wish, night: number): readonly Mark[] => {
     const poses = all.filter(pose => Math.abs(pose.x) < EDGE && Math.abs(pose.z) < EDGE);
     const places = promised(poses, held);
     const room = roomLeft(poses);
@@ -95,6 +97,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, doesFit, held, is
         return places;
     }
     const depth = shape.memory / GIB_PER_UNIT;
+    const doesFit = fits(usage, shape);
     const amber = [
         mix(AMBER_DAY[0], AMBER_NIGHT[0], night),
         mix(AMBER_DAY[1], AMBER_NIGHT[1], night),
@@ -112,7 +115,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, doesFit, held, is
         tone: [...CHALK, show],
         letter: CHALK,
         /* One number at a time: a job that fits is named instead of the room it goes to. */
-        sheet: doesFit ? null : freeSheet(Math.round(room.cpu), Math.round(room.units) * GIB_PER_UNIT)
+        sheet: doesFit ? null : freeSheet(HOST.cpu - usage.cpu, HOST.memory - usage.memory)
     };
     const wish: Mark = {
         ...shared,

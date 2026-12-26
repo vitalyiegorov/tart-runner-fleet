@@ -3,7 +3,6 @@ type Value = number | readonly number[] | Float32Array;
 export interface Program {
     readonly use: () => void;
     readonly set: (name: string, value: Value) => void;
-    readonly dispose: () => void;
 }
 
 const compile = (gl: WebGL2RenderingContext, type: number, source: string): WebGLShader => {
@@ -67,9 +66,6 @@ export const createProgram = (gl: WebGL2RenderingContext, vertex: string, fragme
             if (found !== undefined) {
                 upload(gl, found, value);
             }
-        },
-        dispose: () => {
-            gl.deleteProgram(program);
         }
     };
 };

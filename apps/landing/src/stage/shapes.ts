@@ -28,7 +28,6 @@ const shape = (stock: 'linux' | 'mac', cpu: number, memory: number): Shape => ({
 export const SHAPES = {
     tiny: shape('linux', 1, 2),
     small: shape('linux', 2, 4),
-    memory: shape('linux', 2, 8),
     medium: shape('linux', 4, 8),
     large: shape('linux', 6, 12),
     giant: shape('linux', 8, 16),

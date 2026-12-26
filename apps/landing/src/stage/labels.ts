@@ -17,7 +17,8 @@ const GREEN = '#0f0';
 
 export const LABEL_GRID = { columns: COLUMNS, rows: ROWS } as const;
 
-const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
+/** The font family behind one of the page's font tokens. */
+export const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
 
 /** The largest size, up to the usual one, at which a name stays on its sheet. */
 const fit = (pen: CanvasRenderingContext2D, text: string, font: (size: number) => string) => {

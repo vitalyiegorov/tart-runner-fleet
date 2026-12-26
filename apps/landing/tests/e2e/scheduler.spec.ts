@@ -4,7 +4,7 @@ import { composeEncore } from '../../src/stage/encore';
 import { BURN_TIME, FOLD_TIME, NEVER, isLive, poseJobs } from '../../src/stage/job';
 import { drawMarks } from '../../src/stage/marks';
 import { FIRST_READING, createPlayground } from '../../src/stage/playground';
-import { PATIENCE, enqueue, hasRoom, schedule } from '../../src/stage/scheduler';
+import { PATIENCE, enqueue, fits, measure, schedule } from '../../src/stage/scheduler';
 import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
 import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } from '../../src/stage/shapes';
 import { storyClock } from '../../src/stage/story-clock';
@@ -87,9 +87,11 @@ test.describe('the picture never shows what the fleet would refuse', () => {
         const young = schedule(enqueue(withGiant, SHAPES.small, 1), 2.5, true);
         expect(young.jobs.filter(job => job.shape === SHAPES.small && job.landed < NEVER)).toHaveLength(1);
 
+        expect(young.isAged).toBe(false);
+
         const late = 1 + PATIENCE + 0.5;
         const old = schedule(enqueue(withGiant, SHAPES.small, late - 1), late, true);
-        expect(old.verdict).toBe('aged');
+        expect(old.isAged).toBe(true);
         expect(old.jobs.filter(job => job.shape === SHAPES.small && job.landed < NEVER)).toHaveLength(0);
     });
 
@@ -97,15 +99,14 @@ test.describe('the picture never shows what the fleet would refuse', () => {
         const running = schedule(enqueue([], SHAPES.medium, 0), 1, true).jobs;
         const queue = [SHAPES.large, SHAPES.giant].reduce((jobs, shape) => enqueue(jobs, shape, 1), running);
         const late = 1 + PATIENCE + 0.5;
-        const { jobs, verdict } = schedule(enqueue(queue, SHAPES.tiny, late - 1), late, true);
-        expect(verdict).toBe('aged');
+        const { jobs, isAged } = schedule(enqueue(queue, SHAPES.tiny, late - 1), late, true);
+        expect(isAged).toBe(true);
         expect(jobs.filter(job => job.landed === NEVER).map(job => job.shape)).toEqual([SHAPES.giant, SHAPES.tiny]);
     });
 
     test('a stale probe starts nothing and deletes nothing', () => {
         const { jobs } = schedule(enqueue([], SHAPES.small, 0), 1, true);
         const later = schedule(enqueue(jobs, SHAPES.tiny, 2), 60, false);
-        expect(later.verdict).toBe('waiting-probe');
         expect(later.jobs.every(job => job.deleted === NEVER)).toBe(true);
         expect(later.jobs.filter(job => job.landed < NEVER)).toHaveLength(1);
     });
@@ -119,7 +120,7 @@ test.describe('the mat reads what admission counts', () => {
         });
         const jobs = [medium, giant].filter(job => job !== undefined);
         const labelsAt = (now: number) => {
-            const wish = { shape: SHAPES.medium, doesFit: hasRoom({ jobs, now }, SHAPES.medium), show: 1, held: 1, isNamed: false };
+            const wish = { shape: SHAPES.medium, usage: measure({ jobs, now }), show: 1, held: 1, isNamed: false };
             return drawMarks(poseJobs(jobs, now), wish, 0).map(({ sheet }) => sheet?.label);
         };
         expect(labelsAt(10 - FOLD_TIME - 0.5)).toContain('fits');
@@ -136,8 +137,8 @@ test.describe('the mat reads what admission counts', () => {
             ended: NEVER,
             deleted: NEVER
         }));
-        expect(hasRoom({ jobs: jobs.slice(1), now }, SHAPES.tiny)).toBe(true);
-        expect(hasRoom({ jobs, now }, SHAPES.tiny)).toBe(false);
+        expect(fits(measure({ jobs: jobs.slice(1), now }), SHAPES.tiny)).toBe(true);
+        expect(fits(measure({ jobs, now }), SHAPES.tiny)).toBe(false);
     });
 
     test('boxes stand corner to corner, so the rulers read the sums', () => {

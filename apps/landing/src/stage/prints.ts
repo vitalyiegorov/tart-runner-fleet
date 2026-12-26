@@ -1,5 +1,6 @@
 import { MARK_BAR, MARK_U } from '@/components/brand';
 import { createPicture } from '@/stage/gl/texture';
+import { family } from '@/stage/labels';
 import { HOST } from '@/stage/shapes';
 
 const MAT = 2048;
@@ -25,8 +26,6 @@ const paper = (width: number, height: number): CanvasRenderingContext2D => {
     pen.globalCompositeOperation = 'lighter';
     return pen;
 };
-
-const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
 
 const place = (value: number): number => (value + 7.5) * UNIT;
 

@@ -1,6 +1,7 @@
 import { aim } from './camera';
 import { mix } from './ease';
 import { isLive, poseJobs } from './job';
+import { HEADER } from './measure';
 
 import type { Shot, View } from './camera';
 import type { Frame } from './frame';
@@ -22,8 +23,7 @@ export interface Encore {
 }
 
 const ROUND = 10;
-/** The header above the picture and the last row of the page below it, in pixels. */
-const HEADER = 72;
+/** The last row of the page, below the picture, in pixels. */
 const FOOTER = 104;
 const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 /* The two colours of the closing section, `--closing` in globals.css, in linear light. */

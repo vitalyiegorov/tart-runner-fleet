@@ -33,7 +33,7 @@ export const lookAt = (eye: Vec3, target: Vec3): Float32Array => {
 export const orthographic = (half: number, near: number, far: number): Float32Array =>
     new Float32Array([1 / half, 0, 0, 0, 0, 1 / half, 0, 0, 0, 0, -2 / (far - near), 0, 0, 0, -(far + near) / (far - near), 1]);
 
-export interface Lens {
+interface Lens {
     readonly half: number;
     readonly aspect: number;
     /** Moves the vanishing point, so the subject sits in the free half of the page without distortion. */
