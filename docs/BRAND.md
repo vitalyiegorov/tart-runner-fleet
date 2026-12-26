@@ -92,6 +92,47 @@ All three SVGs were rasterized locally with `rsvg-convert` and visually
 inspected, including the mark at 16px and 512px and both background variants.
 PNG renders are disposable verification files, not shipped assets.
 
+## The landing page
+
+[unyoke.dev](https://unyoke.dev) (`apps/landing`) tells the product as **paper
+machines**. The host is a slab topped with a cutting mat ruled 12 CPU by 24 GiB.
+A job is a sheet of paper that folds into a box whose footprint is its runner
+label, lights up while it runs, and burns away when it is deleted.
+
+The picture has to stay true to the scheduler:
+
+- One square of the mat is one CPU by two GiB. Boxes stand corner to corner, so
+  both rulers read the sums that admission compares. Never tile the area.
+- Shapes in the story come from the label table in the README. The host is
+  illustrative, and the playable queue is a demonstration, not `fleet` itself.
+- A job strikes off its whole row and column from the moment it is admitted,
+  before its box has landed, because nothing else can use them. What is left
+  clean is the largest shape that still fits, and the mat says so in words.
+- One size runs through the page: the reader sets it in the label scene, and the
+  boxes, the queue and the line they copy at the end all follow it.
+- A job that does not fit is drawn in amber with its name on the part that sticks
+  out; one that fits is a pale footprint inside the free room. Those two marks and
+  the lost signal are the only warnings on the page.
+- Printing the page prints that box as a net to cut out and fold, and nothing else.
+- Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
+- The printed scenes in `apps/landing/public/stills` and the ground of the social
+  card (`src/lib/og-ground.jpg`) are captures of the live picture. After a change
+  to its shapes, cameras or shaders, take them again: every scene at rest, by day
+  and by night, at 1200 × 900 from a camera 1.28 times as wide, so that the soft
+  edge falls on empty table; the closing machine bare, at 1600 × 1200; the card at
+  1200 × 630.
+
+| Token | Day | Night | Use |
+| --- | --- | --- | --- |
+| Ground | `#E9F0EC` | `#0A1515` | The table. Chalk is one step darker by day, so white paper stands out. |
+| Lantern | `#A34A00` | `#FFB765` | The last step of a runner's life, and a lost signal. Never a call to action. |
+
+Headlines use [Bricolage Grotesque](../apps/landing/src/fonts/OFL.txt) (SIL Open
+Font License), shipped with the page; body text stays Geist. The brand SVGs still
+depend on no font. Readers without WebGL 2, without a GPU, without scripts, with
+reduced motion or in a window too short for the words get printed scenes and the
+same words.
+
 ## Scope and evidence
 
 The README introduction describes multi-node Tart and Podman execution, a LAN

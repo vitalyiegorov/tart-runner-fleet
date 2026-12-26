@@ -1,22 +1,24 @@
-import { Features } from '@/components/features';
-import { Hero } from '@/components/hero';
-import { HowItWorks } from '@/components/how-it-works';
+import { Closing } from '@/components/closing';
+import { CutOut } from '@/components/cut-out';
+import { Promises } from '@/components/promises';
 import { QuickStart } from '@/components/quick-start';
-import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
-import { Why } from '@/components/why';
+import { Story } from '@/components/story';
+import { Trade } from '@/components/trade';
 
 const HomePage = () => (
     <>
         <SiteHeader />
         <main id="main" tabIndex={-1} className="outline-none">
-            <Hero />
-            <HowItWorks />
-            <Features />
-            <Why />
-            <QuickStart />
+            <Story />
+            <div className="sheet">
+                <Promises />
+                <Trade />
+                <QuickStart />
+            </div>
         </main>
-        <SiteFooter />
+        <Closing />
+        <CutOut />
     </>
 );
 

@@ -1,0 +1,90 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+
+import type { Places } from '@/stage/hang';
+
+import { playground } from '@/lib/demo';
+import { LIVE, PRINTS_EVENT } from '@/lib/wait';
+import { isSeen } from '@/stage/hang';
+
+const PULSE = 0.25;
+
+/** Keeps the queue moving, while it is in sight, for readers who see the printed scenes instead of the live one. */
+const runUnseen = (story: HTMLElement, page: AbortSignal) => {
+    const queue = story.querySelector<HTMLElement>('.scene-queue');
+    const timer = setInterval(() => {
+        if (queue !== null && isSeen(queue)) {
+            playground.tick(PULSE);
+        }
+    }, PULSE * 1000);
+    page.addEventListener('abort', () => {
+        clearInterval(timer);
+    });
+};
+
+/** Everything the live picture needs is loaded after the page is readable. It ends with the page or when the prints are asked for. */
+const goLive = (stage: HTMLElement, { story, closing }: Places, page: AbortSignal) => {
+    const live = new AbortController();
+    const { signal } = live;
+    page.addEventListener('abort', () => {
+        live.abort();
+    });
+    /* Not React's: it moves about the page, and once its context is gone it is of no more use. */
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    stage.append(canvas);
+    signal.addEventListener('abort', () => {
+        canvas.remove();
+    });
+    const giveUp = () => {
+        if (!signal.aborted) {
+            story.dispatchEvent(new Event(PRINTS_EVENT));
+        }
+    };
+    const showPrints = () => {
+        live.abort();
+        runUnseen(story, page);
+    };
+    const start = async () => {
+        const [{ runStory }] = await Promise.all([import('@/stage/story'), document.fonts.ready]);
+        if (!signal.aborted) {
+            runStory({ story, closing, canvas, playground, signal });
+        }
+    };
+    story.addEventListener(PRINTS_EVENT, showPrints, { signal });
+    canvas.addEventListener('webglcontextlost', giveUp, { signal });
+    const welcome = window.matchMedia(LIVE);
+    welcome.addEventListener('change', giveUp, { signal });
+    /* The reader or the window may have changed while this script was on its way. */
+    if (welcome.matches) {
+        void start().catch(giveUp);
+    } else {
+        giveUp();
+    }
+};
+
+/** The live picture behind the story, or the clock of the printed one. */
+export const StoryStage = () => {
+    const stageRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        const page = new AbortController();
+        const stage = stageRef.current;
+        const story = stage?.closest<HTMLElement>('.story') ?? null;
+        const closing = document.querySelector<HTMLElement>('.closing-machine');
+        if (stage !== null && story !== null && closing !== null) {
+            story.dataset.ready = '';
+            if ('still' in story.dataset) {
+                runUnseen(story, page.signal);
+            } else {
+                goLive(stage, { story, closing }, page.signal);
+            }
+        }
+        return () => {
+            page.abort();
+        };
+    }, []);
+
+    return <div ref={stageRef} className="story-stage" />;
+};

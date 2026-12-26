@@ -1,0 +1,562 @@
+/* The page after the story: a printed sheet laid over the table. */
+.sheet {
+    position: relative;
+    z-index: 1;
+    border-top: 2px dashed var(--line-strong);
+    background: var(--bg);
+}
+
+.sheet-title {
+    font-family: var(--font-display);
+    font-size: clamp(2.25rem, 1.2rem + 4.4vw, 5rem);
+    font-weight: 680;
+    font-variation-settings: 'opsz' 96;
+    line-height: 1.02;
+    letter-spacing: 0.004em;
+    text-wrap: balance;
+}
+
+.sheet-wrap {
+    margin-inline: auto;
+    max-width: 90rem;
+    padding-inline: max(1.25rem, 3vw);
+}
+
+/* The four steps are the four walls of an unfolded box, with their glue tabs. */
+.net {
+    display: grid;
+    --surface: var(--paper);
+    color: var(--fg);
+}
+
+.net > li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.75rem 1.5rem;
+    background: var(--surface);
+    box-shadow:
+        inset 0 0 0 1px var(--line),
+        0 1.5rem 2.5rem -1.5rem rgb(10 35 32 / 0.35);
+}
+
+.net > li + li {
+    border-top: 1.5px dashed var(--line-strong);
+}
+
+/* In one column the strip keeps a glue tab at either end. */
+@media (max-width: 899px) {
+    .net {
+        margin-block: 4.5rem 4rem;
+    }
+
+    .net > li:is(:first-child, :last-child)::before {
+        content: '';
+        position: absolute;
+        inset: auto 0 100%;
+        height: 1.25rem;
+        background: color-mix(in srgb, var(--surface), var(--accent) 7%);
+        clip-path: polygon(0 100%, 7% 0, 93% 0, 100% 100%);
+    }
+
+    .net > li:last-child::before {
+        inset: 100% 0 auto;
+        scale: 1 -1;
+    }
+}
+
+@media (min-width: 900px) {
+    .net-code {
+        min-height: calc(2lh + 1.4rem);
+    }
+
+    .net {
+        grid-template-columns: repeat(4, 1fr);
+        margin-block: 6rem 5.5rem;
+    }
+
+    .net > li {
+        min-height: 22rem;
+        padding: 2rem 1.75rem;
+    }
+
+    .net > li + li {
+        border-top: 0;
+        border-left: 1.5px dashed var(--line-strong);
+    }
+
+    .net > li::before {
+        content: '';
+        position: absolute;
+        inset: auto 0 100%;
+        height: 1.75rem;
+        border-bottom: 1.5px dashed var(--line-strong);
+        background: color-mix(in srgb, var(--surface), var(--accent) 13%);
+        clip-path: polygon(0 100%, 6% 0, 94% 0, 100% 100%);
+    }
+
+    .net > li:nth-child(even)::before {
+        inset: 100% 0 auto;
+        scale: 1 -1;
+    }
+}
+
+.net-code {
+    display: block;
+    margin-top: auto;
+    padding: 0.7rem 0.85rem;
+    background: var(--accent-soft);
+    font-size: 0.875rem;
+    line-height: 1.55;
+}
+
+.net-code span {
+    display: inline-block;
+}
+
+.promise {
+    display: grid;
+    gap: 0.5rem 2rem;
+    padding-block: 1.75rem;
+    border-bottom: 1.5px solid var(--line);
+    transition: background 160ms ease-out;
+}
+
+.promise-number {
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--accent-text);
+    font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+    .promise {
+        grid-template-columns: 15rem 1fr 1fr;
+        align-items: center;
+        padding-block: 2.125rem;
+    }
+
+    .promise-number {
+        font-size: 2.75rem;
+        line-height: 1;
+        letter-spacing: -0.04em;
+    }
+}
+
+@media (hover: hover) {
+    .promise:hover {
+        background: linear-gradient(90deg, transparent, var(--accent-soft) 12% 88%, transparent);
+    }
+}
+
+.promise-kind {
+    margin-right: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--fg-muted);
+}
+
+/* The cutting mat again, in both themes, with a printed specification lying on it. */
+.trade {
+    view-timeline: --trade block;
+    background:
+        linear-gradient(90deg, rgb(214 240 228 / 0.13) 1px, transparent 1px) 50% 0 / 6rem 6rem,
+        linear-gradient(rgb(214 240 228 / 0.13) 1px, transparent 1px) 50% 0 / 6rem 6rem,
+        #004d3e;
+    color: #f3f8f5;
+}
+
+.trade-sheet {
+    position: relative;
+    margin-top: clamp(2.5rem, 1.5rem + 3vw, 4rem);
+    padding: clamp(1.5rem, 0.5rem + 3.4vw, 4rem);
+    background: #f8f3e2;
+    box-shadow:
+        0 1px 0 rgb(255 255 255 / 0.5) inset,
+        0 2.5rem 3.5rem -1.5rem rgb(0 20 16 / 0.6);
+    color: #142a2a;
+}
+
+/* The same register marks as on every lid. */
+.trade-sheet::before {
+    --mark: linear-gradient(#142a2a, #142a2a) no-repeat;
+    content: '';
+    position: absolute;
+    inset: clamp(0.5rem, 1.4vw, 1.25rem);
+    opacity: 0.55;
+    pointer-events: none;
+    background:
+        var(--mark) 0 0.4rem / 0.875rem 1.5px,
+        var(--mark) 0.4rem 0 / 1.5px 0.875rem,
+        var(--mark) 100% 0.4rem / 0.875rem 1.5px,
+        var(--mark) calc(100% - 0.4rem) 0 / 1.5px 0.875rem,
+        var(--mark) 0 calc(100% - 0.4rem) / 0.875rem 1.5px,
+        var(--mark) 0.4rem 100% / 1.5px 0.875rem,
+        var(--mark) 100% calc(100% - 0.4rem) / 0.875rem 1.5px,
+        var(--mark) calc(100% - 0.4rem) 100% / 1.5px 0.875rem;
+}
+
+.trade-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 1.0625rem;
+}
+
+.trade-table :is(th, td) {
+    padding: 1.35rem 1.5rem 1.35rem 0;
+    vertical-align: baseline;
+    font-weight: 400;
+}
+
+.trade-table tr {
+    border-bottom: 1.5px dashed rgb(20 42 42 / 0.28);
+}
+
+.trade-table tbody :is(th, td:first-of-type),
+.trade-table thead th:nth-child(2) {
+    color: #4d625c;
+}
+
+.trade-table thead th {
+    font-family: var(--font-display);
+    font-size: 1.375rem;
+    font-weight: 600;
+}
+
+.trade-table tbody th {
+    font-size: 1.125rem;
+    font-weight: 500;
+}
+
+.trade-table tbody tr:last-child {
+    border-bottom: 0;
+}
+
+.trade-table tbody td:last-child b {
+    color: #006b56;
+    font-weight: 700;
+}
+
+.trade-table tbody td:last-child {
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+@media (min-width: 900px) {
+    .trade-table th:first-child {
+        width: 25%;
+    }
+
+    .trade-table th:nth-child(2) {
+        width: 33.333%;
+    }
+}
+
+@media (max-width: 899px) {
+    .trade-table thead {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+
+    .trade-table tr {
+        display: grid;
+        padding-block: 1.25rem;
+    }
+
+    .trade-table tbody :is(th, td) {
+        padding: 0;
+    }
+
+    .trade-table tbody td:first-of-type {
+        margin-top: 0.5rem;
+    }
+
+    .trade-table td::before {
+        content: attr(data-side);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: #4d625c;
+    }
+
+    .trade-table tbody :is(td, td:last-child) {
+        display: grid;
+        grid-template-columns: 4.75rem 1fr;
+        align-items: baseline;
+        margin-top: 0.4rem;
+        font-size: 1.0625rem;
+    }
+}
+
+.closing {
+    view-timeline: --closing block;
+    position: relative;
+    z-index: 1;
+    overflow: clip;
+    --accent: var(--closing-ink);
+    background: var(--closing);
+    color: var(--closing-ink);
+}
+
+.closing-grid {
+    position: relative;
+    display: flex;
+    min-height: 100svh;
+    flex-direction: column;
+    padding-block: 6.5rem 1.5rem;
+}
+
+.closing-title {
+    margin-block-start: auto;
+    max-width: 9ch;
+    font-family: var(--font-display);
+    font-size: clamp(3.2rem, 1.6rem + 5.4vw, 7rem);
+    font-weight: 680;
+    font-variation-settings: 'opsz' 96;
+    line-height: 1;
+    letter-spacing: 0;
+}
+
+.closing-take {
+    max-width: 34rem;
+    margin-top: 2rem;
+}
+
+/* The picture is rendered on the colour of the section and runs off its right edge. */
+.closing-machine {
+    position: absolute;
+    inset: 4vh -8vw auto auto;
+    width: 62vw;
+    aspect-ratio: 4 / 3;
+    mask:
+        linear-gradient(90deg, transparent, #000 16%) intersect,
+        linear-gradient(transparent, #000 10% 70%, transparent);
+}
+
+.closing-machine canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* The live picture is painted on the exact colour of the section, so it needs no edge. */
+.closing-machine[data-live] {
+    mask: none;
+}
+
+/* Not shown, so not loaded either, for as long as the live picture is expected. */
+body:has(.story:not([data-still])) .closing-machine :is(.still-day, .still-night) {
+    display: none;
+}
+
+@media (min-width: 900px) {
+    .closing-machine[data-live] {
+        inset: 0;
+        width: auto;
+        aspect-ratio: auto;
+    }
+}
+
+.closing-machine span {
+    height: 100%;
+    background: center / cover no-repeat;
+}
+
+.closing-link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+}
+
+.closing-button {
+    display: inline-flex;
+    min-height: 3.5rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding-inline: 1.5rem;
+    background: var(--closing-ink);
+    color: var(--closing);
+    font-weight: 600;
+}
+
+.closing-button:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+}
+
+/* A strip of paper with a perforation. Copying tears it off. */
+.your-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+}
+
+.your-line .runs-on {
+    flex: 1 1 18rem;
+    max-width: none;
+    margin: 0;
+    padding: 0.9rem 1.1rem;
+    border: 0;
+    background: #fff;
+    box-shadow: 0 0.6rem 1.2rem -0.6rem rgb(10 35 32 / 0.5);
+    color: #405a55;
+}
+
+.your-line .runs-on :is(b, .runs-on-key) {
+    color: #006b56;
+}
+
+.your-line .runs-on-label {
+    color: #142a2a;
+}
+
+.your-line-copy {
+    min-width: 6.5rem;
+    min-height: 3rem;
+    padding-inline: 1.25rem;
+    border-left: 3px dotted var(--closing);
+    background: #fff;
+    color: #142a2a;
+    font-weight: 600;
+}
+
+/* Inside, because the paper around it is white in both themes. */
+.your-line-copy:focus-visible {
+    outline-color: #142a2a;
+    outline-offset: -5px;
+}
+
+@media (max-width: 520px) {
+    .your-line-copy {
+        flex: 1 1 100%;
+        border-top: 3px dotted var(--closing);
+        border-left: 0;
+    }
+}
+
+@media (hover: hover) {
+    .your-line-copy:hover {
+        background: #e2f3ec;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .your-line .runs-on {
+        transform-origin: 0 100%;
+        transition:
+            transform 520ms cubic-bezier(0.3, 1.5, 0.5, 1),
+            box-shadow 520ms ease-out;
+    }
+
+    .your-line[data-copied] .runs-on {
+        transform: translate(-0.75rem, -0.35rem) rotate(-1.6deg);
+        box-shadow: 0 1.6rem 2rem -0.8rem rgb(10 35 32 / 0.55);
+    }
+}
+
+.closing-small {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: auto;
+    padding-top: 3rem;
+    font-size: 0.9375rem;
+}
+
+@media (min-width: 900px) {
+    .closing-small {
+        grid-template-columns: 1fr 1fr;
+        align-items: center;
+    }
+}
+
+@media (max-width: 899px) {
+    .closing-machine {
+        position: relative;
+        inset: auto;
+        width: 118vw;
+        margin: 1.5rem 0 -3vw -4vw;
+    }
+
+    .closing-title {
+        margin-block-start: 1.25rem;
+    }
+
+    .closing-machine[data-live] {
+        mask: linear-gradient(#000 calc(100% - 3.5rem), transparent);
+        width: 100%;
+        margin: 4.5rem 0 0;
+        aspect-ratio: 1;
+    }
+
+    .closing-grid {
+        min-height: 0;
+        padding-top: 0;
+    }
+}
+
+/* The strip opens like a concertina. Every panel is squeezed and slanted by the same amount, so their edges never part. */
+@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+        @keyframes open-odd {
+            from {
+                transform: translateX(calc(var(--at) * -30%)) skewY(12deg) scaleX(0.7);
+            }
+        }
+
+        @keyframes open-even {
+            from {
+                transform: translateX(calc(var(--at) * -30%)) skewY(-12deg) scaleX(0.7);
+            }
+        }
+
+        @keyframes legible {
+            from {
+                opacity: 0;
+            }
+        }
+
+        .net {
+            view-timeline: --net block;
+        }
+
+        .net > li,
+        .net > li > :is(p, code) {
+            animation: open-odd 1ms cubic-bezier(0.3, 0, 0.3, 1) both;
+            animation-timeline: --net;
+            animation-range: entry 10% entry 100%;
+        }
+
+        .net > li {
+            --at: 0;
+
+            transform-origin: left;
+        }
+
+        .net > li:nth-child(3) {
+            --at: 2;
+        }
+
+        .net > li:nth-child(even) {
+            --at: 2;
+
+            transform-origin: right;
+            animation-name: open-even;
+        }
+
+        .net > li:nth-child(4) {
+            --at: 4;
+        }
+
+        .net > li > :is(p, code) {
+            animation-name: legible;
+            animation-range: entry 45% entry 75%;
+        }
+    }
+}
