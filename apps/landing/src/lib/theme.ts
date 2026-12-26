@@ -11,15 +11,20 @@ export const isNight = (): boolean => {
     return theme === undefined ? window.matchMedia(DARK).matches : theme === 'dark';
 };
 
+/** The browser's own bar takes the colour of the page, also when the reader's choice is not the system's. */
+export const paintBar = () => {
+    const ground = getComputedStyle(document.documentElement).getPropertyValue(isNight() ? '--ground-dark' : '--ground-light');
+    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
+        meta.setAttribute('content', ground);
+    });
+};
+
 /** Flips the room between day and night and remembers it. */
 export const flipLights = () => {
     const root = document.documentElement;
     const next = isNight() ? 'light' : 'dark';
     root.dataset.theme = next;
-    const ground = getComputedStyle(root).getPropertyValue(`--ground-${next}`);
-    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
-        meta.setAttribute('content', ground);
-    });
+    paintBar();
     try {
         localStorage.setItem(STORAGE_KEY, next);
     } catch {

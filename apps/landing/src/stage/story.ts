@@ -151,7 +151,7 @@ export const runStory = (options: StoryOptions) => {
             encoreFrom = seconds;
         }
         hang(canvas, options, spot);
-        if (spot === 'story' && before === 'closing') {
+        if (spot === 'story' && before !== 'story') {
             measure = measureStory(story, canvas.clientHeight);
         }
         const passed = isPaused() ? 0 : delta;

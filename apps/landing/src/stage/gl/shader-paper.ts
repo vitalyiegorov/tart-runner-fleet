@@ -1,8 +1,5 @@
-import { LABEL_GRID } from '../labels';
-
 import { LIGHT } from './shader-light';
-
-const GRID = `vec2(${LABEL_GRID.columns}.0, ${LABEL_GRID.rows}.0)`;
+import { PRINT } from './shader-print';
 
 /**
  * Folds a flat sheet into a box. Panel 0 is the lid with the label; panels 1 to 4
@@ -120,7 +117,7 @@ in vec2 vPanel;
 flat in float vFace;
 flat in float vSide;
 flat in float vScale;
-uniform sampler2D uPrint;
+${PRINT}
 out vec4 color;
 /* In pixels of the page, not of the screen. */
 const float SMALLEST = 7.0;
@@ -128,8 +125,6 @@ const float SMALLEST = 7.0;
 /* Ink from the label sheet. The lid carries the shape, the walls the runner label. */
 float ink() {
     if (vSide < 0.0) return 0.0;
-    float at_ = mod(vSize.w, 32.0);
-    vec2 cell = vec2(mod(at_, 4.0), floor(at_ / 4.0));
     vec2 uv;
     float text = 0.0;
     if (vFace < 0.5) {
@@ -147,13 +142,13 @@ float ink() {
         if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) {
             /* The second line is left out where it would be too small to read. */
             float isLine = step(0.64, uv.y) * step(0.066 * square * vScale, SMALLEST);
-            text = max(text, texture(uPrint, (cell + uv) / ${GRID}).r * (1.0 - isLine));
+            text = max(text, printed(vSize.w, uv).r * (1.0 - isLine));
         }
     } else if (vFace > 0.5 && vFace < 4.5) {
         float span = vFace < 2.5 ? vSize.x : vSize.z, tall = min(0.62, span * 0.12), wide = tall * 7.0;
         vec2 at = vec2(vFace > 3.5 ? span - vPanel.x : vPanel.x, vPanel.y);
         uv = vec2((at.x - span * 0.08) / wide, (at.y - vSize.y + tall * 1.7) / tall);
-        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / ${GRID}).g * step(SMALLEST, 0.52 * tall * vScale);
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = printed(vSize.w, vec2(uv.x, 0.857 + uv.y * 0.143)).g * step(SMALLEST, 0.52 * tall * vScale);
     }
     return text;
 }
@@ -214,7 +209,7 @@ void main() {
         day *= 1.0 - 0.05 * max(n.z, 0.0) - 0.17 * max(n.x, 0.0);
         c = mix(c, day, glow * (1.0 - uNight) * 0.86);
     }
-    /* Without fresh evidence nothing is known, and the stock loses its colour. */
+    /* The inside of a burning box is dark. */
     if (vState.z > 0.0 && vSide < 0.0) c *= mix(1.0, 0.22, smoothstep(0.0, 0.2, vState.z));
     if (burnt < 0.16) {
         float coal = smoothstep(0.16, 0.03, burnt);

@@ -217,6 +217,7 @@ test('the light switch flips the room and remembers it', async ({ page }) => {
     expect(await ground()).toBe('rgb(10, 21, 21)');
     await page.reload();
     expect(await ground()).toBe('rgb(10, 21, 21)');
+    await expect(page.locator('meta[name="theme-color"]').last()).toHaveAttribute('content', '#0a1515');
 });
 
 test('reduced motion shows printed scenes and a queue that still works', async ({ page }) => {

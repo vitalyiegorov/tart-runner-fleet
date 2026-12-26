@@ -1,4 +1,4 @@
-import { LABEL_GRID } from '../labels';
+import { PRINT } from './shader-print';
 
 /** A footprint drawn on the mat: free room in chalk, or a job that wants room in its own colour. */
 export const MARK_VERTEX = `
@@ -24,7 +24,7 @@ uniform float uCode;
 uniform float uEdge;
 uniform float uInk;
 uniform vec2 uFree;
-uniform sampler2D uPrint;
+${PRINT}
 out vec4 color;
 void main() {
     float dash = min(uEdge, 1.0);
@@ -42,8 +42,7 @@ void main() {
     if (uCode >= 0.0 && size > 2.4) {
         vec2 uv = (at - 0.5 * (from + to)) / size + 0.5;
         if (all(lessThan(abs(uv - 0.5), vec2(0.43, 0.40)))) {
-            float cell = mod(uCode, 32.0);
-            text = texture(uPrint, (vec2(mod(cell, ${LABEL_GRID.columns}.0), floor(cell / ${LABEL_GRID.columns}.0)) + uv) / vec2(${LABEL_GRID.columns}.0, ${LABEL_GRID.rows}.0)).r;
+            text = printed(uCode, uv).r;
         }
     }
     float fill = 0.78 * (1.0 - dash);

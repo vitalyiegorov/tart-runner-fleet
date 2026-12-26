@@ -454,11 +454,11 @@ body:has(.story:not([data-still])) .motion-switch {
     line-height: 1;
 }
 
-.stepper button:not(:disabled):hover {
+.stepper button:not([aria-disabled='true']):hover {
     background: var(--accent-soft);
 }
 
-.stepper button:disabled {
+.stepper button[aria-disabled='true'] {
     color: var(--line-strong);
 }
 
@@ -476,7 +476,7 @@ body:has(.story:not([data-still])) .motion-switch {
     color: var(--fg-muted);
 }
 
-.queue .button-solid:disabled {
+.queue .button-solid[aria-disabled='true'] {
     opacity: 0.5;
 }
 
@@ -528,6 +528,10 @@ body:has(.story:not([data-still])) .motion-switch {
     margin-block: 0.75rem 0.5rem;
     line-height: 1.5;
     text-wrap: pretty;
+}
+
+:root[data-paused] .queue-status::after {
+    content: ' The picture is paused, and the queue with it.';
 }
 
 .queue-gauges b {

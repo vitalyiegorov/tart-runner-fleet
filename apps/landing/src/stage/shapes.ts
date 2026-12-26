@@ -24,6 +24,9 @@ const shape = (stock: 'linux' | 'mac', cpu: number, memory: number): Shape => ({
     stock
 });
 
+/** What is engraved on the host. */
+export const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
+
 /** Every shape the story shows is one the repository's own label table lists. */
 export const SHAPES = {
     tiny: shape('linux', 1, 2),

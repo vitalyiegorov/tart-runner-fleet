@@ -1,6 +1,5 @@
-import { LABEL_GRID } from '../labels';
-
 import { LIGHT } from './shader-light';
+import { PRINT } from './shader-print';
 
 export const SOLID_VERTEX = `
 precision highp float;
@@ -29,7 +28,7 @@ in vec3 vWorld;
 in vec3 vLocal;
 in vec3 vNormal;
 uniform sampler2D uMat;
-uniform sampler2D uPrint;
+${PRINT}
 uniform float uName;
 uniform vec3 uOrigin;
 uniform float uGraphite;
@@ -78,7 +77,7 @@ float cut(vec3 n) {
         vec2 uv = vec2(along + 2.3, -1.4 - vLocal.y) / 6.2 + vec2(0.5, 0.453);
         if (abs(uv.x - 0.5) > 0.42 || abs(uv.y - 0.453) > 0.12) return 1.0;
         /* Seen from above it would only be a sliver. */
-        return 1.0 - 0.85 * smoothstep(0.18, 0.32, dot(n, normalize(uEye - vWorld))) * texture(uPrint, (vec2(mod(mod(uName, 32.0), ${LABEL_GRID.columns}.0), floor(mod(uName, 32.0) / ${LABEL_GRID.columns}.0)) + uv) / vec2(${LABEL_GRID.columns}.0, ${LABEL_GRID.rows}.0)).r;
+        return 1.0 - 0.85 * smoothstep(0.18, 0.32, dot(n, normalize(uEye - vWorld))) * printed(uName, uv).r;
     }
     if (flank > 0.9 && along > -0.4 && along < 5.2) {
         vec2 at = vec2(mod(along, 0.4) - 0.2, vLocal.y + 1.4);

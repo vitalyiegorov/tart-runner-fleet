@@ -12,7 +12,8 @@ export interface Measure {
 /** The height of the header, in pixels. */
 export const HEADER = 72;
 export const TALL_BREAK = 900;
-const OPEN: Room = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };
+/** The whole window. */
+export const OPEN: Room = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };
 
 /** The half of the window the copy leaves free: beside it on wide screens, above it on tall ones. */
 const roomOf = (scene: HTMLElement, height: number, isTall: boolean): Room => {

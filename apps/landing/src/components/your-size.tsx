@@ -17,6 +17,7 @@ interface StepperProps {
     live: 'polite' | 'off';
 }
 
+/** At its end a button stays focusable: one that went dead would drop the focus of whoever pressed it. */
 const Stepper = ({ label, value, choices, onChange, live }: StepperProps) => {
     const at = choices.indexOf(value);
     const less = choices[at - 1];
@@ -26,7 +27,7 @@ const Stepper = ({ label, value, choices, onChange, live }: StepperProps) => {
             <button
                 type="button"
                 aria-label={`Less ${label}`}
-                disabled={less === undefined}
+                aria-disabled={less === undefined}
                 onClick={() => {
                     onChange(less ?? value);
                 }}
@@ -39,7 +40,7 @@ const Stepper = ({ label, value, choices, onChange, live }: StepperProps) => {
             <button
                 type="button"
                 aria-label={`More ${label}`}
-                disabled={more === undefined}
+                aria-disabled={more === undefined}
                 onClick={() => {
                     onChange(more ?? value);
                 }}

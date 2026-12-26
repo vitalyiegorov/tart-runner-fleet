@@ -3,9 +3,10 @@ import { mix, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
 import { isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
+import { OPEN } from './measure';
 import { fits, measure as usageOf } from './scheduler';
 import { loopJobs, storyJobs } from './script';
-import { SHAPES } from './shapes';
+import { MACHINE, SHAPES } from './shapes';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
 
 import type { Room, Shot } from './camera';
@@ -63,7 +64,6 @@ const guestPoses = (show: number, x: number, seconds: number): readonly Pose[] =
     show <= 0 ? [] : poseJobs(GUESTS, 100 + seconds).map(entry => Object.assign(entry, { x: entry.x + x }));
 
 const parcel = (name: string): Sheet => ({ name, label: '', stock: 'kraft' });
-const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 const LINUX: Sheet = { name: 'your Linux box', label: '', stock: 'none' };
 
 /** What the drawer holds: plain parcels, sliding out with it. */
@@ -100,9 +100,8 @@ const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): read
     const amount = SCENES[from] === 'turn' ? ramp(progress - from, 0.5, 0.92) : ramp(progress - from, 0.22, 0.76);
     const near = SHOTS[SCENES[from] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const far = SHOTS[SCENES[to] ?? 'hero'][isTall ? 'tall' : 'wide'];
-    const open = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };
     const close = ramp(progress, 0.42, 0.6) * (1 - ramp(progress, 0.74, 0.95));
-    return [blendShots(blendShots(near, far, amount), FOLD, close), blendRooms(rooms[from] ?? open, rooms[to] ?? open, amount)];
+    return [blendShots(blendShots(near, far, amount), FOLD, close), blendRooms(rooms[from] ?? OPEN, rooms[to] ?? OPEN, amount)];
 };
 
 /** From above, a waiting sheet would hide the mat, and its size would argue with the footprint drawn there. */

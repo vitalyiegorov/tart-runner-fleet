@@ -1,13 +1,14 @@
 import { aim } from './camera';
 import { mix } from './ease';
 import { isLive, poseJobs } from './job';
-import { HEADER } from './measure';
+import { HEADER, OPEN } from './measure';
+import { MACHINE } from './shapes';
 
 import type { Shot, View } from './camera';
 import type { Frame } from './frame';
 import type { Vec3 } from './gl/matrix';
 import type { Job, Pose } from './job';
-import type { Shape, Sheet } from './shapes';
+import type { Shape } from './shapes';
 
 /** The last scene: the reader's own machine at work on the empty mat, made again for every job. */
 export interface Encore {
@@ -25,7 +26,6 @@ export interface Encore {
 const ROUND = 10;
 /** The last row of the page, below the picture, in pixels. */
 const FOOTER = 104;
-const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 /* The two colours of the closing section, `--closing` in globals.css, in linear light. */
 const DAY: Vec3 = [0.0844, 0.6724, 0.4508];
 const NIGHT: Vec3 = [0, 0.0843, 0.0497];
@@ -48,7 +48,7 @@ const posesAt = ({ own, seconds, isTall }: Encore): readonly Pose[] => {
 const viewOf = ({ aspect, isTall, pointer, height }: Encore): View => {
     const shot = isTall ? TALL : WIDE;
     const room = isTall
-        ? { x: 0, y: 0, halfWidth: 1, halfHeight: 1 }
+        ? OPEN
         : { x: 0.45, y: (FOOTER - HEADER) / height, halfWidth: 0.53, halfHeight: 0.96 * (1 - (HEADER + FOOTER) / height) };
     return aim({ ...shot, azimuth: shot.azimuth + pointer[0] * 0.09, elevation: shot.elevation - pointer[1] * 0.05 }, room, aspect);
 };

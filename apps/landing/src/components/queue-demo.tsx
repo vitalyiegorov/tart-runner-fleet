@@ -42,7 +42,7 @@ export const QueueDemo = () => {
                 <button
                     type="button"
                     className="button-solid w-full justify-center"
-                    disabled={waiting >= MAX_WAITING}
+                    aria-disabled={waiting >= MAX_WAITING}
                     onClick={playground.add}
                 >
                     Queue this job
