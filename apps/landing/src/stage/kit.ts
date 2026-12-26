@@ -40,20 +40,27 @@ export const createKit = (gl: WebGL2RenderingContext) => {
 
 export type Kit = ReturnType<typeof createKit>;
 
-export const drawMarks = (kit: Kit, frame: Frame) => {
+/** The marks lie on each other in one plane, so none of them may write its depth and hide the next. */
+export const drawMarks = (gl: WebGL2RenderingContext, kit: Kit, frame: Frame) => {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
     const { mark } = kit.programs;
     mark.use();
     mark.set('uView', frame.view.matrix);
     mark.set('uPrint', 1);
-    for (const { x, z, width, depth, tone, sheet, ink, free } of frame.marks) {
+    for (const { x, z, width, depth, tone, letter, isFree, sheet, ink, free } of frame.marks) {
         mark.set('uPlace', [x, z, width, depth]);
         mark.set('uTone', tone);
+        mark.set('uLetter', letter);
         mark.set('uInk', ink);
         mark.set('uFree', free);
         mark.set('uCode', sheet === null ? -1 : kit.labels.codeOf(sheet));
-        mark.set('uDash', sheet === null ? 0 : 1);
+        mark.set('uDash', isFree ? 1 : 0);
         kit.meshes.mark.draw();
     }
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
 };
 
 export const drawSolids = (kit: Kit, program: Program, frame: Frame) => {

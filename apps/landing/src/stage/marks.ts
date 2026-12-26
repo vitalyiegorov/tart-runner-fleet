@@ -3,10 +3,11 @@ import { GIB_PER_UNIT, HOST, freeSheet } from './shapes';
 
 import type { Mark } from './frame';
 import type { Pose } from './job';
-import type { Shape } from './shapes';
+import type { Shape, Sheet } from './shapes';
 
 const EDGE = HOST.cpu / 2;
 const LANDING = 2.4;
+const INK: Tone = [0.24, 0.1, 0.01];
 
 type Tone = readonly [number, number, number];
 const CHALK: Tone = [0.86, 0.96, 0.91];
@@ -38,6 +39,8 @@ export interface Wish {
     readonly show: number;
 }
 
+const wishSheet = ({ name }: Shape, doesFit: boolean): Sheet => ({ name, label: doesFit ? 'fits' : 'waits', stock: 'none' });
+
 /** Draws the free rectangle, and over it the footprint of the job that wants to stand there. */
 export const drawMarks = (poses: readonly Pose[], { shape, show }: Wish, night: number): readonly Mark[] => {
     if (show <= 0) {
@@ -60,11 +63,22 @@ export const drawMarks = (poses: readonly Pose[], { shape, show }: Wish, night: 
     const shared = { ...corner, ink, free: [room.cpu, room.units] as const };
     const free: Mark = {
         ...shared,
+        isFree: true,
         width: room.cpu,
         depth: room.units,
         tone: [...CHALK, show * ink],
-        sheet: freeSheet(Math.round(cpu), Math.round(units * GIB_PER_UNIT))
+        letter: CHALK,
+        /* One number at a time: a job that fits is named instead of the room it goes to. */
+        sheet: doesFit ? null : freeSheet(Math.round(cpu), Math.round(units * GIB_PER_UNIT))
     };
-    const wish: Mark = { ...shared, width: shape.cpu, depth, tone: [...(doesFit ? MINT : amber), show * ink], sheet: null };
+    const wish: Mark = {
+        ...shared,
+        isFree: false,
+        width: shape.cpu,
+        depth,
+        tone: [...(doesFit ? MINT : amber), show * ink],
+        letter: doesFit ? CHALK : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
+        sheet: wishSheet(shape, doesFit)
+    };
     return cpu > 0.5 && units > 0.5 ? [free, wish] : [];
 };

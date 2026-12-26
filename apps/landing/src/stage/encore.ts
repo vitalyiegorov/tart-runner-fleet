@@ -35,7 +35,8 @@ const posesAt = (own: Shape, seconds: number): readonly Pose[] => {
         return { shape: own, queued: start, landed: start + 3.6, ended: start + ROUND - 3, deleted: start + ROUND - 2.6 };
     });
     const live = jobs.filter(job => job.queued >= 0 && isLive(job, seconds));
-    return live.length === 0 ? [] : live.flatMap(job => poseJobs([job], seconds));
+    /* The sheet comes in lower than in the story, under the header. */
+    return live.flatMap(job => poseJobs([job], seconds).map(entry => Object.assign(entry, { y: entry.y * 0.78 })));
 };
 
 const viewOf = ({ aspect, isTall, pointer }: Encore): View => {

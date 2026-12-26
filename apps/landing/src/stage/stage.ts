@@ -131,10 +131,7 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
             setRoom(programs.floor, frame, shared);
             drawFloor(kit, frame);
-            gl.enable(gl.BLEND);
-            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-            drawMarks(kit, frame);
-            gl.disable(gl.BLEND);
+            drawMarks(gl, kit, frame);
         },
         dispose: () => {
             Object.values(programs).forEach(program => {

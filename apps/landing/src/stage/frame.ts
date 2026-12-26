@@ -22,7 +22,10 @@ export interface Mark {
     readonly width: number;
     readonly depth: number;
     readonly tone: readonly [number, number, number, number];
+    /** Free room is dashed; a job that wants room is filled. */
+    readonly isFree: boolean;
     readonly sheet: Sheet | null;
+    readonly letter: Vec3;
     /** How clearly the sheet is printed. */
     readonly ink: number;
     /** The free room it is measured against. */

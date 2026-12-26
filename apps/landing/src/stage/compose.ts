@@ -104,13 +104,10 @@ const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): read
     return [blendShots(blendShots(near, far, amount), FOLD, close), blendRooms(rooms[from] ?? open, rooms[to] ?? open, amount)];
 };
 
-/** From above, a sheet over the mat would hide it, so the waiting ones hang beyond its far corner. */
-const step = (poses: readonly Pose[], aside: number): readonly Pose[] => {
+/** From above, a waiting sheet would hide the mat, and its size would argue with the footprint drawn there. */
+const clearView = (poses: readonly Pose[], fromAbove: number): readonly Pose[] => {
     poses.forEach(entry => {
-        const wait = aside * ramp(entry.y, 2.4, 5);
-        entry.x -= wait * 2;
-        entry.z -= wait * 2.3;
-        const size = 1 - wait * 0.26;
+        const size = 1 - fromAbove * ramp(entry.y, 2.4, 5);
         entry.width *= size;
         entry.height *= size;
         entry.depth *= size;
@@ -133,15 +130,15 @@ export const compose = (moment: Moment): Frame => {
     const clock = storyClock(progress);
     const poses = [
         ...lift(loopJobs(seconds + HERO_START), seconds + HERO_START, ramp(progress, 0.08, 0.7)),
-        ...step(pose(storyJobs(moment.own), clock), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.1, 3.5))),
+        ...clearView(pose(storyJobs(moment.own), clock), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.14, 3.28))),
         ...guestPoses(show, secondX, seconds),
         ...parcelPoses(drawer, secondX),
         ...lift(moment.queue, seconds, 1 - ramp(progress, 5.4, 5.9))
     ];
     const isPlaying = progress > QUEUE_MARKS;
     const wish = isPlaying
-        ? { shape: moment.draft, show: ramp(progress, QUEUE_MARKS, 5.97) }
-        : { shape: SHAPES.giant, show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.46, 3.56)) };
+        ? { shape: moment.own, show: ramp(progress, QUEUE_MARKS, 5.97) }
+        : { shape: SHAPES.giant, show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.3, 3.36)) };
     return {
         view: aim(
             { ...shot, azimuth: shot.azimuth + pointer[0] * 0.09, elevation: shot.elevation - pointer[1] * 0.05 },

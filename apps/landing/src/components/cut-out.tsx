@@ -74,6 +74,10 @@ const registerOf = ({ x, y, width, height }: Panel): string => {
 /** Each wall hangs from the lid by another edge, so its text is turned to read upright once it is folded down. */
 const upright = (wall: string, x: number, y: number) => `rotate(${TURNS[wall] ?? 0} ${x} ${y})`;
 
+/** The largest size at which the label fits along its wall and stays clear of the folds. A letter is 0.6 of its size wide. */
+const labelSize = (label: string, [along, across]: readonly [number, number]) =>
+    Math.min((along * 0.85) / (label.length * 0.6), across * 0.3);
+
 /** Only on paper: the reader's box as a net to cut out, fold and glue. */
 export const CutOut = () => {
     const { draft } = useReading();
@@ -82,7 +86,7 @@ export const CutOut = () => {
     const middle = lid.y + lid.height / 2;
     /* A narrow box is printed along its length, name and labels alike. */
     const isNarrow = lid.height > lid.width * 1.9;
-    const size = isNarrow ? Math.min(lid.height * 0.2, lid.width * 0.55) : Math.min(lid.width * 0.3, lid.height * 0.4);
+    const size = isNarrow ? Math.min(lid.height * 0.2, lid.width * 0.45) : Math.min(lid.width * 0.3, lid.height * 0.4);
     const labelled = isNarrow ? walls.slice(0, 2) : walls.slice(2);
     const along = (x: number, y: number) => (isNarrow ? `rotate(-90 ${x} ${y})` : undefined);
     const mark = Math.min(base.width, base.height) * 0.5;
@@ -100,10 +104,10 @@ export const CutOut = () => {
                 <path d={foldsOf(lid, walls, base)} className="cut-out-fold" />
                 <path d={registerOf(lid)} className="cut-out-panel" />
                 <g transform={along(centre, middle)}>
-                    <text x={centre} y={middle} fontSize={size} className="cut-out-name">
+                    <text x={centre} y={middle - size * 0.2} fontSize={size} className="cut-out-name">
                         {draft.name}
                     </text>
-                    <text x={centre} y={middle + size * 0.75} fontSize={size * 0.2} className="cut-out-line">
+                    <text x={centre} y={middle + size * 0.55} fontSize={size * 0.2} className="cut-out-line">
                         {draft.cpu} CPU · {draft.memory} GiB
                     </text>
                 </g>
@@ -113,7 +117,7 @@ export const CutOut = () => {
                         x={x + width / 2}
                         y={y + height / 2}
                         transform={upright(key, x + width / 2, y + height / 2)}
-                        fontSize={Math.min(Math.max(width, height) / 14, Math.min(width, height) * 0.3)}
+                        fontSize={labelSize(draft.label, isNarrow ? [height, width] : [width, height])}
                         className="cut-out-line"
                     >
                         {draft.label}

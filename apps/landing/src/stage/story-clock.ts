@@ -21,7 +21,8 @@ const CLOCK: readonly (readonly [number, number])[] = [
     [2.3, 22.9],
     [2.5, 24.2],
     [3, 29.5],
-    [3.2, 31],
+    [3.08, 30.6],
+    [3.4, 38.6],
     [3.62, 40],
     [4, 45],
     [4.4, 48.8],
@@ -72,9 +73,9 @@ export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
     label: { wide: shot([0, 0.9, 0], [21.5, 19.4], [0.1, 1.02]), tall: shot([0, 0.9, 0], [21, 20.6], [0.06, 1]) },
     throwaway: { wide: shot([-0.4, 1, 0.4], [20.6, 14], [-0.16, 0.44]), tall: shot([-0.2, 0.9, 0.2], [20.6, 14.5], [-0.06, 0.48]) },
     /* From above, with the rulers square to the page: this scene is about the sums. */
-    turn: { wide: shot([0.8, 0, -1.9], [21, 20.6], [-ISO, 1.32]), tall: shot([0.8, 0, -1.9], [20.5, 21], [-ISO, 1.32]) },
+    turn: { wide: shot([1, 0, -1.7], [21.5, 20.6], [-ISO, 1.32]), tall: shot([1, 0, -1.7], [21, 20], [-ISO, 1.32]) },
     signal: { wide: shot([0, 2, 0], [21, 17], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [21.6, 20], [-0.06, 0.52]) },
-    keep: { wide: shot([12.4, -1, 3.6], [34.5, 24], [-0.1, 0.62]), tall: shot([12.4, -0.2, 3.6], [33.5, 24], [-0.24, 0.74]) },
+    keep: { wide: shot([12.4, -1, 3.6], [34.5, 24], [-0.1, 0.62]), tall: shot([10.6, -1, 1.6], [31, 30], [0.32, 0.84]) },
     queue: { wide: shot([1.4, 2.9, -1.4], [24.5, 19], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72]) }
 };
 
