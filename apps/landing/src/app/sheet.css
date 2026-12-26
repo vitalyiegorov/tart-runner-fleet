@@ -212,19 +212,17 @@
     font-weight: 600;
 }
 
-.trade-table th:first-child {
-    width: 25%;
-}
+@media (min-width: 900px) {
+    .trade-table th:first-child {
+        width: 25%;
+    }
 
-.trade-table th:nth-child(2) {
-    width: 33.333%;
+    .trade-table th:nth-child(2) {
+        width: 33.333%;
+    }
 }
 
 @media (max-width: 899px) {
-    .trade-table tbody th {
-        width: auto;
-    }
-
     .trade-table thead {
         position: absolute;
         clip-path: inset(50%);
