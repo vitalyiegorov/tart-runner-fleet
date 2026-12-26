@@ -41,16 +41,16 @@ const Plan = ({ holding, children }: { holding: readonly Shape[]; children?: Rea
                         </text>
                     </Fragment>
                 ))}
-                <path
-                    d={`${MARK_U} ${MARK_BAR}`}
-                    transform={`translate(${SIDE - 2.6} ${SIDE - 2.6}) scale(${2 / 64})`}
-                    className="plan-logo"
-                />
                 <g className="plan-spent">
                     {boxes.map(({ shape, x, y, depth }) => (
                         <path key={x} d={`M${x} 0h${shape.cpu}v${SIDE}h${-shape.cpu}zM0 ${y}h${SIDE}v${depth}h${-SIDE}z`} />
                     ))}
                 </g>
+                <path
+                    d={`${MARK_U} ${MARK_BAR}`}
+                    transform={`translate(${SIDE - 2.6} ${SIDE - 2.6}) scale(${2 / 64})`}
+                    className="plan-logo"
+                />
                 {boxes.map(({ shape, x, y, depth }) => (
                     <g key={x}>
                         <rect x={x} y={y} width={shape.cpu} height={depth} className="plan-box" />

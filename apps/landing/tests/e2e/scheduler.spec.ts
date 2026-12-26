@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 import { composeEncore } from '../../src/stage/encore';
-import { NEVER, isLive, poseJobs } from '../../src/stage/job';
+import { FOLD_TIME, NEVER, isLive, poseJobs } from '../../src/stage/job';
+import { drawMarks } from '../../src/stage/marks';
 import { FIRST_READING, createPlayground } from '../../src/stage/playground';
 import { PATIENCE, enqueue, schedule } from '../../src/stage/scheduler';
 import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
@@ -93,6 +94,27 @@ test.describe('the picture never shows what the fleet would refuse', () => {
         expect(later.verdict).toBe('waiting-probe');
         expect(later.jobs.every(job => job.deleted === NEVER)).toBe(true);
         expect(later.jobs.filter(job => job.landed < NEVER)).toHaveLength(1);
+    });
+});
+
+test.describe('the mat reads what admission counts', () => {
+    test('room promised to a job in the making is not offered to the next one', () => {
+        const [medium, giant] = [SHAPES.medium, SHAPES.giant].map((shape, index): Job => {
+            const landed = index * 10;
+            return { shape, queued: landed - 5, landed, ended: NEVER, deleted: NEVER };
+        });
+        const labelsAt = (now: number) =>
+            drawMarks(
+                poseJobs(
+                    [medium, giant].filter(job => job !== undefined),
+                    now
+                ),
+                { shape: SHAPES.medium, show: 1, held: 1 },
+                0
+            ).map(({ sheet }) => sheet?.label);
+        expect(labelsAt(10 - FOLD_TIME - 0.5)).toContain('fits');
+        expect(labelsAt(10 - FOLD_TIME / 2)).toEqual(['admitted']);
+        expect(labelsAt(11)).toEqual([]);
     });
 
     test('boxes stand corner to corner, so the rulers read the sums', () => {

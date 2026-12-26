@@ -324,8 +324,7 @@
     }
 
     .story[data-still] .still {
-        width: 64%;
-        margin-right: -4%;
+        width: 62%;
     }
 }
 

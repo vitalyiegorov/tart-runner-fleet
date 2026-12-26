@@ -72,9 +72,9 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
     drawer <= 0
         ? []
         : [
-              { sheet: parcel('npm'), left: -2.75, height: 2 },
-              { sheet: parcel('cache'), left: 0, height: 2.8 },
-              { sheet: parcel('files'), left: 2.75, height: 1.7 }
+              { sheet: parcel('npm'), left: -2.75, height: 2.2 },
+              { sheet: parcel('cache'), left: 0, height: 2.5 },
+              { sheet: parcel('files'), left: 2.75, height: 1.9 }
           ].map(({ sheet, left, height }) => ({
               x: x + left,
               y: -0.8,
