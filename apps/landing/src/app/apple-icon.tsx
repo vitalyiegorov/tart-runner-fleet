@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-import { MARK_BAR, MARK_U } from '@/components/brand';
+import { MARK_BAR, MARK_U } from '@/lib/brand';
 
 export const size = { width: 180, height: 180 };
 export const contentType = 'image/png';

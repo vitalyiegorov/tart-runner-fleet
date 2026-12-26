@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { ImageResponse } from 'next/og';
 
-import { MARK_BAR, MARK_U, WORDMARK } from '@/components/brand';
+import { MARK_BAR, MARK_U, WORDMARK } from '@/lib/brand';
 import { site } from '@/lib/site';
 
 export const ogSize = { width: 1200, height: 630 };

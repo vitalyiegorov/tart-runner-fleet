@@ -90,10 +90,19 @@
 
 /* Every caption starts on the same line, so that only the words change. */
 @media (min-width: 900px) and (min-height: 640px) {
-    .story[data-wait] .scene-hold {
+    .story:not([data-still]) .scene-hold {
         align-items: flex-start;
         padding-top: 24svh;
     }
+}
+
+/* Right from the first paint, so that a link into the story need not be corrected later. */
+.story:not([data-still]) .scene {
+    scroll-margin-top: -25lvh;
+}
+
+.story:not([data-still]) .scene-hero {
+    scroll-margin-top: 0;
 }
 
 /*
@@ -133,15 +142,6 @@
 
         .story[data-live] .scene {
             view-timeline: --scene block;
-        }
-
-        /* Right from the first paint, so that a link into the story need not be corrected later. */
-        .story:not([data-still]) .scene {
-            scroll-margin-top: -25lvh;
-        }
-
-        .story:not([data-still]) .scene-hero {
-            scroll-margin-top: 0;
         }
 
         .story[data-live] .scene-copy {
@@ -221,9 +221,6 @@
 
     .scene .queue-status {
         margin-top: 0.25rem;
-    }
-
-    .queue-status {
         font-size: 0.8125rem;
     }
 }
@@ -248,10 +245,8 @@
     color: var(--lantern);
 }
 
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-    .story[data-live] .steps li:not([data-done]) {
-        color: var(--fg-subtle);
-    }
+.story[data-live] .steps li:not([data-done]) {
+    color: var(--fg-subtle);
 }
 
 /* Stills stand in for the live picture: no script, no WebGL 2, or reduced motion. */
@@ -301,7 +296,7 @@
 }
 
 /* Until the live picture is ready, the printed hero stands in the room the camera will use, at the same size. */
-.story[data-wait] .scene-hero .still {
+.story:not([data-still]) .scene-hero .still {
     display: block;
     container-type: size;
     position: absolute;
@@ -315,7 +310,7 @@
         visibility 500ms;
 }
 
-.story[data-wait] .scene-hero .still span {
+.story:not([data-still]) .scene-hero .still span {
     --wide: min(128cqw, 172cqh);
     position: absolute;
     top: calc(50cqh - 0.393 * var(--wide));
@@ -328,19 +323,19 @@
         linear-gradient(transparent, #000 10% 90%, transparent);
 }
 
-.story[data-wait][data-live] .scene-hero .still {
+.story[data-live] .scene-hero .still {
     opacity: 0;
     visibility: hidden;
 }
 
 @media (max-width: 899px) and (orientation: portrait) {
-    .story[data-wait] .scene-hero .scene-hold {
+    .story:not([data-still]) .scene-hero .scene-hold {
         flex-direction: column-reverse;
         align-items: stretch;
         justify-content: flex-start;
     }
 
-    .story[data-wait] .scene-hero .still {
+    .story:not([data-still]) .scene-hero .still {
         position: relative;
         inset: auto;
         flex: 1;
@@ -348,7 +343,7 @@
         margin: -1rem -1.25rem 1.5rem;
     }
 
-    .story[data-wait] .scene-hero .still span {
+    .story:not([data-still]) .scene-hero .still span {
         --wide: min(128cqw, 154cqh);
         left: calc(50cqw - 0.486 * var(--wide));
     }
@@ -574,6 +569,11 @@ body:has(.story[data-still]:not([data-ready])) button {
 
 .plan-mat {
     fill: #00856a;
+}
+
+/* Without the host's signal the mat loses its colour, as it does in the live picture. */
+.plan-mat[data-stale] {
+    fill: #616b67;
 }
 
 .plan-lines {

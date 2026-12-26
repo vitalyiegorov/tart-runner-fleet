@@ -10,6 +10,7 @@ import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } f
 import { storyClock } from '../../src/stage/story-clock';
 
 import type { Job } from '../../src/stage/job';
+import type { Shape } from '../../src/stage/shapes';
 
 /** A machine takes its room from the moment it is made until it is gone. */
 const runningAt = (jobs: readonly Job[], now: number) => jobs.filter(job => job.landed - FOLD_TIME < now && now < job.deleted + BURN_TIME);
@@ -37,6 +38,12 @@ const play = (start: readonly Job[], until: number, isProbeFresh = true) => {
     }, until);
     expect(overfull).toEqual([]);
     return jobs;
+};
+
+/** The sheets lying beside the free room and a job of this shape on an empty mat. */
+const sheetsFor = (shape: Shape, doesFit: boolean) => {
+    const usage = { cpu: 0, memory: 0, slots: 0 };
+    return drawMarks([], { shape, usage, doesFit, show: 1, held: 1, isNamed: false }, 0).map(({ sheet }) => sheet?.label);
 };
 
 test.describe('the picture never shows what the fleet would refuse', () => {
@@ -148,6 +155,12 @@ test.describe('the mat reads what admission counts', () => {
         playground.tick(1);
         expect(playground.read().usage).toEqual({ cpu: 7, memory: 14, slots: HOST.slots });
         expect(canStart(playground.read())).toBe(false);
+    });
+
+    test('names the free room only beside a job that is too big for it', () => {
+        expect(sheetsFor(SHAPES.giant, true)).toEqual([undefined, 'fits']);
+        expect(sheetsFor(SHAPES.giant, false)).toEqual([undefined, 'waits']);
+        expect(sheetsFor(declareShape(14, 4), false)).toEqual(['free', 'waits']);
     });
 
     test('boxes stand corner to corner, so the rulers read the sums', () => {

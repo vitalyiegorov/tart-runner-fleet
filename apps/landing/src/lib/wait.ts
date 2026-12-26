@@ -8,9 +8,9 @@ export const PRINTS_EVENT = 'prints';
 
 export const WAIT_SCRIPT = `if(window.WebGL2RenderingContext&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
 const story=document.currentScript.parentElement,state=story.dataset;
-delete state.still;state.wait='';
+delete state.still;
 story.addEventListener('${PRINTS_EVENT}',()=>{
 const place=scrollY>0?[...document.querySelectorAll('main section, footer')].findLast(part=>part.getBoundingClientRect().top<innerHeight/2):null;
-delete state.live;delete state.wait;delete document.querySelector('.closing-machine').dataset.live;state.still='';
+delete state.live;delete document.querySelector('.closing-machine').dataset.live;state.still='';
 place?.scrollIntoView({behavior:'instant'})},{once:true});
 setTimeout(()=>{'live' in state||story.dispatchEvent(new Event('${PRINTS_EVENT}'))},8000)}`;

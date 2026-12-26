@@ -118,6 +118,7 @@ const createSize = (canvas: HTMLCanvasElement, stage: Stage) => {
 export const runStory = (options: StoryOptions) => {
     const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
+    signal.addEventListener('abort', stage.dispose);
     const steps = [...story.querySelectorAll('.steps li')];
     const gaze = createGaze();
     const size = createSize(canvas, stage);
@@ -149,6 +150,10 @@ export const runStory = (options: StoryOptions) => {
         spot = spotNow(options);
         if (spot === 'closing' && before !== 'closing') {
             encoreFrom = seconds;
+        }
+        if (spot === 'none') {
+            frame = 0;
+            return;
         }
         hang(canvas, options, spot);
         if (spot === 'story' && before !== 'story') {
@@ -189,11 +194,8 @@ export const runStory = (options: StoryOptions) => {
 
     story.dataset.live = '';
     closing.dataset.live = '';
+    hang(canvas, options, spot);
     refit();
     listen(options, { wake, rest, refit });
     followPointer(gaze, signal);
-    signal.addEventListener('abort', () => {
-        hang(canvas, options, 'story');
-        stage.dispose();
-    });
 };

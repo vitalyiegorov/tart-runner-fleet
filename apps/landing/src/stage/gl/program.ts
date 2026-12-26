@@ -26,15 +26,14 @@ const upload = (gl: WebGL2RenderingContext, [info, at]: Uniform, value: Value) =
         }
         return;
     }
-    const data = value instanceof Float32Array ? value : new Float32Array(value);
     if (info.type === gl.FLOAT_MAT4) {
-        gl.uniformMatrix4fv(at, false, data);
+        gl.uniformMatrix4fv(at, false, value);
     } else if (info.type === gl.FLOAT_VEC4) {
-        gl.uniform4fv(at, data);
+        gl.uniform4fv(at, value);
     } else if (info.type === gl.FLOAT_VEC3) {
-        gl.uniform3fv(at, data);
+        gl.uniform3fv(at, value);
     } else {
-        gl.uniform2fv(at, data);
+        gl.uniform2fv(at, value);
     }
 };
 

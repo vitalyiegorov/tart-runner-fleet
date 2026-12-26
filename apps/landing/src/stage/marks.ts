@@ -101,19 +101,20 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         mix(AMBER_DAY[1], AMBER_NIGHT[1], night),
         mix(AMBER_DAY[2], AMBER_NIGHT[2], night)
     ] as const;
-    /* While the free room changes size its number would race, so both step back until it rests. */
-    const gliding = Math.abs(room.cpu - Math.round(room.cpu)) + Math.abs(room.units - Math.round(room.units));
+    const free = { cpu: HOST.cpu - usage.cpu, memory: HOST.memory - usage.memory };
+    /* The words step back while the free room still glides to its size. */
+    const gliding = Math.abs(room.cpu - free.cpu) + Math.abs(room.units - free.memory / GIB_PER_UNIT);
     const ink = 1 - ramp(gliding, 0, 0.3);
     const shared = { x: EDGE - room.cpu, z: room.units - EDGE, ink, free: [room.cpu, room.units] as const };
-    const free: Mark = {
+    const space: Mark = {
         ...shared,
         edge: 'dashed',
         width: room.cpu,
         depth: room.units,
         tone: [...CHALK, show],
         letter: CHALK,
-        /* One number at a time: a job that fits is named instead of the room it goes to. */
-        sheet: doesFit ? null : sign(`${HOST.cpu - usage.cpu}×${HOST.memory - usage.memory}`, 'free')
+        /* One number at a time: a job that would lie inside the room is named instead of it. */
+        sheet: shape.cpu > free.cpu || shape.memory > free.memory ? sign(`${free.cpu}×${free.memory}`, 'free') : null
     };
     const wish: Mark = {
         ...shared,
@@ -124,5 +125,5 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         letter: doesFit ? PINE : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
         sheet: sign(shape.name, doesFit ? 'fits' : 'waits')
     };
-    return [free, wish, ...places, ...(isNamed ? spentMark(room, show * ink) : [])];
+    return [space, wish, ...places, ...(isNamed ? spentMark(room, show * ink) : [])];
 };

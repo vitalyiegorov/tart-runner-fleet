@@ -104,7 +104,7 @@ test('stands where it will stay before the live picture arrives', async ({ page 
     });
     await page.goto('/', { waitUntil: 'commit' });
     const parts = [page.getByRole('heading', { level: 1 }), page.getByRole('link', { name: 'Try the scheduler' })];
-    await expect(page.locator('.story[data-wait]')).toHaveCount(1);
+    await expect(page.locator('.story:not([data-still])')).toHaveCount(1);
     await expect(page.locator('.scene-hero .still')).toBeVisible();
     await page.evaluate(async () => {
         await document.fonts.ready;
@@ -121,7 +121,7 @@ test('puts the printed scenes back when its scripts never arrive', async ({ page
     await page.clock.install();
     await page.route(/\/_next\/.*\.js/u, route => route.abort());
     await page.goto('/#turn');
-    await expect(page.locator('.story[data-wait]')).toHaveCount(1);
+    await expect(page.locator('.story:not([data-still])')).toHaveCount(1);
     await page.clock.fastForward(8000);
     await expect(page.locator('.story[data-still]')).toHaveCount(1);
     await expect(page.locator('#turn .still')).toBeInViewport();

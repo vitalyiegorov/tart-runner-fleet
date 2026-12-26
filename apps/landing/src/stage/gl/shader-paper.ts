@@ -148,7 +148,7 @@ float ink() {
         float span = vFace < 2.5 ? vSize.x : vSize.z, tall = min(0.62, span * 0.12), wide = tall * 7.0;
         vec2 at = vec2(vFace > 3.5 ? span - vPanel.x : vPanel.x, vPanel.y);
         uv = vec2((at.x - span * 0.08) / wide, (at.y - vSize.y + tall * 1.7) / tall);
-        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = printed(vSize.w, vec2(uv.x, 0.857 + uv.y * 0.143)).g * step(SMALLEST, 0.52 * tall * vScale);
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = strip(vSize.w, uv) * step(SMALLEST, 0.52 * tall * vScale);
     }
     return text;
 }

@@ -6,7 +6,9 @@ import type { Sheet, Stock } from './shapes';
 const CELL = 512;
 const COLUMNS = 4;
 const ROWS = 5;
-const STRIP = 0.857 * CELL;
+/** Where in a cell the strip with the runner label begins. */
+export const STRIP_FROM = 0.857;
+const STRIP = STRIP_FROM * CELL;
 const STOCKS: readonly Stock[] = ['linux', 'mac', 'kraft', 'none'];
 /** Above this many the material is packed, below it the cell. */
 export const MATERIAL = 32;

@@ -15,14 +15,14 @@ const runUnseen = () =>
 
 /** The live picture behind the story. Everything it needs is loaded after the page is readable. */
 export const StoryStage = () => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const stageRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        const canvas = canvasRef.current;
-        const story = canvas?.closest<HTMLElement>('.story');
+        const stage = stageRef.current;
+        const story = stage?.closest<HTMLElement>('.story');
         const closing = document.querySelector<HTMLElement>('.closing-machine');
         story?.toggleAttribute('data-ready', true);
-        if (canvas === null || story === null || story === undefined || closing === null || 'still' in story.dataset) {
+        if (stage === null || story === null || story === undefined || closing === null || 'still' in story.dataset) {
             const timer = runUnseen();
             return () => {
                 clearInterval(timer);
@@ -30,6 +30,13 @@ export const StoryStage = () => {
         }
         const abort = new AbortController();
         const { signal } = abort;
+        /* Not React's: it moves about the page, and once its context is gone it is of no more use. */
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('aria-hidden', 'true');
+        stage.append(canvas);
+        signal.addEventListener('abort', () => {
+            canvas.remove();
+        });
         let timer: ReturnType<typeof setInterval> | undefined;
         const start = async () => {
             const [{ runStory }] = await Promise.all([import('@/stage/story'), document.fonts.ready]);
@@ -54,9 +61,5 @@ export const StoryStage = () => {
         };
     }, []);
 
-    return (
-        <div className="story-stage">
-            <canvas ref={canvasRef} aria-hidden="true" />
-        </div>
-    );
+    return <div ref={stageRef} className="story-stage" />;
 };

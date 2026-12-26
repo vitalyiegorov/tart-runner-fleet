@@ -5,7 +5,7 @@ import { Fragment } from 'react';
 import type { Shape } from '@/stage/shapes';
 import type { ReactNode } from 'react';
 
-import { MARK_BAR, MARK_U } from '@/components/brand';
+import { MARK_BAR, MARK_U } from '@/lib/brand';
 import { useReading } from '@/lib/use-reading';
 import { FIRST_READING, canStart } from '@/stage/playground';
 import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
@@ -14,8 +14,14 @@ const SIDE = HOST.cpu;
 const MARKS = Array.from({ length: SIDE }, (_, index) => index + 1);
 const LINES = Array.from({ length: SIDE + 1 }, (_, line) => `M${line} 0V${SIDE}M0 ${line}H${SIDE}`).join('');
 
+interface PlanProps {
+    holding: readonly Shape[];
+    isStale?: boolean;
+    children?: ReactNode;
+}
+
 /** The mat from above, with boxes corner to corner. */
-const Plan = ({ holding, children }: { holding: readonly Shape[]; children?: ReactNode }) => {
+const Plan = ({ holding, isStale = false, children }: PlanProps) => {
     const boxes = holding.map((shape, index) => {
         const before = holding.slice(0, index);
         const depth = shape.memory / GIB_PER_UNIT;
@@ -29,7 +35,15 @@ const Plan = ({ holding, children }: { holding: readonly Shape[]; children?: Rea
     return (
         <div className="still plan" aria-hidden="true">
             <svg viewBox="-1.2 -5 19 19" className="size-full">
-                <rect x={-0.8} y={-0.8} width={SIDE + 2} height={SIDE + 2} rx={1.1} className="plan-mat" />
+                <rect
+                    x={-0.8}
+                    y={-0.8}
+                    width={SIDE + 2}
+                    height={SIDE + 2}
+                    rx={1.1}
+                    className="plan-mat"
+                    data-stale={isStale ? '' : undefined}
+                />
                 <path d={LINES} className="plan-lines" />
                 {MARKS.map(mark => (
                     <Fragment key={mark}>
@@ -73,12 +87,12 @@ const Plan = ({ holding, children }: { holding: readonly Shape[]; children?: Rea
 /** The queue for readers who see the printed scenes. It follows the same scheduler as the panel. */
 export const QueuePlan = () => {
     const reading = useReading();
-    const { holding, draft, usage } = reading;
+    const { holding, draft, usage, isProbeFresh } = reading;
     const depth = draft.memory / GIB_PER_UNIT;
     const doesFit = canStart(reading);
 
     return (
-        <Plan holding={holding}>
+        <Plan holding={holding} isStale={!isProbeFresh}>
             <rect
                 x={usage.cpu}
                 y={SIDE - usage.memory / GIB_PER_UNIT - depth}

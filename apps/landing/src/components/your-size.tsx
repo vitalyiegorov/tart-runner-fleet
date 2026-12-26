@@ -105,9 +105,12 @@ export const YourLine = () => {
                     void copy();
                 }}
             >
-                <span aria-live="polite">{copied === line ? 'Copied' : 'Copy'}</span>
+                {copied === line ? 'Copied' : 'Copy'}
                 <span className="sr-only"> your line</span>
             </button>
+            <span aria-live="polite" className="sr-only">
+                {copied === line ? 'Copied' : ''}
+            </span>
         </div>
     );
 };

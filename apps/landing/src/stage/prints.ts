@@ -1,4 +1,4 @@
-import { MARK_BAR, MARK_U } from '@/components/brand';
+import { MARK_BAR, MARK_U } from '@/lib/brand';
 import { createPicture } from '@/stage/gl/texture';
 import { family } from '@/stage/labels';
 import { HOST } from '@/stage/shapes';

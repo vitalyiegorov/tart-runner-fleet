@@ -2,7 +2,7 @@
 
 import type { Shape } from '@/stage/shapes';
 
-import { MARK_BAR, MARK_U } from '@/components/brand';
+import { MARK_BAR, MARK_U } from '@/lib/brand';
 import { useReading } from '@/lib/use-reading';
 import { boxHeight } from '@/stage/job';
 import { GIB_PER_UNIT } from '@/stage/shapes';
