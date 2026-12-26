@@ -1,6 +1,7 @@
 import { compose } from './compose';
 import { DARK, advanceGaze, createGaze } from './gaze';
 import { measureStory, progressAt } from './measure';
+import { grow } from './shapes';
 import { createStage } from './stage';
 import { storyStep } from './story-clock';
 
@@ -106,13 +107,13 @@ export const runStory = (options: StoryOptions) => {
     let last = 0;
     let slow = 0;
     let seconds = 0;
+    let own = playground.read().draft;
 
     const draw = () => {
+        const { draft } = playground.read();
         const queue = gaze.progress > QUEUE_FROM ? playground.tick(seconds) : [];
         markSteps(steps, gaze.progress);
-        stage.draw(
-            compose({ ...gaze, seconds, queue, draft: playground.read().draft, measure, aspect: canvas.clientWidth / canvas.clientHeight })
-        );
+        stage.draw(compose({ ...gaze, seconds, queue, draft, own, measure, aspect: canvas.clientWidth / canvas.clientHeight }));
     };
     const resize = () => {
         stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
@@ -130,6 +131,7 @@ export const runStory = (options: StoryOptions) => {
         last = now;
         pace(delta);
         seconds += isPaused() ? 0 : delta;
+        own = grow(own, playground.read().draft, 1 - Math.exp(-delta * 11));
         const hasArrived = advanceGaze(gaze, { stops: measure.stops, playground, delta });
         draw();
         frame = isPaused() && hasArrived ? 0 : requestAnimationFrame(tick);

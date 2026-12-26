@@ -3,7 +3,7 @@ import { mix, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
 import { isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
-import { STORY, loopJobs } from './script';
+import { loopJobs, storyJobs } from './script';
 import { SHAPES } from './shapes';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
 
@@ -26,6 +26,8 @@ export interface Moment {
     readonly queueFresh: number;
     /** The size the reader is setting up. */
     readonly draft: Shape;
+    /** The same size while it is still growing or shrinking to it. */
+    readonly own: Shape;
 }
 
 const HERO_START = 5;
@@ -62,7 +64,7 @@ const guestPoses = (show: number, x: number, seconds: number): readonly Pose[] =
     show <= 0 ? [] : poseJobs(GUESTS, 100 + seconds).map(entry => Object.assign(entry, { x: entry.x + x }));
 
 const parcel = (name: string): Sheet => ({ name, label: 'kept', stock: 'kraft' });
-const MAC: Sheet = { name: 'your Mac', label: '', stock: 'none' };
+const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 const LINUX: Sheet = { name: 'your Linux box', label: '', stock: 'none' };
 
 /** What the drawer holds: plain parcels, sliding out with it. */
@@ -102,18 +104,18 @@ const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): read
 export const compose = (moment: Moment): Frame => {
     const { progress, seconds, night, pointer, measure } = moment;
     const [shot, room] = shotAt(progress, measure.isTall, measure.rooms);
-    const show = ramp(progress, 4.3, 4.85) * (1 - ramp(progress, 5.2, 5.75));
+    const show = ramp(progress, 4.3, 4.85) * (1 - ramp(progress, 5.1, 5.4));
     const secondX = mix(FAR, SECOND, show);
     const machines: readonly Machine[] = [
-        { origin: [0, 0, 0], graphite: 0, show: 1, name: MAC },
+        { origin: [0, 0, 0], graphite: 0, show: 1, name: MACHINE },
         ...(show > 0 ? [{ origin: [secondX, 0, 0] as const, graphite: 1, show, name: LINUX }] : [])
     ];
-    const drawer = ramp(progress, 4.72, 5) * (1 - ramp(progress, 5.12, 5.4));
+    const drawer = ramp(progress, 4.72, 5) * (1 - ramp(progress, 5.04, 5.28));
     const queueMix = ramp(progress, 5.4, 5.6);
     const clock = storyClock(progress);
     const poses = [
         ...lift(loopJobs(seconds + HERO_START), seconds + HERO_START, ramp(progress, 0.08, 0.7)),
-        ...pose(STORY, clock),
+        ...pose(storyJobs(moment.own), clock),
         ...guestPoses(show, secondX, seconds),
         ...parcelPoses(drawer, secondX),
         ...lift(moment.queue, seconds, 1 - ramp(progress, 5.4, 5.9))

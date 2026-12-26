@@ -20,6 +20,8 @@ uniform vec4 uPlace;
 uniform vec4 uTone;
 uniform float uCode;
 uniform float uDash;
+uniform float uInk;
+uniform vec2 uFree;
 uniform sampler2D uPrint;
 out vec4 color;
 void main() {
@@ -38,6 +40,12 @@ void main() {
             text = texture(uPrint, (vec2(mod(cell, ${LABEL_GRID.columns}.0), floor(cell / ${LABEL_GRID.columns}.0)) + uv) / vec2(${LABEL_GRID.columns}.0, ${LABEL_GRID.rows}.0)).r;
         }
     }
-    float ink = max(max(line, hatch), text * 0.9);
+    float ink = max(max(line, hatch), text * 0.9 * uInk);
+    /* A wish keeps its outline only where it fits; what sticks out of the free room is what stops it. */
+    if (uDash < 0.5 && (uPlace.z > uFree.x + 0.1 || uPlace.w > uFree.y + 0.1)) {
+        float over = step(uFree.x, at.x) + step(at.y, uPlace.w - uFree.y);
+        if (over < 0.5) discard;
+        ink = max(ink, 0.34);
+    }
     color = vec4(uTone.rgb, max(ink, 0.07 * (1.0 - uDash)) * uTone.a);
 }`;

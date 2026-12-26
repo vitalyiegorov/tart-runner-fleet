@@ -119,7 +119,9 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             drawSolids(kit, programs.machine, frame);
             setRoom(programs.paper, frame, shared);
             /* The canvas has no alpha; here it only softens the burning edge. */
-            gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+            if (poses.some(pose => pose.burn > 0)) {
+                gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+            }
             meshes.paper.draw(count);
             gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
             setRoom(programs.floor, frame, shared);

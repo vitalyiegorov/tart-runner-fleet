@@ -30,6 +30,9 @@ export const SiteHeader = () => (
                 </ul>
             </nav>
             <div className="flex items-center gap-1 sm:gap-3">
+                <a href={site.docs} className="px-1 py-3 text-[0.9375rem] font-medium max-[359px]:hidden lg:hidden">
+                    Docs
+                </a>
                 <MotionSwitch />
                 <LightsSwitch />
                 <a href={site.repository} aria-label="Unyoke on GitHub" className="grid size-11 place-items-center hover:text-accent-text">

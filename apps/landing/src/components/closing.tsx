@@ -1,5 +1,5 @@
-import { MARK_BAR, MARK_U } from '@/components/brand';
 import { GitHubIcon } from '@/components/icons';
+import { YourLine } from '@/components/your-size';
 import { repoFile, site } from '@/lib/site';
 
 const links = [
@@ -9,7 +9,7 @@ const links = [
     { label: 'CLA', href: repoFile('CLA.md') }
 ];
 
-/** The last sheet: the mark at full size, its bar lifting off as the page ends. */
+/** The machine from the first scene, empty again, and the reader's own line to take along. */
 export const Closing = () => (
     <footer className="closing">
         <div className="sheet-wrap closing-grid">
@@ -18,15 +18,16 @@ export const Closing = () => (
                 <p className="mt-6 max-w-md text-lg leading-relaxed text-pretty">
                     Open source under AGPL-3.0. Commercial licences are available from the owner.
                 </p>
-                <a href={site.repository} className="closing-button">
+                <YourLine />
+                <a href={site.repository} className="button-solid mt-6">
                     <GitHubIcon />
                     Get Unyoke
                 </a>
             </div>
-            <svg viewBox="4 -6 60 66" className="closing-mark" aria-hidden="true" focusable="false" data-brand="mark">
-                <path fill="currentColor" d={MARK_U} />
-                <path fill="currentColor" d={MARK_BAR} className="closing-bar" />
-            </svg>
+            <div className="closing-machine" aria-hidden="true">
+                <span className="still-day" style={{ backgroundImage: 'url(/stills/closing-day.avif)' }} />
+                <span className="still-night" style={{ backgroundImage: 'url(/stills/closing-night.avif)' }} />
+            </div>
             <div className="closing-small">
                 <nav aria-label="Footer">
                     <ul className="flex flex-wrap gap-x-7">

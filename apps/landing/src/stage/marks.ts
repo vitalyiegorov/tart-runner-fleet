@@ -29,6 +29,10 @@ const roomLeft = (poses: readonly Pose[]): Room => {
     return { cpu: HOST.cpu - sum(pose => pose.width), units: HOST.memory / GIB_PER_UNIT - sum(pose => pose.depth) };
 };
 
+/** How much a box is still in the air over the first machine. The count is only printed once it stands. */
+const airborne = (poses: readonly Pose[]): number =>
+    standingOn(poses).reduce((most, pose) => Math.max(most, ramp(pose.y, 0, 0.3) * (1 - ramp(pose.y, 2.8, 4.5))), 0);
+
 export interface Wish {
     readonly shape: Shape;
     readonly show: number;
@@ -52,13 +56,14 @@ export const drawMarks = (poses: readonly Pose[], { shape, show }: Wish, night: 
         mix(AMBER_DAY[1], AMBER_NIGHT[1], night),
         mix(AMBER_DAY[2], AMBER_NIGHT[2], night)
     ] as const;
+    const shared = { ...corner, ink: 1 - airborne(poses), free: [room.cpu, room.units] as const };
     const free: Mark = {
-        ...corner,
+        ...shared,
         width: room.cpu,
         depth: room.units,
         tone: [...CHALK, show],
         sheet: freeSheet(Math.round(cpu), Math.round(units * GIB_PER_UNIT))
     };
-    const wish: Mark = { ...corner, width: shape.cpu, depth, tone: [...(doesFit ? MINT : amber), show], sheet: null };
-    return cpu > 0.5 && units > 0.5 ? [free, wish] : [wish];
+    const wish: Mark = { ...shared, width: shape.cpu, depth, tone: [...(doesFit ? MINT : amber), show], sheet: null };
+    return cpu > 0.5 && units > 0.5 ? [free, wish] : [];
 };

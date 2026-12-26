@@ -53,19 +53,19 @@
     font-size: clamp(2.5rem, 1.45rem + 3.6vw, 5rem);
     font-weight: 680;
     font-variation-settings: 'opsz' 96;
-    line-height: 0.97;
-    letter-spacing: -0.022em;
+    line-height: 1.02;
+    letter-spacing: -0.012em;
     text-wrap: balance;
 }
 
 .scene-title-hero {
     font-size: clamp(2.9rem, 1.5rem + 5.6vw, 7rem);
-    line-height: 0.93;
+    line-height: 0.98;
 }
 
 .scene-body {
-    margin-top: 1rem;
-    max-width: 32rem;
+    margin-top: 1.4rem;
+    max-width: 29rem;
     color: var(--fg-muted);
     font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.3125rem);
     line-height: 1.5;
@@ -151,8 +151,8 @@
             animation-range:
                 entry 40% entry 100%,
                 exit 0% exit 60%,
-                entry 54% entry 64%,
-                exit 38% exit 48%;
+                entry 47% entry 62%,
+                exit 35% exit 50%;
         }
 
         .story[data-live] .scene-hero .scene-copy {
@@ -183,17 +183,38 @@
         font-size: 0.9375rem;
     }
 
-    .scene-queue .scene-title {
-        position: absolute;
-        clip-path: inset(50%);
-    }
-
     .queue,
     .steps {
         margin-top: 0.5rem;
     }
 
-    .queue .runs-on {
+    .scene .runs-on {
+        margin-top: 0.35rem;
+        padding-block: 0.15rem;
+    }
+
+    .scene .runs-on-pool {
+        display: none;
+    }
+
+    .scene .steppers,
+    .scene .queue-controls {
+        margin-top: 0.35rem;
+    }
+
+    .scene .stepper button {
+        height: 2.5rem;
+    }
+
+    .scene .button-solid {
+        min-height: 2.5rem;
+    }
+
+    .scene .queue-probe {
+        min-height: 2.25rem;
+    }
+
+    .scene .queue-gauges {
         display: none;
     }
 
@@ -229,7 +250,8 @@
 }
 
 /* Stills stand in for the live picture: no script, no WebGL 2, or reduced motion. */
-.still {
+.still,
+.still-night {
     display: none;
     width: 100%;
     aspect-ratio: 4 / 3;
@@ -244,24 +266,24 @@
     background: center / contain no-repeat;
 }
 
-.still .still-day {
+:is(.still, .closing-machine) .still-day {
     display: block;
 }
 
-:root[data-theme='dark'] .still-day {
+:root[data-theme='dark'] :is(.still, .closing-machine) .still-day {
     display: none;
 }
 
-:root[data-theme='dark'] .still .still-night {
+:root[data-theme='dark'] :is(.still, .closing-machine) .still-night {
     display: block;
 }
 
 @media (prefers-color-scheme: dark) {
-    :root:not([data-theme='light']) .still-day {
+    :root:not([data-theme='light']) :is(.still, .closing-machine) .still-day {
         display: none;
     }
 
-    :root:not([data-theme='light']) .still .still-night {
+    :root:not([data-theme='light']) :is(.still, .closing-machine) .still-night {
         display: block;
     }
 }
@@ -334,12 +356,20 @@ body:has(.story[data-live]) .motion-switch {
     font-weight: 800;
 }
 
+.steppers {
+    display: grid;
+    max-width: 30rem;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
 .queue {
     max-width: 30rem;
 }
 
 .queue-controls {
-    margin-top: 1rem;
+    margin-top: 0.5rem;
 }
 
 .stepper {
@@ -385,35 +415,33 @@ body:has(.story[data-live]) .motion-switch {
 
 .queue-probe {
     display: flex;
-    min-height: 3.25rem;
+    width: 100%;
+    min-height: 3rem;
     align-items: center;
     justify-content: space-between;
-    padding-inline: 1rem;
-    border: 1.5px solid var(--line-strong);
-    background: var(--surface);
     font-weight: 500;
 }
 
-.queue-lamp {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-    color: var(--lantern);
+.queue-track {
+    width: 2.75rem;
+    height: 1.5rem;
+    padding: 2px;
+    border: 1.5px solid var(--fg);
+    border-radius: 1rem;
 }
 
-.queue-lamp::before {
-    content: '';
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 0.6rem currentColor;
+.queue-knob {
+    display: block;
+    width: 1.0625rem;
+    height: 100%;
+    border-radius: 1rem;
+    background: var(--lantern);
+    transition: translate 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 
-.queue-probe[aria-checked='true'] .queue-lamp {
-    color: var(--accent-text);
+.queue-probe[aria-checked='true'] .queue-knob {
+    translate: 1.25rem 0;
+    background: var(--accent);
 }
 
 .queue-status {
@@ -423,16 +451,21 @@ body:has(.story[data-live]) .motion-switch {
     text-wrap: pretty;
 }
 
+.queue-gauges b {
+    color: var(--fg);
+}
+
 .queue-gauges {
-    display: flex;
-    gap: 1.75rem;
     margin-top: 0.6rem;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-muted);
 }
 
 /* Nothing here answers without a script, so only the printed plan is shown. */
 @media (scripting: none) {
-    .queue-controls {
+    .queue-controls,
+    .steppers {
         display: none;
     }
 }
@@ -472,4 +505,9 @@ body:has(.story[data-live]) .motion-switch {
     stroke: var(--lantern);
     stroke-width: 0.12;
     stroke-dasharray: 0.4 0.25;
+}
+
+.plan-fits {
+    fill: rgb(82 214 179 / 0.2);
+    stroke: #52d6b3;
 }

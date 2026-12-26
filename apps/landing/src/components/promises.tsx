@@ -17,12 +17,6 @@ const promises: Pledge[] = [
         body: 'The runner registers just in time, takes one job, and shuts its own machine down.'
     },
     {
-        record: '0032',
-        href: adr('0032-resource-explicit-runner-labels'),
-        title: 'Labels that cannot drift.',
-        body: 'The label is derived from the configured size, so it always matches the machine you get.'
-    },
-    {
         record: '0042',
         href: adr('0042-a-destructive-premise-must-be-corroborated'),
         title: 'Nothing deleted on a guess.',
@@ -33,12 +27,6 @@ const promises: Pledge[] = [
         href: adr('0003-sqlite-outbox'),
         title: 'Restarts pick up where they left off.',
         body: 'Jobs, plans and pending work live in SQLite on the host. Each effect is safe to repeat.'
-    },
-    {
-        record: '0078',
-        href: adr('0078-a-node-serves-its-guests-actions-cache-pull-requests-only-read-it'),
-        title: 'A cache pull requests cannot poison.',
-        body: 'Linux jobs can read the Actions cache over your own network. Pull requests never write to it.'
     },
     {
         record: '0011',

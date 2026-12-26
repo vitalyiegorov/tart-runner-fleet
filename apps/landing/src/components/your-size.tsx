@@ -1,0 +1,101 @@
+'use client';
+
+import { useState } from 'react';
+
+import { RunsOn, lineFor } from '@/components/runs-on';
+import { playground } from '@/lib/demo';
+import { useReading } from '@/lib/use-reading';
+import { CPU_CHOICES, MEMORY_CHOICES, declareShape } from '@/stage/shapes';
+
+interface StepperProps {
+    label: string;
+    value: number;
+    choices: readonly number[];
+    onChange: (value: number) => void;
+}
+
+const Stepper = ({ label, value, choices, onChange }: StepperProps) => {
+    const at = choices.indexOf(value);
+    const less = choices[at - 1];
+    const more = choices[at + 1];
+    return (
+        <div role="group" aria-label={label} className="stepper">
+            <button
+                type="button"
+                aria-label={`Less ${label}`}
+                disabled={less === undefined}
+                onClick={() => {
+                    onChange(less ?? value);
+                }}
+            >
+                −
+            </button>
+            <output>
+                {value} <span>{label}</span>
+            </output>
+            <button
+                type="button"
+                aria-label={`More ${label}`}
+                disabled={more === undefined}
+                onClick={() => {
+                    onChange(more ?? value);
+                }}
+            >
+                +
+            </button>
+        </div>
+    );
+};
+
+/** The reader's own label. Its size runs through the whole page: the first box, the queue and the last line. */
+export const YourSize = () => {
+    const { draft } = useReading();
+    return (
+        <>
+            <RunsOn shape={draft} />
+            <div className="steppers">
+                <Stepper
+                    label="CPU"
+                    value={draft.cpu}
+                    choices={CPU_CHOICES}
+                    onChange={cpu => {
+                        playground.choose(declareShape(cpu, draft.memory));
+                    }}
+                />
+                <Stepper
+                    label="GiB"
+                    value={draft.memory}
+                    choices={MEMORY_CHOICES}
+                    onChange={memory => {
+                        playground.choose(declareShape(draft.cpu, memory));
+                    }}
+                />
+            </div>
+        </>
+    );
+};
+
+/** The label they ended up with, ready to take along. */
+export const YourLine = () => {
+    const { draft } = useReading();
+    const [copied, setCopied] = useState('');
+    const line = lineFor(draft);
+    const copy = async () => {
+        await navigator.clipboard.writeText(line);
+        setCopied(line);
+    };
+    return (
+        <div className="your-line">
+            <RunsOn shape={draft} />
+            <button
+                type="button"
+                className="link-line"
+                onClick={() => {
+                    void copy();
+                }}
+            >
+                <span aria-live="polite">{copied === line ? 'Copied' : 'Copy your line'}</span>
+            </button>
+        </div>
+    );
+};

@@ -45,9 +45,11 @@ export const drawMarks = (kit: Kit, frame: Frame) => {
     mark.use();
     mark.set('uView', frame.view.matrix);
     mark.set('uPrint', 1);
-    for (const { x, z, width, depth, tone, sheet } of frame.marks) {
+    for (const { x, z, width, depth, tone, sheet, ink, free } of frame.marks) {
         mark.set('uPlace', [x, z, width, depth]);
         mark.set('uTone', tone);
+        mark.set('uInk', ink);
+        mark.set('uFree', free);
         mark.set('uCode', sheet === null ? -1 : kit.labels.codeOf(sheet));
         mark.set('uDash', sheet === null ? 0 : 1);
         kit.meshes.mark.draw();

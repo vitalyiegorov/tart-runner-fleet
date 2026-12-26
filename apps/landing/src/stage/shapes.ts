@@ -41,6 +41,13 @@ export const SHAPE_LIST: readonly Shape[] = Object.values(SHAPES);
 export const freeSheet = (cpu: number, memory: number): Sheet => ({ name: `${cpu}×${memory}`, label: 'free', stock: 'none' });
 export const FREE_SHEETS: readonly Sheet[] = [freeSheet(4, 8), freeSheet(6, 12)];
 
+/** `from` on its way to `to`. The print changes at once, the paper follows. */
+export const grow = (from: Shape, to: Shape, amount: number): Shape => ({
+    ...to,
+    cpu: from.cpu + (to.cpu - from.cpu) * amount,
+    memory: from.memory + (to.memory - from.memory) * amount
+});
+
 /** The sizes the reader can order in the playable scene. */
 export const CPU_CHOICES = [1, 2, 4, 6, 8, 10, 12] as const;
 export const MEMORY_CHOICES = [2, 4, 8, 12, 16, 20, 24] as const;

@@ -4,10 +4,9 @@ import type { ReactNode } from 'react';
 import { GitHubIcon } from '@/components/icons';
 import { QueueDemo } from '@/components/queue-demo';
 import { QueuePlan } from '@/components/queue-plan';
-import { RunsOn } from '@/components/runs-on';
 import { StoryStage } from '@/components/story-stage';
+import { YourSize } from '@/components/your-size';
 import { site } from '@/lib/site';
-import { SHAPES } from '@/stage/shapes';
 
 const steps = ['plan', 'clone', 'boot', 'register', 'assign', 'drain', 'deregister', 'stop', 'delete'];
 
@@ -48,8 +47,8 @@ const Hero = () => (
                     <span>CI/CD,</span> <span>on your</span> <span>own terms.</span>
                 </h1>
                 <p className="scene-body">
-                    GitHub keeps your workflows. Unyoke runs their jobs on Macs and Linux machines you own, each in a fresh machine cut to
-                    size and thrown away after.
+                    Run GitHub Actions on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its label and
+                    deleted when it finishes.
                 </p>
                 <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
                     <a href={site.repository} className="button-solid">
@@ -57,7 +56,7 @@ const Hero = () => (
                         View on GitHub
                     </a>
                     <a href="#queue" className="link-line">
-                        Try it here
+                        Try the scheduler
                     </a>
                 </div>
             </div>
@@ -71,15 +70,15 @@ export const Story = () => (
         <StoryStage />
         <Hero />
         <Scene name="label" title="The label is the size.">
-            <RunsOn shape={SHAPES.mac} />
+            <YourSize />
             <p className="scene-body">
-                One line in your workflow orders the machine: six CPUs and twelve gigabytes. It covers exactly that much of the host. On a
-                Mac each job gets a Tart VM, on Linux a Podman container.
+                One line in your workflow orders the machine. Change it, and the box changes with it: it covers exactly that much of the
+                host. On a Mac each job gets a Tart VM, on Linux a Podman container.
             </p>
         </Scene>
         <Scene name="throwaway" title="Keep the computer. Throw away the computer.">
             <p className="scene-body">
-                Your Mac stays. The machine made for the job is deleted when the job ends, with everything the job left in it.
+                Your machine stays. The one made for the job is deleted when the job ends, with everything the job left in it.
             </p>
             <ol className="steps" aria-label="The life of a runner">
                 {steps.map(step => (
@@ -89,14 +88,14 @@ export const Story = () => (
         </Scene>
         <Scene name="turn" title="Big jobs get their turn.">
             <p className="scene-body">
-                A job starts only when its CPUs and its memory both fit. Small ones fill the gaps, until a big one has waited long enough.
-                Then nothing overtakes it.
+                A job starts only when its CPUs and its memory both fit in the room that is not struck off. Small ones fill the gaps, until
+                a big one has waited long enough. Then nothing overtakes it.
             </p>
         </Scene>
         <Scene name="signal" title="No signal is not a yes.">
             <p className="scene-body">
-                The big job has finished, but the host has gone quiet. Unyoke starts nothing and deletes nothing until there is fresh
-                evidence that it can.
+                The big job has finished, but the host has gone quiet. The small one runs on. Unyoke starts nothing and deletes nothing
+                until there is fresh evidence that it can.
             </p>
         </Scene>
         <Scene name="keep" title="Keep what is worth keeping.">

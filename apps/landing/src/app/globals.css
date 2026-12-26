@@ -172,7 +172,7 @@
     content: '';
     position: absolute;
     inset: 100% 0 auto;
-    height: 1.25rem;
+    height: 0.75rem;
     background: linear-gradient(var(--bg), transparent);
     pointer-events: none;
 }

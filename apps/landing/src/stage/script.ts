@@ -41,8 +41,7 @@ export const loopJobs = (now: number): readonly Job[] => {
  * The scroll story. Its clock is the scroll position, so every fold, flame and
  * wait below runs backwards when the reader does.
  */
-export const STORY: readonly Job[] = [
-    job(SHAPES.mac, [12, 20], { queued: 6.4 }),
+const STORY: readonly Job[] = [
     job(SHAPES.small, [25, 31]),
     job(SHAPES.medium, [25.8, 33.4]),
     job(SHAPES.small, [26.6, 32.2]),
@@ -51,3 +50,6 @@ export const STORY: readonly Job[] = [
     job(SHAPES.small, [52, 58], { queued: 42 }),
     job(SHAPES.medium, [53.2, 58.5], { queued: 50 })
 ];
+
+/** The story opens with the size the reader has set, and goes on with the rest. */
+export const storyJobs = (own: Shape): readonly Job[] => [job(own, [12, 20], { queued: 9 }), ...STORY];

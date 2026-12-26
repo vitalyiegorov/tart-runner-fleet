@@ -23,6 +23,10 @@ export interface Mark {
     readonly depth: number;
     readonly tone: readonly [number, number, number, number];
     readonly sheet: Sheet | null;
+    /** How clearly the sheet is printed. */
+    readonly ink: number;
+    /** The free room it is measured against. */
+    readonly free: readonly [number, number];
 }
 
 export interface Frame {

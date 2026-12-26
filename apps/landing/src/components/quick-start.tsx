@@ -1,25 +1,27 @@
+import { Fragment } from 'react';
+
 import { repoFile, site } from '@/lib/site';
 
 const steps = [
     {
         title: 'Install',
         body: 'Download a release, check it against its checksums, and extract it.',
-        code: 'shasum -a 256 -c SHA256SUMS'
+        code: ['shasum -a 256 -c', 'SHA256SUMS']
     },
     {
         title: 'Configure',
         body: 'Start from the example file, add your GitHub App, and validate it.',
-        code: 'fleet config validate fleet.json'
+        code: ['fleet config validate', 'fleet.json']
     },
     {
         title: 'Provision',
         body: 'See the plan first. Applying it asks for a confirmation and a reason.',
-        code: 'fleet scale-sets provision --config fleet.json'
+        code: ['fleet scale-sets provision', '--config fleet.json']
     },
     {
         title: 'Verify',
         body: 'Ask the host if it is ready before you send it any work.',
-        code: 'fleet status --require-ready'
+        code: ['fleet status', '--require-ready']
     }
 ];
 
@@ -52,7 +54,13 @@ export const QuickStart = () => (
                         </span>
                         <h3 className="font-display text-2xl font-semibold tracking-tight">{step.title}</h3>
                         <p className="leading-relaxed text-pretty text-fg-muted">{step.body}</p>
-                        <code className="net-code">{step.code}</code>
+                        <code className="net-code">
+                            {step.code.map(part => (
+                                <Fragment key={part}>
+                                    <span>{part}</span>{' '}
+                                </Fragment>
+                            ))}
+                        </code>
                     </li>
                 ))}
             </ol>

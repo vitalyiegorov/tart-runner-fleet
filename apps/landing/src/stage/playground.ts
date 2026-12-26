@@ -13,6 +13,8 @@ export interface Reading {
     readonly isProbeFresh: boolean;
     /** The size the reader is setting up. The picture shows where it would stand. */
     readonly draft: Shape;
+    /** The oldest job still waiting for room. */
+    readonly next: Shape | undefined;
     /** The jobs that hold room on the host, in the order they were admitted. */
     readonly holding: readonly Shape[];
 }
@@ -35,20 +37,29 @@ const describe = ({ jobs, usage, verdict }: Round, now: number) => ({
     usage,
     verdict,
     waiting: jobs.filter(job => job.landed === NEVER).length,
+    next: jobs.find(job => job.landed === NEVER)?.shape,
     holding: jobs.filter(job => job.landed < NEVER && now < job.deleted + BURN_TIME).map(job => job.shape)
 });
 
 export const FIRST_READING: Reading = {
     ...describe(schedule(open(0), 0, true), 0),
     isProbeFresh: true,
-    draft: SHAPES.giant
+    draft: SHAPES.large
 };
 
-export const fitsNow = ({ usage, draft }: Reading): boolean =>
-    usage.cpu + draft.cpu <= HOST.cpu && usage.memory + draft.memory <= HOST.memory && usage.slots < HOST.slots;
+const count = (value: number, one: string, many: string): readonly string[] =>
+    value > 0 ? [`${value} more ${value === 1 ? one : many}`] : [];
 
-const signature = ({ usage, waiting, verdict, isProbeFresh, draft, holding }: Reading): string =>
-    [usage.cpu, usage.memory, waiting, verdict, isProbeFresh, draft.label, ...holding.map(shape => shape.label)].join(' ');
+/** What a job of this size would still need on the host, in words. Empty when it fits. */
+export const missing = ({ usage }: Reading, shape: Shape): string =>
+    [
+        ...count(usage.cpu + shape.cpu - HOST.cpu, 'CPU', 'CPUs'),
+        ...count(usage.memory + shape.memory - HOST.memory, 'GiB', 'GiB'),
+        ...count(usage.slots + 1 - HOST.slots, 'place', 'places')
+    ].join(' and ');
+
+const signature = ({ usage, waiting, verdict, isProbeFresh, draft, next, holding }: Reading): string =>
+    [usage.cpu, usage.memory, waiting, verdict, isProbeFresh, draft.label, next?.label, ...holding.map(shape => shape.label)].join(' ');
 
 export const createPlayground = (): Playground => {
     const listeners = new Set<() => void>();

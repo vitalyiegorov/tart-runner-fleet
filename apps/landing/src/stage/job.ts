@@ -40,7 +40,7 @@ export const BURN_TIME = 1.7;
 const COMPACT_TIME = 0.8;
 const HOVER = 2.4;
 /* The oldest sheet waits nearest the mat; the others line up behind it. */
-const QUEUE = { x: -3, y: 6.9, z: -3, side: 1.75, rise: 0.75, scale: 0.46 };
+const QUEUE = { x: -2.4, y: 5.7, z: -2.4, side: 1.75, rise: 0.4, scale: 0.46 };
 
 /** How much of its place on the diagonal the job still takes: 1 while it runs, 0 once it is gone. */
 const hold = (job: Job, now: number): number => {
@@ -52,7 +52,7 @@ const claim = (job: Job, now: number): number => ramp(now, job.landed - FOLD_TIM
 
 export const isLive = (job: Job, now: number): boolean => now > job.queued && now < job.deleted + BURN_TIME + COMPACT_TIME;
 
-const boxHeight = (shape: Shape): number => 0.95 + shape.cpu * 0.46;
+const boxHeight = (shape: Shape): number => 1.05 + shape.cpu * 0.37;
 
 const flicker = (now: number, seed: number): number => 0.94 + 0.06 * Math.sin(now * 2.1 + seed * 7) * Math.sin(now * 1.3 + seed * 3);
 

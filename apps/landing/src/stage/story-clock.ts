@@ -10,7 +10,9 @@ export type SceneName = (typeof SCENES)[number];
 const CLOCK: readonly (readonly [number, number])[] = [
     [0, 5.6],
     [0.3, 6.2],
-    [0.5, 9.2],
+    [0.42, 9.6],
+    [0.55, 10.55],
+    [0.76, 11.1],
     [0.9, 12.05],
     [1, 12.7],
     [1.3, 13.2],
@@ -67,11 +69,11 @@ const shot = (target: Shot['target'], size: readonly [number, number], angle: re
 
 export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
     hero: { wide: shot([0.3, 0.4, 0], [21.5, 15], [-0.1, 0.56]), tall: shot([0, 0, 0], [19.8, 17], [0, 0.6]) },
-    label: { wide: shot([0, 0.4, 0], [21.5, 18], [0.1, 1.02]), tall: shot([0, 0.4, 0], [19.6, 18.5], [0.06, 1]) },
+    label: { wide: shot([0, 0.9, 0], [21.5, 19.4], [0.1, 1.02]), tall: shot([0, 0.9, 0], [19.6, 19.6], [0.06, 1]) },
     throwaway: { wide: shot([-0.4, 1, 0.4], [19.6, 13], [-0.16, 0.44]), tall: shot([-0.2, 0.9, 0.2], [18.8, 13.5], [-0.06, 0.48]) },
     turn: { wide: shot([1.4, 3.4, -1.4], [24.5, 19], [0.02, 0.56]), tall: shot([1.4, 3, -1.4], [24, 20], [0, 0.58]) },
     signal: { wide: shot([0, 2, 0], [21, 17], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [20, 19], [-0.06, 0.52]) },
-    keep: { wide: shot([12.4, -1, 3.6], [33, 23], [-0.1, 0.62]), tall: shot([12.4, -1.4, 3.6], [32, 25], [-0.24, 0.74]) },
+    keep: { wide: shot([12.4, -1, 3.6], [34.5, 24], [-0.1, 0.62]), tall: shot([12.4, -1.4, 3.6], [35.5, 26], [-0.24, 0.74]) },
     queue: { wide: shot([1.4, 2.9, -1.4], [24.5, 19], [0, 0.6]), tall: shot([1.4, 1.2, -1.4], [25, 15.5], [0, 0.72]) }
 };
 

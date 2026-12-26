@@ -91,9 +91,9 @@ flat in vec4 vState;
 float char_(vec3 p) {
     if (vState.z <= 0.0) return 9.0;
     float reach = 1.0 + 0.25 * vSize.x;
-    float grain = fbm(p.xz * 1.1 / sqrt(reach) + p.y * 0.9) * 0.55 + fbm(p.zy * 2.6 + p.x * 2.0) * 0.2;
+    float grain = fbm(p.xz * 1.1 / sqrt(reach) + p.y * 0.9) * 0.55 + fbm(p.zy * 2.6 + p.x * 2.0) * 0.12;
     float climb = clamp(1.0 + p.y / vSize.y, 0.0, 1.0);
-    return (grain + (1.0 - climb) * 0.55) - (vState.z * 1.45 - 0.12);
+    return (grain + (1.0 - climb) * 0.6) - (vState.z * 1.55 - 0.12);
 }`;
 
 export const PAPER_SHADOW = `
@@ -177,16 +177,18 @@ void main() {
         c += warm * light * mix(0.78, 1.55, uNight) * (vSide > 0.0 ? 1.0 : 1.4);
         /* By day the bulb cannot outshine the room, so the card itself turns the colour of the light. */
         float core = clamp(near * tab * seam * 0.92, 0.0, 1.0);
-        vec3 day = mix(vec3(0.80, 0.36, 0.085), vec3(1.0, 0.84, 0.47), core) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
+        vec3 day = mix(vec3(0.93, 0.80, 0.58), vec3(1.0, 0.76, 0.36), core) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
+        /* One wall in the light and one turned away from it, so the box keeps its corners. */
+        day *= 1.0 - 0.05 * max(n.z, 0.0) - 0.17 * max(n.x, 0.0);
         c = mix(c, day, glow * (1.0 - uNight) * 0.86);
     }
     /* Without fresh evidence nothing is known, and the stock loses its colour. */
     if (vState.z > 0.0 && vSide < 0.0) c *= mix(1.0, 0.22, smoothstep(0.0, 0.2, vState.z));
-    if (burnt < 0.34) {
-        float coal = smoothstep(0.34, 0.05, burnt);
+    if (burnt < 0.16) {
+        float coal = smoothstep(0.16, 0.03, burnt);
         c = mix(c, vec3(0.022, 0.014, 0.010), coal * 0.93);
-        float ember = smoothstep(0.075, 0.0, burnt) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
-        c += vec3(2.0, 0.50, 0.08) * ember + vec3(0.5, 0.10, 0.01) * coal * smoothstep(0.26, 0.05, burnt) * 0.5;
+        float ember = smoothstep(0.035, 0.0, burnt) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
+        c += vec3(2.0, 0.50, 0.08) * ember + vec3(0.5, 0.10, 0.01) * coal * smoothstep(0.13, 0.03, burnt) * 0.5;
     }
     color = vec4(encode(soften(c)), clamp(burnt / width + 0.5, 0.0, 1.0));
 }`;

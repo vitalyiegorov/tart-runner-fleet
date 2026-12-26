@@ -1,9 +1,7 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
-
-import { playground } from '@/lib/demo';
-import { FIRST_READING } from '@/stage/playground';
+import { useReading } from '@/lib/use-reading';
+import { missing } from '@/stage/playground';
 import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
 
 const SIDE = HOST.cpu;
@@ -11,7 +9,8 @@ const LINES = Array.from({ length: SIDE + 1 }, (_, line) => `M${line} 0V${SIDE}M
 
 /** The mat from above, for readers who see the printed scenes. It follows the same scheduler as the panel. */
 export const QueuePlan = () => {
-    const { holding, draft, usage } = useSyncExternalStore(playground.subscribe, playground.read, () => FIRST_READING);
+    const reading = useReading();
+    const { holding, draft, usage } = reading;
     const boxes = holding.map((shape, index) => {
         const before = holding.slice(0, index);
         const depth = shape.memory / GIB_PER_UNIT;
@@ -42,7 +41,7 @@ export const QueuePlan = () => {
                     y={SIDE - usage.memory / GIB_PER_UNIT - draftDepth}
                     width={draft.cpu}
                     height={draftDepth}
-                    className="plan-draft"
+                    className={missing(reading, draft) === '' ? 'plan-draft plan-fits' : 'plan-draft'}
                 />
             </svg>
         </div>

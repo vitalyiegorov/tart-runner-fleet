@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 
 import { NEVER, isLive, poseJobs } from '../../src/stage/job';
 import { PATIENCE, enqueue, schedule } from '../../src/stage/scheduler';
-import { LOOP_TIME, STORY, loopJobs } from '../../src/stage/script';
-import { HOST, SHAPES, SHAPE_LIST } from '../../src/stage/shapes';
+import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
+import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } from '../../src/stage/shapes';
 import { storyClock } from '../../src/stage/story-clock';
 
 import type { Job } from '../../src/stage/job';
@@ -36,10 +36,15 @@ const play = (start: readonly Job[], until: number, isProbeFresh = true) => {
 };
 
 test.describe('the picture never shows what the fleet would refuse', () => {
-    test('the scripted scenes stay inside the host', () => {
+    test('the scripted scenes stay inside the host, whatever size the reader sets', () => {
         expect(overfullAt(loopJobs, LOOP_TIME)).toEqual([]);
         const steps = Array.from({ length: 601 }, (_, step) => step / 100);
-        expect(steps.filter(progress => !isWithinHost(STORY, storyClock(progress)))).toEqual([]);
+        const sizes = CPU_CHOICES.flatMap(cpu => MEMORY_CHOICES.map(memory => declareShape(cpu, memory)));
+        const overfull = sizes.flatMap(size => {
+            const jobs = storyJobs(size);
+            return steps.filter(progress => !isWithinHost(jobs, storyClock(progress))).map(progress => `${size.name} at ${progress}`);
+        });
+        expect(overfull).toEqual([]);
     });
 
     test('the queue admits only what fits, in every order of shapes', () => {

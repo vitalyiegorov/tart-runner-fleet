@@ -55,7 +55,7 @@ test('keeps the inline brand drawing identical to the shipped SVG', async ({ pag
 
     await page.goto('/');
     const rendered = await page
-        .locator('[data-brand="mark"] path')
+        .locator('header [data-brand="lockup"] path:first-child')
         .evaluateAll(paths => paths.map(path => path.getAttribute('d')).join(' '));
     expect(rendered).toBe(markPath);
 
@@ -123,17 +123,32 @@ test.describe('the story', () => {
     test('runs a job the reader adds and holds everything when the host goes quiet', async ({ page }) => {
         await page.goto('/#queue');
         const demo = page.locator('.queue');
-        await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible({ timeout: 15_000 });
-        await demo.getByRole('button', { name: 'Less CPU' }).click({ clickCount: 3 });
-        await demo.getByRole('button', { name: 'Less GiB' }).click({ clickCount: 3 });
+        const taken = demo.locator('.queue-gauges');
+        await expect(taken).toContainText('6 of 12 CPUs', { timeout: 15_000 });
+        await demo.getByRole('button', { name: 'Less CPU' }).click({ clickCount: 2 });
+        await demo.getByRole('button', { name: 'Less GiB' }).click({ clickCount: 2 });
         await expect(demo.getByText('trf-linux-arm64-2x4')).toBeVisible();
         const signal = demo.getByRole('switch', { name: 'Host signal' });
         await signal.click();
         await demo.getByRole('button', { name: 'Queue this job' }).click();
         await expect(demo.locator('.queue-status')).toContainText('nothing new starts and nothing is deleted');
-        await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible();
+        await expect(taken).toContainText('6 of 12 CPUs');
         await signal.click();
-        await expect(demo.getByText('8 / 12', { exact: true })).toBeVisible();
+        await expect(taken).toContainText('8 of 12 CPUs');
+    });
+
+    test('carries the size the reader sets to the queue and to the line they copy', async ({ page, context, browserName }) => {
+        test.skip(browserName !== 'chromium', 'Only Chromium lets a test read the clipboard');
+        await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+        await page.goto('/#label');
+        const label = page.locator('#label');
+        await label.getByRole('button', { name: 'More CPU' }).click();
+        await label.getByRole('button', { name: 'More GiB' }).click();
+        await expect(page.locator('.runs-on-label', { hasText: 'trf-linux-arm64-8x16' })).toHaveCount(3);
+        await page.getByRole('button', { name: 'Copy your line' }).click();
+        await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+        const copied = await page.evaluate(() => navigator.clipboard.readText());
+        expect(copied).toBe('runs-on: [self-hosted, linux-tiered, trf-linux-arm64-8x16]');
     });
 });
 
@@ -165,7 +180,7 @@ test('reduced motion shows printed scenes and a queue that still works', async (
     await page.goto('/');
     await expect(page.locator('.story')).toHaveAttribute('data-still', '');
     await expect(page.locator('.still').first()).toBeVisible();
-    await expect(page.locator('.queue').getByText('6 / 12', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.queue-gauges')).toContainText('6 of 12 CPUs', { timeout: 15_000 });
 });
 
 test.describe('without JavaScript', () => {

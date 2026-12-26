@@ -36,7 +36,7 @@ out vec4 color;
 
 float panel(vec2 p, vec2 half_, float r) { vec2 q = abs(p) - half_ + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
-/* xy: 1 where a box throws its extent on the ruler. z: the two bands that carry it there. */
+/* xy: 1 where a box throws its extent on the ruler. z: that row and column of the mat, which no other job can use. */
 vec3 taken(vec2 at) {
     vec3 sum = vec3(0.0);
     for (int i = 0; i < BOXES; i++) {
@@ -45,20 +45,24 @@ vec3 taken(vec2 at) {
         vec2 rel = place.xz - uOrigin.xz, off = at - rel;
         if (abs(rel.x) > 7.0 || abs(rel.y) > 7.0) continue;
         vec2 inside = smoothstep(0.0, 0.03, state.xy - 0.045 - abs(off)) * state.w * place.w;
-        sum += vec3(inside, dot(inside, step(state.yx, off.yx)));
+        vec2 whole = step(abs(off), state.xy + 0.01) * state.w * place.w;
+        sum += vec3(inside, max(whole.x, whole.y));
     }
-    return min(sum, vec3(1.0, 1.0, 1.6));
+    return min(sum, 1.0);
 }
 
-/* What is cut into the sides: the owner's name for the machine on one, air slots on the other. */
+/* What is cut into the sides: the owner's name for the machine on one, air slots on the other.
+   The second machine wears its name on the side its drawer leaves free. */
 float cut(vec3 n) {
-    if (n.z > 0.9) {
-        vec2 uv = vec2(vLocal.x + 2.3, -1.4 - vLocal.y) / 6.2 + vec2(0.5, 0.453);
+    bool isTurned = uGraphite > 0.5;
+    float along = n.z > 0.9 ? vLocal.x : -vLocal.z, front = isTurned ? n.x : n.z, flank = isTurned ? n.z : n.x;
+    if (front > 0.9) {
+        vec2 uv = vec2(along + 2.3, -1.4 - vLocal.y) / 6.2 + vec2(0.5, 0.453);
         if (abs(uv.x - 0.5) > 0.42 || abs(uv.y - 0.453) > 0.12) return 1.0;
         return 1.0 - 0.62 * texture(uPrint, (vec2(mod(mod(uName, 32.0), 4.0), floor(mod(uName, 32.0) / 4.0)) + uv) / vec2(4.0, 5.0)).r;
     }
-    if (n.x > 0.9 && vLocal.z > -5.2 && vLocal.z < 0.4) {
-        vec2 at = vec2(mod(vLocal.z, 0.4) - 0.2, vLocal.y + 1.4);
+    if (flank > 0.9 && along > -0.4 && along < 5.2) {
+        vec2 at = vec2(mod(along, 0.4) - 0.2, vLocal.y + 1.4);
         return 1.0 - 0.72 * (1.0 - smoothstep(-0.015, 0.015, panel(at, vec2(0.075, 0.5), 0.075)));
     }
     return 1.0;
@@ -76,7 +80,7 @@ void main() {
     float edge = panel(vLocal.xz, vec2(7.28), 1.55);
     bool isTop = n.y > 0.9 && uIsTray < 0.5;
     float brushed = isTop ? 0.5 : fbm(vec2(atan(n.x, n.z) * 3.0 + vLocal.x * 0.4 + vLocal.z * 0.4, vLocal.y * 60.0));
-    metal *= 0.88 + 0.24 * brushed;
+    metal *= 0.95 + 0.10 * brushed;
     vec3 bounce = reflect(-look, n);
     float band = smoothstep(-0.35, 0.75, bounce.y) * 0.6 + 0.55 * exp(-pow((bounce.y - 0.12) * 5.0, 2.0));
     vec3 room = mix(mix(vec3(0.50, 0.55, 0.54), vec3(1.08), band), mix(vec3(0.020, 0.040, 0.041), vec3(0.150, 0.240, 0.240), band), uNight);
@@ -87,7 +91,7 @@ void main() {
     /* The turned edge catches the light in one thin line. */
     float turned = smoothstep(0.25, 0.6, n.y) * (1.0 - smoothstep(0.75, 0.96, n.y));
     c += turned * mix(vec3(0.16), vec3(0.10, 0.20, 0.19), uNight);
-    if (uIsTray < 0.5) c = mix(c, mix(c * 0.1, c + vec3(0.075, 0.135, 0.125), uNight), 1.0 - cut(n));
+    if (uIsTray < 0.5) c = mix(c, mix(c * 0.1, c + vec3(0.075, 0.135, 0.125), max(uNight, uGraphite)), 1.0 - cut(n));
     c += metal * LANTERN * air.y * mix(0.05, 0.16, uNight);
 
     if (uIsTray > 0.5) c = mix(c, c * 0.55, step(0.9, n.y) * (1.0 - smoothstep(-0.02, 0.0, panel(vLocal.xz, vec2(4.05, 2.65), 0.2))));
@@ -106,8 +110,11 @@ void main() {
         vec3 ambient = mix(vec3(0.62, 0.66, 0.65), vec3(0.095, 0.155, 0.150), uNight);
         float sheen = pow(clamp(dot(reflect(-uKey, n), look), 0.0, 1.0), 18.0) * 0.05;
         float field = 1.0 - smoothstep(6.0, 6.04, max(abs(vLocal.x), abs(vLocal.z)));
-        rubber = mix(rubber, lamp, use.z * field * mix(0.24, 0.15, uNight));
-        vec3 paint = mix(rubber, chalk, art.r * (1.0 - bands) * 0.86);
+        /* Room that is spoken for is struck off, so what is left free is the one clean rectangle. */
+        float slant = vLocal.x + vLocal.z, stripe = abs(fract(slant * 1.6) - 0.5);
+        float strike = smoothstep(0.13, 0.13 - min(fwidth(slant) * 1.6, 0.12), stripe);
+        rubber = mix(rubber, rubber * mix(0.62, 1.75, strike), use.z * field);
+        vec3 paint = mix(rubber, chalk, art.r * (1.0 - bands) * (1.0 - 0.75 * use.z * field) * 0.86);
         vec3 mat_ = paint * (ambient * air.x + sun * key * 1.05) + sheen * sun;
         mat_ += paint * LANTERN * air.y * mix(0.75, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
         float glowing = mix(0.80, 0.95, uNight) * (0.55 + 0.45 * uFresh);
