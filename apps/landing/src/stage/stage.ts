@@ -3,6 +3,7 @@ import { MAX_BOXES } from './gl/shader-light';
 import { SHADOW_SIZE, createShadow } from './gl/texture';
 import { FLOOR_Y, createKit, drawMarks, drawSolids } from './kit';
 import { pack } from './pack';
+import { createSharpness } from './sharpness';
 
 import type { Frame } from './frame';
 import type { Vec3 } from './gl/matrix';
@@ -13,6 +14,11 @@ export interface Stage {
     readonly draw: (frame: Frame) => void;
     readonly dispose: () => void;
 }
+
+const MAX_RATIO = 2;
+/** A plain monitor gets a finer picture than it has pixels, as long as the machine keeps up. */
+const FINE_RATIO = 1.5;
+const MIN_RATIO = 1;
 
 const KEY: Vec3 = normalize([-0.62, 1, 0.28]);
 
@@ -126,4 +132,23 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             gl.getExtension('WEBGL_lose_context')?.loseContext();
         }
     };
+};
+
+/** Fits the picture to its canvas, and makes it coarser while the machine cannot keep up. */
+export const createSize = (canvas: HTMLCanvasElement) => {
+    let ratio = Math.min(Math.max(window.devicePixelRatio, FINE_RATIO), MAX_RATIO);
+    const sharpness = createSharpness(ratio, MIN_RATIO);
+    const fit = () => {
+        canvas.width = Math.round(canvas.clientWidth * ratio);
+        canvas.height = Math.round(canvas.clientHeight * ratio);
+    };
+    const pace = (delta: number) => {
+        /* A page that was out of sight comes back with one long gap. That says nothing about the machine. */
+        const next = delta < 0.25 ? sharpness(delta) : ratio;
+        if (next !== ratio) {
+            ratio = next;
+            fit();
+        }
+    };
+    return { fit, pace };
 };
