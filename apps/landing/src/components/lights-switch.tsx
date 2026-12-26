@@ -19,8 +19,8 @@ export const LightsSwitch = () => {
                 <span className="still-day">off</span>
                 <span className="still-night">on</span>
             </span>
-            <span aria-hidden="true" className="lights-track">
-                <span className="lights-knob" />
+            <span aria-hidden="true" className="switch-track lights-track">
+                <span className="switch-knob lights-knob" />
             </span>
         </button>
     );

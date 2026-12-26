@@ -51,6 +51,30 @@ test('a lost picture leaves the reader where they were', async ({ page }) => {
     expect(await topOf(page, '#signal')).toBeLessThan(200);
 });
 
+test('gives way to the prints when the reader asks for less motion, and does not stay paused', async ({ page }) => {
+    await openLive(page, '#queue');
+    await page.getByRole('button', { name: 'Pause the animation' }).click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(page.locator('.story[data-still]')).toHaveCount(1);
+    await expect(page.locator('html[data-paused], canvas')).toHaveCount(0);
+});
+
+test('a picture that is late gives way to prints with a queue that works', async ({ page }) => {
+    await page.clock.install();
+    await page.addInitScript({
+        content: `${HIDE_RENDERER}Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) });`
+    });
+    await page.goto('/');
+    await expect(page.locator('.story[data-ready]:not([data-still])')).toHaveCount(1);
+    await page.clock.runFor(8000);
+    await expect(page.locator('.story[data-still]')).toHaveCount(1);
+    const jobs = page.locator('.queue-gauges');
+    const before = await jobs.innerText();
+    await page.getByRole('button', { name: 'Queue this job' }).click();
+    await page.clock.runFor(2000);
+    await expect(jobs).not.toHaveText(before);
+});
+
 test('a paused picture still follows the controls', async ({ page }) => {
     await openLive(page, '#label');
     await page.getByRole('button', { name: 'Pause the animation' }).click();

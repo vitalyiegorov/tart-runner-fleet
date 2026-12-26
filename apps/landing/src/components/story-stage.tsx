@@ -37,23 +37,26 @@ export const StoryStage = () => {
         signal.addEventListener('abort', () => {
             canvas.remove();
         });
+        const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
         let timer: ReturnType<typeof setInterval> | undefined;
+        const giveUp = () => {
+            if (!signal.aborted) {
+                story.dispatchEvent(new Event(PRINTS_EVENT));
+            }
+        };
         const start = async () => {
             const [{ runStory }] = await Promise.all([import('@/stage/story'), document.fonts.ready]);
-            if ('still' in story.dataset) {
-                giveUp();
-            } else if (!signal.aborted) {
+            if (!signal.aborted) {
                 runStory({ story, closing, canvas, playground, signal });
             }
         };
-        const giveUp = () => {
-            if (!signal.aborted) {
-                abort.abort();
-                story.dispatchEvent(new Event(PRINTS_EVENT));
-                timer = runUnseen();
-            }
+        const showPrints = () => {
+            abort.abort();
+            timer = runUnseen();
         };
+        story.addEventListener(PRINTS_EVENT, showPrints, { signal });
         canvas.addEventListener('webglcontextlost', giveUp, { signal });
+        calm.addEventListener('change', giveUp, { signal });
         void start().catch(giveUp);
         return () => {
             abort.abort();

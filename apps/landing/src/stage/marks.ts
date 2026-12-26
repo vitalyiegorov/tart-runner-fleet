@@ -102,6 +102,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         mix(AMBER_DAY[2], AMBER_NIGHT[2], night)
     ] as const;
     const free = { cpu: HOST.cpu - usage.cpu, memory: HOST.memory - usage.memory };
+    const isOver = shape.cpu > free.cpu || shape.memory > free.memory;
     /* The words step back while the free room still glides to its size. */
     const gliding = Math.abs(room.cpu - free.cpu) + Math.abs(room.units - free.memory / GIB_PER_UNIT);
     const ink = 1 - ramp(gliding, 0, 0.3);
@@ -114,15 +115,18 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         tone: [...CHALK, show],
         letter: CHALK,
         /* One number at a time: a job that would lie inside the room is named instead of it. */
-        sheet: shape.cpu > free.cpu || shape.memory > free.memory ? sign(`${free.cpu}×${free.memory}`, 'free') : null
+        sheet: isOver ? sign(`${free.cpu}×${free.memory}`, 'free') : null
     };
+    /* Past the edge of the mat the amber is only hatched, and at night dark ink would be lost there. */
+    const glow = isOver ? night : 0;
+    const warning: Tone = [mix(INK[0], amber[0], glow), mix(INK[1], amber[1], glow), mix(INK[2], amber[2], glow)];
     const wish: Mark = {
         ...shared,
         edge: 'filled',
         width: shape.cpu,
         depth,
         tone: [...(doesFit ? MINT : amber), show],
-        letter: doesFit ? PINE : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
+        letter: doesFit ? PINE : warning,
         sheet: sign(shape.name, doesFit ? 'fits' : 'waits')
     };
     return [space, wish, ...places, ...(isNamed ? spentMark(room, show * ink) : [])];

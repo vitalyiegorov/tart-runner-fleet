@@ -52,8 +52,8 @@ export const QueueDemo = () => {
                     <span aria-hidden="true" className="queue-state">
                         {isProbeFresh ? 'live' : 'lost'}
                     </span>
-                    <span aria-hidden="true" className="queue-track">
-                        <span className="queue-knob" />
+                    <span aria-hidden="true" className="switch-track">
+                        <span className="switch-knob queue-knob" />
                     </span>
                 </button>
                 <p className="queue-gauges">

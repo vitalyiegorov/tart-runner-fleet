@@ -1,12 +1,12 @@
 import { MARK_BAR, MARK_U } from '@/lib/brand';
 import { createPicture } from '@/stage/gl/texture';
 import { family } from '@/stage/labels';
-import { HOST } from '@/stage/shapes';
+import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
 
 const MAT = 2048;
 /** The mat drawing covers 15 units: the whole top of the machine. */
 const UNIT = MAT / 15;
-const EDGE = 6;
+const EDGE = HOST.cpu / 2;
 const RULER = { near: 6.14, far: 6.86 };
 
 const RED = '#f00';
@@ -41,10 +41,8 @@ const drawGrid = (pen: CanvasRenderingContext2D) => {
         const isWhole = Number.isInteger(line);
         const isMain = isWhole && (line + EDGE) % 4 === 0;
         pen.lineWidth = isMain ? 5 : 2.4;
-        pen.globalAlpha = isMain ? 0.85 : 0.2;
-        if (isWhole) {
-            pen.globalAlpha = isMain ? 0.85 : 0.46;
-        }
+        const minor = isWhole ? 0.46 : 0.2;
+        pen.globalAlpha = isMain ? 0.85 : minor;
         rule(pen, [place(line), place(-EDGE)], [place(line), place(EDGE)]);
         rule(pen, [place(-EDGE), place(line)], [place(EDGE), place(line)]);
     }
@@ -67,7 +65,7 @@ const drawRulers = (pen: CanvasRenderingContext2D, mono: string) => {
         pen.save();
         pen.translate(middle, place(EDGE - step + 0.5));
         pen.rotate(-Math.PI / 2);
-        pen.fillText(String(step * 2), 0, 0);
+        pen.fillText(String(step * GIB_PER_UNIT), 0, 0);
         pen.restore();
     }
 };

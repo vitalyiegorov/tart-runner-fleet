@@ -54,7 +54,7 @@ export const QuickStart = () => (
                     to serve.
                 </p>
             </div>
-            <ol className="net mt-14">
+            <ol className="net">
                 {steps.map((step, index) => (
                     <li key={step.title}>
                         <span aria-hidden="true" className="font-display text-6xl font-bold tracking-tighter text-accent-text">

@@ -98,24 +98,30 @@
     }
 }
 
-.lights-track {
+.switch-track {
     display: block;
     width: 2.75rem;
     height: 1.5rem;
     border: 1.5px solid var(--fg);
     border-radius: 1rem;
     padding: 2px;
-    background: light-dark(transparent, rgb(255 183 101 / 0.18));
 }
 
-.lights-knob {
+.switch-knob {
     display: block;
     width: 1.0625rem;
     height: 100%;
     border-radius: 1rem;
+    transition: translate 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.lights-track {
+    background: light-dark(transparent, rgb(255 183 101 / 0.18));
+}
+
+.lights-knob {
     background: light-dark(var(--fg), #ffb765);
     box-shadow: 0 0 1rem light-dark(transparent, #ffb765);
-    transition: translate 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 
 :root[data-theme='dark'] .lights-knob {

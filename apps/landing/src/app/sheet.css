@@ -279,8 +279,6 @@
 
     .trade-table td::before {
         content: attr(data-side);
-        display: inline-block;
-        width: 4.75rem;
         font-family: var(--font-mono);
         font-size: 0.75rem;
         font-weight: 500;

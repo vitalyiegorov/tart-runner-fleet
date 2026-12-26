@@ -72,7 +72,7 @@
     text-wrap: pretty;
 }
 
-@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
+@media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
         align-items: center;
         padding: 5rem max(3vw, calc(50vw - 45rem)) 3rem;
@@ -168,7 +168,7 @@
     }
 }
 
-@media (orientation: landscape) and (max-height: 500px) {
+@media (orientation: landscape) and (max-height: 500px), (max-width: 899px) and (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
         padding-block: 4.5rem 1rem;
     }
@@ -328,7 +328,7 @@
     visibility: hidden;
 }
 
-@media (max-width: 899px) and (orientation: portrait) {
+@media (max-width: 899px) and (orientation: portrait), (max-width: 899px) and (min-height: 641px) {
     .story:not([data-still]) .scene-hero .scene-hold {
         flex-direction: column-reverse;
         align-items: stretch;
@@ -364,7 +364,7 @@
     gap: 1.5rem;
 }
 
-@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
+@media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .story[data-still] .scene-hold {
         flex-direction: row;
         justify-content: space-between;
@@ -496,21 +496,8 @@ body:has(.story:not([data-still])) .motion-switch {
     color: var(--accent-text);
 }
 
-.queue-track {
-    width: 2.75rem;
-    height: 1.5rem;
-    padding: 2px;
-    border: 1.5px solid var(--fg);
-    border-radius: 1rem;
-}
-
 .queue-knob {
-    display: block;
-    width: 1.0625rem;
-    height: 100%;
-    border-radius: 1rem;
     background: var(--lantern);
-    transition: translate 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 
 .queue-probe[aria-checked='true'] .queue-knob {
@@ -540,8 +527,8 @@ body:has(.story:not([data-still])) .motion-switch {
     color: var(--fg-muted);
 }
 
-/* The scripts never came. The space stays, in case they still do. */
-body:has(.story[data-still]:not([data-ready])) button {
+/* Buttons answer once the scripts are in. Their space is kept. */
+body:has(.story:not([data-ready])) button {
     visibility: hidden;
 }
 

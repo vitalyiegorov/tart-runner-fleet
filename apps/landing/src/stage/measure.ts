@@ -12,6 +12,8 @@ export interface Measure {
 /** The height of the header, in pixels. */
 export const HEADER = 72;
 export const TALL_BREAK = 900;
+/** Where `story.css` puts the words beside the picture instead of under it. */
+const BESIDE = '(min-width: 900px), (orientation: landscape) and (max-height: 640px)';
 /** The whole window. */
 export const OPEN: Room = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };
 
@@ -36,7 +38,7 @@ const roomOf = (scene: HTMLElement, height: number, isTall: boolean): Room => {
 
 export const measureStory = (story: HTMLElement, height: number): Measure => {
     const scenes = SCENES.map(name => story.querySelector<HTMLElement>(`[data-scene="${name}"]`));
-    const isTall = story.clientWidth < TALL_BREAK && story.clientWidth < height * 1.3;
+    const isTall = !window.matchMedia(BESIDE).matches;
     const top = story.getBoundingClientRect().top + window.scrollY;
     return {
         isTall,

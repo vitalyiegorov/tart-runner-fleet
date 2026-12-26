@@ -11,6 +11,7 @@ const story=document.currentScript.parentElement,state=story.dataset;
 delete state.still;
 story.addEventListener('${PRINTS_EVENT}',()=>{
 const place=scrollY>0?[...document.querySelectorAll('main section, footer')].findLast(part=>part.getBoundingClientRect().top<innerHeight/2):null;
-delete state.live;delete document.querySelector('.closing-machine').dataset.live;state.still='';
+delete state.live;state.still='';delete document.documentElement.dataset.paused;
+document.querySelector('.closing-machine')?.removeAttribute('data-live');
 place?.scrollIntoView({behavior:'instant'})},{once:true});
 setTimeout(()=>{'live' in state||story.dispatchEvent(new Event('${PRINTS_EVENT}'))},8000)}`;

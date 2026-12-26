@@ -23,7 +23,6 @@ interface StoryOptions extends Places {
 
 interface Loop {
     readonly wake: () => void;
-    readonly rest: () => void;
     readonly refit: () => void;
 }
 
@@ -47,15 +46,9 @@ const markSteps = (steps: readonly Element[], progress: number) => {
 };
 
 /** Wires the loop to what can start, stop or resize it. */
-const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { wake, rest, refit }: Loop) => {
+const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { wake, refit }: Loop) => {
     const sizes = new ResizeObserver(refit);
-    const sight = new IntersectionObserver(() => {
-        if (spotNow({ story, closing }) === 'none') {
-            rest();
-        } else {
-            wake();
-        }
-    });
+    const sight = new IntersectionObserver(wake);
     const theme = new MutationObserver(wake);
     const leaveQueue = playground.subscribe(wake);
     sizes.observe(canvas);
@@ -75,9 +68,7 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
     );
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
-    document.addEventListener('visibilitychange', wake, { signal });
     signal.addEventListener('abort', () => {
-        rest();
         leaveQueue();
         sizes.disconnect();
         sight.disconnect();
@@ -118,7 +109,6 @@ const createSize = (canvas: HTMLCanvasElement, stage: Stage) => {
 export const runStory = (options: StoryOptions) => {
     const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
-    signal.addEventListener('abort', stage.dispose);
     const steps = [...story.querySelectorAll('.steps li')];
     const gaze = createGaze();
     const size = createSize(canvas, stage);
@@ -129,6 +119,10 @@ export const runStory = (options: StoryOptions) => {
     let own = playground.read().draft;
     let encoreFrom = 0;
     let spot = spotNow(options);
+    signal.addEventListener('abort', () => {
+        cancelAnimationFrame(frame);
+        stage.dispose();
+    });
 
     /** `passed` is how much time the demonstration has lived through since the last picture. */
     const draw = (passed: number) => {
@@ -174,10 +168,6 @@ export const runStory = (options: StoryOptions) => {
             frame = requestAnimationFrame(tick);
         }
     };
-    const rest = () => {
-        cancelAnimationFrame(frame);
-        frame = 0;
-    };
     const refit = () => {
         /* On paper there is no picture. */
         if (canvas.clientHeight === 0) {
@@ -196,6 +186,6 @@ export const runStory = (options: StoryOptions) => {
     closing.dataset.live = '';
     hang(canvas, options, spot);
     refit();
-    listen(options, { wake, rest, refit });
+    listen(options, { wake, refit });
     followPointer(gaze, signal);
 };

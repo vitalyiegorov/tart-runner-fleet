@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 
+import type { Shape } from '@/stage/shapes';
+
 import { RunsOn, lineFor } from '@/components/runs-on';
 import { playground } from '@/lib/demo';
 import { useFocusWithin } from '@/lib/use-focus-within';
@@ -85,18 +87,18 @@ export const YourSize = () => {
 /** The label they ended up with, ready to take along. */
 export const YourLine = () => {
     const { draft } = useReading();
-    const [copied, setCopied] = useState('');
+    const [copied, setCopied] = useState<Shape>();
     const line = lineFor(draft);
     const copy = async () => {
         try {
             await navigator.clipboard.writeText(line);
-            setCopied(line);
+            setCopied(draft);
         } catch {
             /* The browser may refuse; the line can still be selected. */
         }
     };
     return (
-        <div className="your-line" data-copied={copied === line ? '' : undefined}>
+        <div className="your-line" data-copied={copied === draft ? '' : undefined}>
             <RunsOn shape={draft} />
             <button
                 type="button"
@@ -105,11 +107,11 @@ export const YourLine = () => {
                     void copy();
                 }}
             >
-                {copied === line ? 'Copied' : 'Copy'}
+                {copied === draft ? 'Copied' : 'Copy'}
                 <span className="sr-only"> your line</span>
             </button>
             <span aria-live="polite" className="sr-only">
-                {copied === line ? 'Copied' : ''}
+                {copied === draft ? 'Copied' : ''}
             </span>
         </div>
     );
