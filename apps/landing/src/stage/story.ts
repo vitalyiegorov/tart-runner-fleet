@@ -11,7 +11,6 @@ import { storyStep } from './story-clock';
 import type { Gaze } from './gaze';
 import type { Places } from './hang';
 import type { Playground } from './playground';
-import type { Stage } from './stage';
 
 import { DARK } from '@/lib/theme';
 
@@ -56,14 +55,19 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
     sight.observe(story);
     sight.observe(closing);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
-    /* A control of a scene that is not on stage would take the focus unseen. */
-    story.addEventListener(
+    /*
+     * A control of a scene that is not on stage would take the focus unseen. Within a scene the page stays put,
+     * and so it does when the window hands the focus back to where it was.
+     */
+    let last: Element | null = null;
+    document.addEventListener(
         'focusin',
-        ({ target, relatedTarget }) => {
-            const scene = target instanceof Element && target.matches(':focus-visible') ? target.closest('.scene') : null;
-            if (scene !== null && !(relatedTarget instanceof Node && scene.contains(relatedTarget))) {
-                scene.scrollIntoView({ behavior: 'instant' });
+        ({ target }) => {
+            const scene = target instanceof Element ? target.closest('.scene') : null;
+            if (scene !== last && target instanceof Element && target.matches(':focus-visible')) {
+                scene?.scrollIntoView({ behavior: 'instant' });
             }
+            last = scene;
         },
         { signal }
     );
@@ -90,11 +94,12 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
 };
 
 /** Fits the picture to its canvas, and makes it coarser while the machine cannot keep up. */
-const createSize = (canvas: HTMLCanvasElement, stage: Stage) => {
+const createSize = (canvas: HTMLCanvasElement) => {
     let ratio = Math.min(Math.max(window.devicePixelRatio, FINE_RATIO), MAX_RATIO);
     let slow = 0;
     const fit = () => {
-        stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
+        canvas.width = Math.round(canvas.clientWidth * ratio);
+        canvas.height = Math.round(canvas.clientHeight * ratio);
     };
     const pace = (delta: number) => {
         slow = delta > SLOW_FRAME ? slow + 1 : Math.max(0, slow - 1);
@@ -112,7 +117,7 @@ export const runStory = (options: StoryOptions) => {
     const stage = createStage(canvas);
     const steps = [...story.querySelectorAll('.steps li')];
     const gaze = createGaze();
-    const size = createSize(canvas, stage);
+    const size = createSize(canvas);
     let measure = measureStory(story, canvas.clientHeight);
     let frame = 0;
     let last = 0;

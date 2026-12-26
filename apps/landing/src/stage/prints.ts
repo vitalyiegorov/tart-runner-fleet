@@ -1,5 +1,5 @@
 import { MARK_BAR, MARK_U } from '@/lib/brand';
-import { createPicture } from '@/stage/gl/texture';
+import { tune } from '@/stage/gl/texture';
 import { family } from '@/stage/labels';
 import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
 
@@ -101,4 +101,10 @@ const printMat = (): HTMLCanvasElement => {
     return pen.canvas;
 };
 
-export const createMatTexture = (gl: WebGL2RenderingContext): WebGLTexture => createPicture(gl, printMat());
+export const createMatTexture = (gl: WebGL2RenderingContext): WebGLTexture => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, printMat());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return tune(gl, texture);
+};

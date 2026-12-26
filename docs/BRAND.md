@@ -114,7 +114,13 @@ The picture has to stay true to the scheduler:
   out; one that fits is a pale footprint inside the free room. Those two marks and
   the lost signal are the only warnings on the page.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
-- Without fresh evidence the mat goes grey, nothing starts and nothing burns.
+- Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
+- The printed scenes in `apps/landing/public/stills` and the ground of the social
+  card (`src/lib/og-ground.jpg`) are captures of the live picture. After a change
+  to its shapes, cameras or shaders, take them again: every scene at rest, by day
+  and by night, at 1200 × 900 from a camera 1.28 times as wide, so that the soft
+  edge falls on empty table; the closing machine bare, at 1600 × 1200; the card at
+  1200 × 630.
 
 | Token | Day | Night | Use |
 | --- | --- | --- | --- |

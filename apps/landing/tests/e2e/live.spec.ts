@@ -61,6 +61,32 @@ test('the focus can move along the header without moving the page', async ({ pag
     expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
+test('the page stays where it is when the window hands the focus back', async ({ page }) => {
+    await openLive(page);
+    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
+    await page.keyboard.press('Tab');
+    await page.locator('#promises').evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+        document.activeElement?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    });
+    await expect(page.locator('#promises')).toBeInViewport();
+    await expect(page.locator('#label button:focus')).not.toBeInViewport();
+});
+
+test('the live queue runs, and the picture follows the reader to the last section and back', async ({ page }) => {
+    await openLive(page, '#queue');
+    await page.getByRole('button', { name: 'Queue this job' }).click();
+    await expect(page.locator('.queue-gauges')).toContainText('12 of 12 CPUs', { timeout: 20_000 });
+    const show = (selector: string) =>
+        page.locator(selector).evaluate(element => {
+            element.scrollIntoView({ behavior: 'instant' });
+        });
+    await show('.closing-machine');
+    await expect(page.locator('.closing-machine canvas')).toHaveCount(1);
+    await show('#queue');
+    await expect(page.locator('.story-stage canvas')).toHaveCount(1);
+});
+
 test('a lost picture leaves the reader where they were', async ({ page }) => {
     await openLive(page, '#signal');
     await page.locator('.story-stage canvas').evaluate((canvas: HTMLCanvasElement) => {

@@ -10,7 +10,6 @@ import type { Program } from './gl/program';
 import type { Kit } from './kit';
 
 export interface Stage {
-    readonly resize: (width: number, height: number) => void;
     readonly draw: (frame: Frame) => void;
     readonly dispose: () => void;
 }
@@ -92,10 +91,6 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
     };
 
     return {
-        resize: (width, height) => {
-            canvas.width = width;
-            canvas.height = height;
-        },
         draw: frame => {
             const poses = frame.poses.filter(pose => pose.burn < 1 && pose.width > 0.03);
             const { instances, places, states } = pack(poses, labels);
