@@ -105,8 +105,9 @@ The picture has to stay true to the scheduler:
   both rulers read the sums that admission compares. Never tile the area.
 - Shapes in the story come from the label table in the README. The host is
   illustrative, and the playable queue is a demonstration, not `fleet` itself.
-- A running job strikes off its whole row and column, because nothing else can
-  use them. What is left clean is the largest shape that still fits.
+- A job strikes off its whole row and column from the moment it is admitted,
+  before its box has landed, because nothing else can use them. What is left
+  clean is the largest shape that still fits, and the mat says so in words.
 - One size runs through the page: the reader sets it in the label scene, and the
   boxes, the queue and the line they copy at the end all follow it.
 - A job that does not fit is drawn in amber with its name on the part that sticks
