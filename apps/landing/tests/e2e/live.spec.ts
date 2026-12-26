@@ -100,7 +100,12 @@ test('the page stays where it is when the window hands the focus back', async ({
     await page.keyboard.press('Tab');
     await page.locator('#promises').evaluate(element => {
         element.scrollIntoView({ behavior: 'instant' });
-        window.dispatchEvent(new FocusEvent('blur'));
+    });
+    await expect(page.locator('#label .scene-copy')).toHaveCSS('opacity', '0');
+    await page.evaluate(() => {
+        /* What a window does when another one is opened, and when the reader comes back to it. */
+        document.hasFocus = () => false;
+        document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
         document.activeElement?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     });
     await expect(page.locator('#promises')).toBeInViewport();
@@ -117,6 +122,18 @@ test('a control never takes the focus unseen', async ({ page }) => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
     await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
+});
+
+test('a link that left with its words cannot take the focus before the page is ready for it', async ({ page }) => {
+    await page.route(/\/_next\/.*\.js/u, () => {});
+    await page.goto('/', { waitUntil: 'commit' });
+    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
+    await page.locator('#turn').evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+    });
+    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '0');
+    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('visibility', 'hidden');
+    await expect(page.locator('#turn .scene-copy')).toHaveCSS('visibility', 'visible');
 });
 
 test('a control does not take the focus unseen while the picture is still loading, nor the second time', async ({ page }) => {

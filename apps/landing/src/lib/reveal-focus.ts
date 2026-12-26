@@ -5,10 +5,10 @@
  */
 export const revealFocus = (signal: AbortSignal) => {
     let left: EventTarget | null = null;
-    window.addEventListener(
-        'blur',
-        () => {
-            left = document.activeElement;
+    document.addEventListener(
+        'focusout',
+        ({ target }) => {
+            left = document.hasFocus() ? null : target;
         },
         { signal }
     );
@@ -19,7 +19,6 @@ export const revealFocus = (signal: AbortSignal) => {
             if (target !== left && copy !== null && getComputedStyle(copy).opacity !== '1') {
                 copy.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
             }
-            left = null;
         },
         { signal }
     );

@@ -134,10 +134,16 @@
 
         @keyframes word-out {
             to {
+                visibility: var(--gone, visible);
                 opacity: 0;
                 pointer-events: none;
                 translate: 0 -1rem;
             }
+        }
+
+        /* Until the scripts can bring a scene back for a link that takes the focus, none of its links takes it. */
+        .story:not([data-ready]) {
+            --gone: hidden;
         }
 
         .story:not([data-still]) .scene {
