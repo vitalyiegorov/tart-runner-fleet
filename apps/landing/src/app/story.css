@@ -47,8 +47,8 @@
     align-items: flex-end;
     padding: 5.5rem 1.25rem 1.75rem;
     /*
-     * The first still fades out past the edge of the window. Clip it here, not on the story: inside a box that has
-     * both `overflow-x: clip` and a stacking context, as the story does, Safari lets a sticky one tremble.
+     * The first still fades out past the edge of the window. Clip it here, not on the story: that is a stacking
+     * context, and inside one that also has `overflow-x: clip` Safari lets a sticky box tremble.
      */
     overflow-x: clip;
 }
