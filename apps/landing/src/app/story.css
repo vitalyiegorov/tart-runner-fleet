@@ -97,7 +97,7 @@
 
 /* Every caption starts on the same line, so that only the words change. */
 @media (min-width: 900px) and (min-height: 640px) {
-    .story[data-live] .scene-hold {
+    .story[data-wait] .scene-hold {
         align-items: flex-start;
         padding-top: 24svh;
     }
@@ -302,6 +302,60 @@
     display: block;
 }
 
+/* Until the live picture is ready, the printed hero stands in the room the camera will use, at the same size. */
+.story[data-wait] .scene-hero .still {
+    display: block;
+    container-type: size;
+    position: absolute;
+    inset: 4.5rem 0 0 38.7vw;
+    z-index: -1;
+    width: auto;
+    aspect-ratio: auto;
+    mask: none;
+    transition:
+        opacity 500ms ease-out,
+        visibility 500ms;
+}
+
+.story[data-wait] .scene-hero .still span {
+    --wide: min(128cqw, 172cqh);
+    position: absolute;
+    top: calc(50cqh - 0.393 * var(--wide));
+    left: calc(50cqw - 0.4994 * var(--wide));
+    width: var(--wide);
+    height: auto;
+    aspect-ratio: 4 / 3;
+    mask:
+        linear-gradient(90deg, transparent, #000 12% 88%, transparent) intersect,
+        linear-gradient(transparent, #000 10% 90%, transparent);
+}
+
+.story[data-wait][data-live] .scene-hero .still {
+    opacity: 0;
+    visibility: hidden;
+}
+
+@media (max-width: 899px) and (orientation: portrait) {
+    .story[data-wait] .scene-hero .scene-hold {
+        flex-direction: column-reverse;
+        align-items: stretch;
+        justify-content: flex-start;
+    }
+
+    .story[data-wait] .scene-hero .still {
+        position: relative;
+        inset: auto;
+        flex: 1;
+        min-height: 0;
+        margin: -1rem -1.25rem 1.5rem;
+    }
+
+    .story[data-wait] .scene-hero .still span {
+        --wide: min(128cqw, 154cqh);
+        left: calc(50cqw - 0.486 * var(--wide));
+    }
+}
+
 .story[data-still] .story-stage {
     display: none;
 }
@@ -332,7 +386,7 @@
     display: none;
 }
 
-body:has(.story[data-live]) .motion-switch {
+body:has(.story[data-wait]) .motion-switch {
     display: grid;
 }
 
@@ -566,6 +620,26 @@ body:has(.story[data-live]) .motion-switch {
 .plan-fits {
     fill: rgb(82 214 179 / 0.2);
     stroke: #52d6b3;
+}
+
+/* A tablet held upright has the width for two columns under the picture. */
+@media (min-width: 700px) and (max-width: 899px) and (orientation: portrait) {
+    .scene-queue .scene-copy,
+    .scene-queue .queue {
+        max-width: none;
+    }
+
+    .queue {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 2.5rem;
+        align-content: start;
+    }
+
+    .queue > .queue-controls {
+        grid-area: 1 / 2 / 3 / 3;
+        margin-top: 0.5rem;
+    }
 }
 
 /* A small phone keeps the room for the picture: the rulers already read what these lines say. */

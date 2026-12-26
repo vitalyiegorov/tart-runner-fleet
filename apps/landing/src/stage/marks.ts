@@ -10,6 +10,8 @@ const INK: Tone = [0.24, 0.1, 0.01];
 
 type Tone = readonly [number, number, number];
 const CHALK: Tone = [0.86, 0.96, 0.91];
+/** On a mint patch, chalk would be lost. */
+const PINE: Tone = [0.02, 0.12, 0.1];
 const MINT: Tone = [0.4, 0.95, 0.78];
 const AMBER_DAY: Tone = [0.93, 0.5, 0.08];
 const AMBER_NIGHT: Tone = [1, 0.68, 0.3];
@@ -117,7 +119,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, held, isNamed }: 
         width: shape.cpu,
         depth,
         tone: [...(doesFit ? MINT : amber), show],
-        letter: doesFit ? CHALK : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
+        letter: doesFit ? PINE : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
         sheet: wishSheet(shape, doesFit)
     };
     return [free, wish, ...places, ...(isNamed ? spentMark(room, show * ink) : [])];

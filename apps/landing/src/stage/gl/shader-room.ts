@@ -53,6 +53,20 @@ vec4 taken(vec2 at) {
     return min(sum, 1.0);
 }
 
+/* From the corners of each box a chalk line runs to its place on either ruler. */
+float reach(vec2 at) {
+    float line = 0.0, soft = fwidth(at.x) + fwidth(at.y);
+    for (int i = 0; i < BOXES; i++) {
+        vec4 place = uBoxPlace[i], state = uBoxState[i];
+        if (state.x < 0.01) break;
+        vec2 rel = place.xz - uOrigin.xz, off = at - rel;
+        if (abs(rel.x) > 7.0 || abs(rel.y) > 7.0) continue;
+        vec2 near = 1.0 - smoothstep(0.02, 0.02 + soft, abs(abs(off) - state.xy));
+        line = max(line, max(near.x * step(0.0, off.y), near.y * step(0.0, off.x)) * state.w * step(0.98, place.w));
+    }
+    return line;
+}
+
 /* What is cut into the sides: the owner's name for the machine on one, air slots on the other.
    The second machine wears its name on the side its drawer leaves free. */
 float cut(vec3 n) {
@@ -61,7 +75,8 @@ float cut(vec3 n) {
     if (front > 0.9) {
         vec2 uv = vec2(along + 2.3, -1.4 - vLocal.y) / 6.2 + vec2(0.5, 0.453);
         if (abs(uv.x - 0.5) > 0.42 || abs(uv.y - 0.453) > 0.12) return 1.0;
-        return 1.0 - 0.85 * texture(uPrint, (vec2(mod(mod(uName, 32.0), 4.0), floor(mod(uName, 32.0) / 4.0)) + uv) / vec2(4.0, 5.0)).r;
+        /* Seen from above it would only be a sliver. */
+        return 1.0 - 0.85 * smoothstep(0.18, 0.32, dot(n, normalize(uEye - vWorld))) * texture(uPrint, (vec2(mod(mod(uName, 32.0), 4.0), floor(mod(uName, 32.0) / 4.0)) + uv) / vec2(4.0, 5.0)).r;
     }
     if (flank > 0.9 && along > -0.4 && along < 5.2) {
         vec2 at = vec2(mod(along, 0.4) - 0.2, vLocal.y + 1.4);
@@ -120,6 +135,7 @@ void main() {
         /* The figures turn from chalk to ink at once, so they are never lost between the two. */
         float flip = smoothstep(0.45, 0.55, bands);
         vec3 paint = mix(rubber, chalk, art.r * (1.0 - flip) * mix(1.0, 0.12 + 0.88 * art.g, spent) * 0.86);
+        paint = mix(paint, chalk, 0.42 * reach(vLocal.xz) * field);
         vec3 mat_ = paint * (ambient * air.x + sun * key * 1.05) + sheen * sun;
         mat_ += paint * LANTERN * air.y * mix(1.25, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
         float glowing = mix(0.80, 0.95, uNight) * (0.55 + 0.45 * uFresh);

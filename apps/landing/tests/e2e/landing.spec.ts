@@ -96,6 +96,27 @@ test('is keyboard navigable from the skip link', async ({ page }) => {
     await expect(page).toHaveURL(/#main$/u);
 });
 
+test('stands where it will stay before the live picture arrives', async ({ page }) => {
+    const scripts = Promise.withResolvers<void>();
+    await page.route(/\/_next\/.*\.js/u, async route => {
+        await scripts.promise;
+        await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+    const parts = [page.getByRole('heading', { level: 1 }), page.getByRole('link', { name: 'Try the scheduler' })];
+    await expect(page.locator('.story[data-wait]')).toHaveCount(1);
+    await expect(page.locator('.scene-hero .still')).toBeVisible();
+    await page.evaluate(async () => {
+        await document.fonts.ready;
+    });
+    const before = await Promise.all(parts.map(part => part.boundingBox()));
+    scripts.resolve();
+    await expect(page.locator('.story[data-live], .story[data-still]')).toHaveCount(1);
+    if ((await page.locator('.story[data-live]').count()) === 1) {
+        expect(await Promise.all(parts.map(part => part.boundingBox()))).toEqual(before);
+    }
+});
+
 test.describe('the story', () => {
     test('is live on a GPU and printed without one, never both', async ({ page }) => {
         await page.goto('/');

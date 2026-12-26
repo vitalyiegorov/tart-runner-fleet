@@ -16,6 +16,9 @@ layout(location = 3) in vec4 iPlace;
 layout(location = 4) in vec4 iSize;
 layout(location = 5) in vec4 iState;
 uniform mat4 uView;
+uniform float uTall;
+/* How many pixels of the page one unit takes here. */
+flat out float vScale;
 out vec3 vWorld;
 out vec3 vLocal;
 out vec3 vNormal;
@@ -80,6 +83,8 @@ void main() {
     vFace = aData.x;
     vSide = side;
     vPanel *= uv;
+    vec4 middle = uView * vec4(iPlace.xyz, 1.0);
+    vScale = 0.5 * uTall * length(vec3(uView[0][1], uView[1][1], uView[2][1])) / middle.w;
     gl_Position = uView * vec4(vWorld, 1.0);
 }`;
 
@@ -114,8 +119,11 @@ in vec3 vNormal;
 in vec2 vPanel;
 flat in float vFace;
 flat in float vSide;
+flat in float vScale;
 uniform sampler2D uPrint;
 out vec4 color;
+/* In pixels of the page, not of the screen. */
+const float SMALLEST = 7.0;
 
 /* Ink from the label sheet. The lid carries the shape, the walls the runner label. */
 float ink() {
@@ -138,15 +146,14 @@ float ink() {
         }
         if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) {
             /* The second line is left out where it would be too small to read. */
-            float isLine = step(0.64, uv.y), dust = smoothstep(0.012, 0.016, fwidth(uv.y));
-            text = max(text, texture(uPrint, (cell + uv) / ${GRID}).r * (1.0 - isLine * dust));
+            float isLine = step(0.64, uv.y) * step(0.066 * square * vScale, SMALLEST);
+            text = max(text, texture(uPrint, (cell + uv) / ${GRID}).r * (1.0 - isLine));
         }
     } else if (vFace > 0.5 && vFace < 4.5) {
         float span = vFace < 2.5 ? vSize.x : vSize.z, tall = min(0.62, span * 0.12), wide = tall * 7.0;
         vec2 at = vec2(vFace > 3.5 ? span - vPanel.x : vPanel.x, vPanel.y);
         uv = vec2((at.x - span * 0.08) / wide, (at.y - vSize.y + tall * 1.7) / tall);
-        float dust = smoothstep(0.065, 0.095, fwidth(uv.y));
-        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / ${GRID}).g * (1.0 - dust);
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / ${GRID}).g * step(SMALLEST, 0.52 * tall * vScale);
     }
     return text;
 }

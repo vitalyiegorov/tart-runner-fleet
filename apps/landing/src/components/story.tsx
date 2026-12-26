@@ -7,6 +7,7 @@ import { LabelStill, QueuePlan } from '@/components/queue-plan';
 import { StoryStage } from '@/components/story-stage';
 import { YourSize } from '@/components/your-size';
 import { site } from '@/lib/site';
+import { WAIT_SCRIPT } from '@/lib/wait';
 
 const steps = ['plan', 'clone', 'boot', 'register', 'assign', 'drain', 'deregister', 'stop', 'delete'];
 
@@ -67,6 +68,7 @@ const Hero = () => (
 
 export const Story = () => (
     <div className="story" data-still="" suppressHydrationWarning>
+        <script dangerouslySetInnerHTML={{ __html: WAIT_SCRIPT }} />
         <StoryStage />
         <Hero />
         <Scene name="label" title="The label is the size." still={<LabelStill printed={<Still name="label" />} />}>

@@ -122,7 +122,7 @@ export const runStory = (options: StoryOptions) => {
         const aspect = canvas.clientWidth / canvas.clientHeight;
         if (spot === 'closing') {
             const isTall = closing.clientWidth < TALL_BREAK;
-            stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect }));
+            stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect, height: canvas.clientHeight }));
             return;
         }
         const { draft } = playground.read();

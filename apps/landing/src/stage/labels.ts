@@ -45,8 +45,8 @@ const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet)
         pen.font = `600 34px ${mono}`;
         pen.fillText(`${cpu} CPU · ${memory} GiB`, CELL / 2, 370);
     } else {
-        pen.font = `600 ${label.length > 9 ? 56 : 84}px ${mono}`;
-        pen.fillText(label, CELL / 2, 356);
+        pen.font = `600 ${Math.min(112, 660 / Math.max(label.length, 1))}px ${mono}`;
+        pen.fillText(label, CELL / 2, 362);
     }
     pen.fillStyle = GREEN;
     pen.textAlign = 'left';

@@ -38,6 +38,7 @@ export const StoryStage = () => {
             if (!signal.aborted) {
                 abort.abort();
                 delete story.dataset.live;
+                delete story.dataset.wait;
                 delete closing.dataset.live;
                 story.dataset.still = '';
                 timer = setInterval(runUnseen, 250);

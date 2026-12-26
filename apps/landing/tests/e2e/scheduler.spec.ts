@@ -69,7 +69,9 @@ test.describe('the picture never shows what the fleet would refuse', () => {
     test('the last scene runs the size the reader set, one machine at a time', () => {
         const own = declareShape(6, 20);
         const at = (seconds: number) =>
-            composeEncore({ seconds, own, night: 0, pointer: [0, 0], aspect: 1.6, isTall: false }).poses.filter(pose => pose.burn < 1);
+            composeEncore({ seconds, own, night: 0, pointer: [0, 0], aspect: 1.6, isTall: false, height: 900 }).poses.filter(
+                pose => pose.burn < 1
+            );
         const minute = Array.from({ length: 600 }, (_, tick) => at(tick / 10));
         expect(minute.every(poses => poses.length <= 1 && poses.every(({ sheet }) => sheet === own))).toBe(true);
         expect(minute.some(([pose]) => pose !== undefined && pose.glow > 0.8)).toBe(true);

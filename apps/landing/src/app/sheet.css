@@ -215,7 +215,7 @@
 
 .trade-table :is(th, td) {
     padding: 1.35rem 1.5rem 1.35rem 0;
-    vertical-align: top;
+    vertical-align: baseline;
     font-weight: 400;
 }
 
@@ -362,9 +362,8 @@
 }
 
 @media (min-width: 900px) {
-    /* Above the last row, whatever the height of the window. */
     .closing-machine[data-live] {
-        inset: 0 0 6.5rem;
+        inset: 0;
         width: auto;
         aspect-ratio: auto;
     }

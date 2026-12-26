@@ -17,16 +17,21 @@ export interface Encore {
     readonly aspect: number;
     readonly own: Shape;
     readonly isTall: boolean;
+    /** Of the picture, in pixels. */
+    readonly height: number;
 }
 
-const ROUND = 14;
+const ROUND = 10;
+/** The header above the picture and the last row of the page below it, in pixels. */
+const HEADER = 72;
+const FOOTER = 104;
 const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 /* The two colours of the closing section, `--closing` in globals.css, in linear light. */
 const DAY: Vec3 = [0.0844, 0.6724, 0.4508];
 const NIGHT: Vec3 = [0, 0.0843, 0.0497];
 
 const WIDE: Shot = { target: [0, 1.1, 0], width: 20.5, height: 18.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72 };
-const TALL: Shot = { ...WIDE, target: [0, 0.9, 0], width: 21.5, height: 21 };
+const TALL: Shot = { ...WIDE, target: [0, 0.2, 0], width: 21.5, height: 22 };
 
 const posesAt = ({ own, seconds, isTall }: Encore): readonly Pose[] => {
     const fall = isTall ? 0.6 : 0.78;
@@ -40,9 +45,11 @@ const posesAt = ({ own, seconds, isTall }: Encore): readonly Pose[] => {
     return live.flatMap(job => poseJobs([job], seconds).map(entry => Object.assign(entry, { y: entry.y * fall })));
 };
 
-const viewOf = ({ aspect, isTall, pointer }: Encore): View => {
+const viewOf = ({ aspect, isTall, pointer, height }: Encore): View => {
     const shot = isTall ? TALL : WIDE;
-    const room = isTall ? { x: 0, y: 0, halfWidth: 1, halfHeight: 1 } : { x: 0.45, y: 0.02, halfWidth: 0.53, halfHeight: 0.8 };
+    const room = isTall
+        ? { x: 0, y: 0, halfWidth: 1, halfHeight: 1 }
+        : { x: 0.45, y: (FOOTER - HEADER) / height, halfWidth: 0.53, halfHeight: 0.96 * (1 - (HEADER + FOOTER) / height) };
     return aim({ ...shot, azimuth: shot.azimuth + pointer[0] * 0.09, elevation: shot.elevation - pointer[1] * 0.05 }, room, aspect);
 };
 
