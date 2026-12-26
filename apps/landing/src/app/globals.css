@@ -15,7 +15,6 @@
     --ground-light: #e9f0ec;
     --ground-dark: #0a1515;
     --bg: light-dark(var(--ground-light), var(--ground-dark));
-    --bg-raised: light-dark(#e8f1ec, #0f1f1f);
     --surface: light-dark(#ffffff, #132626);
     --paper: light-dark(#ffffff, #1b3833);
     --closing: light-dark(#52d6b3, #00523f);
@@ -43,19 +42,13 @@
 
 @theme inline {
     --color-bg: var(--bg);
-    --color-bg-raised: var(--bg-raised);
-    --color-surface: var(--surface);
     --color-line: var(--line);
-    --color-line-strong: var(--line-strong);
     --color-fg: var(--fg);
     --color-fg-muted: var(--fg-muted);
-    --color-fg-subtle: var(--fg-subtle);
     --color-accent: var(--accent);
     --color-accent-text: var(--accent-text);
     --color-accent-solid: var(--accent-solid);
     --color-accent-on: var(--accent-on);
-    --color-accent-soft: var(--accent-soft);
-    --color-lantern: var(--lantern);
     --font-display: var(--font-bricolage), var(--font-geist-sans), sans-serif;
     --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
     --font-mono: var(--font-geist-mono), ui-monospace, 'SFMono-Regular', monospace;
