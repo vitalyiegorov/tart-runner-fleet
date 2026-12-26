@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import type { Places } from '@/stage/hang';
 
 import { playground } from '@/lib/demo';
+import { revealFocus } from '@/lib/reveal-focus';
 import { LIVE, PRINTS_EVENT } from '@/lib/wait';
 import { isSeen } from '@/stage/hang';
 
@@ -52,6 +53,7 @@ const goLive = (stage: HTMLElement, { story, closing }: Places, page: AbortSigna
             runStory({ story, closing, canvas, playground, signal });
         }
     };
+    revealFocus(signal);
     story.addEventListener(PRINTS_EVENT, showPrints, { signal });
     canvas.addEventListener('webglcontextlost', giveUp, { signal });
     const welcome = window.matchMedia(LIVE);

@@ -18,9 +18,12 @@ test.describe('the picture is only as coarse as it has to be', () => {
     });
 
     test('a machine that cannot keep up gets a picture it can draw in time', () => {
-        const ratio = settle(pixels => Math.max(1 / 60, 0.015 * pixels ** 2));
-        expect(ratio).toBeLessThan(1.3);
-        expect(ratio).toBeGreaterThanOrEqual(1);
+        /* Seconds for the finest picture. A frame is shown at the next refresh of the screen. */
+        const late = [0.026, 0.03, 0.033, 0.045].filter(work => {
+            const frameFor = (pixels: number) => Math.ceil(work * (pixels / 2) ** 2 * 60) / 60;
+            return frameFor(settle(frameFor)) > 1 / 60;
+        });
+        expect(late).toEqual([]);
         expect(settle(() => 1 / 60)).toBe(2);
     });
 });

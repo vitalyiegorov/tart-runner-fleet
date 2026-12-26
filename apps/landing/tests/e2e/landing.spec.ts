@@ -198,7 +198,7 @@ test('what lies beyond the page has the colour of its nearest end', async ({ pag
     await page.goto('/');
     const [body, closing] = [page.locator('body'), page.locator('.closing')];
     const colour = (part: typeof body) => part.evaluate(element => getComputedStyle(element).backgroundColor);
-    const [ground, green] = [await colour(page.locator('main')), await colour(closing)];
+    const [ground, green] = [await colour(page.locator('.sheet')), await colour(closing)];
     await expect(body).toHaveCSS('background-color', ground);
     await closing.evaluate(element => {
         element.scrollIntoView({ behavior: 'instant' });

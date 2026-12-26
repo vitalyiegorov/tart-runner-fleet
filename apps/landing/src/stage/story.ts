@@ -46,22 +46,6 @@ const listen = ({ story, canvas, playground, signal }: StoryOptions, { wake, ref
     sizes.observe(canvas);
     sizes.observe(story);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
-    /*
-     * A control whose words have faded out would take the focus unseen, so its scene comes back on stage. Not when
-     * the window hands the focus back to where it was: that reader has scrolled on.
-     */
-    let last: EventTarget | null = null;
-    document.addEventListener(
-        'focusin',
-        ({ target }) => {
-            const copy = target instanceof Element && target.matches(':focus-visible') ? target.closest('.scene-copy') : null;
-            if (target !== last && copy !== null && getComputedStyle(copy).opacity !== '1') {
-                copy.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
-            }
-            last = target;
-        },
-        { signal }
-    );
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
     signal.addEventListener('abort', () => {
@@ -117,8 +101,7 @@ export const runStory = (options: StoryOptions) => {
         const elapsed = Math.max((now - last) / 1000, 0);
         const delta = Math.min(elapsed, 0.05);
         last = now;
-        /* A page that was out of sight comes back with one long gap. That says nothing about the machine. */
-        size.pace(Math.min(elapsed, 0.25));
+        size.pace(elapsed);
         const before = spot;
         spot = spotNow(options);
         if (spot === 'closing' && before !== 'closing') {

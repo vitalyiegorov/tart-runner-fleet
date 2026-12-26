@@ -148,7 +148,6 @@
         .story:not([data-still]) .scene-track {
             position: absolute;
             inset: 0;
-            height: auto;
             pointer-events: none;
         }
 
@@ -163,8 +162,10 @@
                 exit 46% exit 48%;
         }
 
-        .story:not([data-still]) .scene-hero .scene-copy {
-            animation-name: none, word-out;
+        .story:not([data-still]) .scene-hero :is(.scene-copy, .still) {
+            animation: word-out 1ms linear forwards;
+            animation-timeline: --scene;
+            animation-range: exit 46% exit 48%;
         }
 
         .story:not([data-still]) .scene-queue .scene-copy {

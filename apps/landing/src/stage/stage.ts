@@ -143,7 +143,8 @@ export const createSize = (canvas: HTMLCanvasElement) => {
         canvas.height = Math.round(canvas.clientHeight * ratio);
     };
     const pace = (delta: number) => {
-        const next = sharpness(delta);
+        /* A page that was out of sight comes back with one long gap. That says nothing about the machine. */
+        const next = delta < 0.25 ? sharpness(delta) : ratio;
         if (next !== ratio) {
             ratio = next;
             fit();

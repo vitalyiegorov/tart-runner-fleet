@@ -100,6 +100,7 @@ test('the page stays where it is when the window hands the focus back', async ({
     await page.keyboard.press('Tab');
     await page.locator('#promises').evaluate(element => {
         element.scrollIntoView({ behavior: 'instant' });
+        window.dispatchEvent(new FocusEvent('blur'));
         document.activeElement?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     });
     await expect(page.locator('#promises')).toBeInViewport();
@@ -116,6 +117,33 @@ test('a control never takes the focus unseen', async ({ page }) => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
     await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
+});
+
+test('a control does not take the focus unseen while the picture is still loading, nor the second time', async ({ page }) => {
+    await page.addInitScript({
+        content: `${HIDE_RENDERER}Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) });`
+    });
+    await page.goto('/');
+    await expect(page.locator('.story[data-ready]:not([data-still], [data-live])')).toHaveCount(1);
+    const words = page.locator('#label .scene-copy');
+    const scrollTo = (selector: string) =>
+        page.locator(selector).evaluate(element => {
+            element.scrollIntoView({ behavior: 'instant' });
+        });
+    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(words).toHaveCSS('opacity', '1');
+    /* The printed hero leaves with its words. */
+    await expect(page.locator('.scene-hero .still')).toHaveCSS('opacity', '0');
+
+    const button = page.locator('#label button:focus');
+    await button.evaluate((element: HTMLElement) => {
+        element.blur();
+    });
+    await scrollTo('#turn');
+    await expect(words).toHaveCSS('opacity', '0');
+    await page.locator('#label').getByRole('button', { name: 'Less CPU' }).focus();
+    await expect(words).toHaveCSS('opacity', '1');
 });
 
 test('the live queue runs, and the picture follows the reader to the last section and back', async ({ page }) => {

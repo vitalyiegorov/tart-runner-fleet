@@ -73,11 +73,6 @@
         text-rendering: optimizeLegibility;
     }
 
-    /* The body takes the colour of the last section; what comes before it does not. */
-    main {
-        background: var(--bg);
-    }
-
     ::selection {
         background: var(--accent);
         color: var(--accent-on);
