@@ -124,7 +124,7 @@ test.describe('the story', () => {
         await page.goto('/#queue');
         const demo = page.locator('.queue');
         const taken = demo.locator('.queue-gauges');
-        await expect(taken).toContainText('6 of 12 CPUs', { timeout: 15_000 });
+        await expect(taken).toContainText('4 of 12 CPUs', { timeout: 15_000 });
         await demo.getByRole('button', { name: 'Less CPU' }).click({ clickCount: 3 });
         await demo.getByRole('button', { name: 'Less GiB' }).click({ clickCount: 3 });
         await expect(demo.getByText('trf-linux-arm64-2x4')).toBeVisible();
@@ -132,9 +132,9 @@ test.describe('the story', () => {
         await signal.click();
         await demo.getByRole('button', { name: 'Queue this job' }).click();
         await expect(demo.locator('.queue-status')).toContainText('nothing new starts and nothing is deleted');
-        await expect(taken).toContainText('6 of 12 CPUs');
+        await expect(taken).toContainText('4 of 12 CPUs');
         await signal.click();
-        await expect(taken).toContainText('8 of 12 CPUs');
+        await expect(taken).toContainText('6 of 12 CPUs');
     });
 
     test('carries the size the reader sets to the queue and to the line they copy', async ({ page, context, browserName }) => {
@@ -192,7 +192,7 @@ test('reduced motion shows printed scenes and a queue that still works', async (
     await page.goto('/');
     await expect(page.locator('.story')).toHaveAttribute('data-still', '');
     await expect(page.locator('.still').first()).toBeVisible();
-    await expect(page.locator('.queue-gauges')).toContainText('6 of 12 CPUs', { timeout: 15_000 });
+    await expect(page.locator('.queue-gauges')).toContainText('4 of 12 CPUs', { timeout: 15_000 });
 });
 
 test.describe('without JavaScript', () => {

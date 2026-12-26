@@ -1,0 +1,57 @@
+import { aim } from './camera';
+import { mix } from './ease';
+import { isLive, poseJobs } from './job';
+
+import type { Shot, View } from './camera';
+import type { Frame } from './frame';
+import type { Vec3 } from './gl/matrix';
+import type { Job, Pose } from './job';
+import type { Shape, Sheet } from './shapes';
+
+/** The last scene: the reader's own machine at work on the empty mat, made again for every job. */
+export interface Encore {
+    /** Seconds since the reader arrived here. */
+    readonly seconds: number;
+    readonly night: number;
+    readonly pointer: readonly [number, number];
+    readonly aspect: number;
+    readonly own: Shape;
+    readonly isTall: boolean;
+}
+
+const ROUND = 16;
+const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
+/* The two colours of the closing section, `--closing` in globals.css, in linear light. */
+const DAY: Vec3 = [0.0844, 0.6724, 0.4508];
+const NIGHT: Vec3 = [0, 0.0843, 0.0497];
+
+const WIDE: Shot = { target: [0, 0.6, 0], width: 20.5, height: 17.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72 };
+const TALL: Shot = { ...WIDE, target: [0, 1, 0], width: 21.5, height: 19.5 };
+
+const posesAt = (own: Shape, seconds: number): readonly Pose[] => {
+    const round = Math.floor(seconds / ROUND);
+    const jobs = [round - 1, round].map((turn): Job => {
+        const start = turn * ROUND;
+        return { shape: own, queued: start, landed: start + 3.6, ended: start + ROUND - 3, deleted: start + ROUND - 2.6 };
+    });
+    const live = jobs.filter(job => job.queued >= 0 && isLive(job, seconds));
+    return live.length === 0 ? [] : live.flatMap(job => poseJobs([job], seconds));
+};
+
+const viewOf = ({ aspect, isTall, pointer }: Encore): View => {
+    const shot = isTall ? TALL : WIDE;
+    const room = isTall ? { x: 0, y: 0, halfWidth: 1, halfHeight: 1 } : { x: 0.43, y: 0.05, halfWidth: 0.55, halfHeight: 0.8 };
+    return aim({ ...shot, azimuth: shot.azimuth + pointer[0] * 0.09, elevation: shot.elevation - pointer[1] * 0.05 }, room, aspect);
+};
+
+export const composeEncore = (encore: Encore): Frame => ({
+    view: viewOf(encore),
+    poses: posesAt(encore.own, encore.seconds),
+    machines: [{ origin: [0, 0, 0], graphite: 0, show: 1, name: MACHINE }],
+    marks: [],
+    drawer: 0,
+    night: encore.night * 0.7,
+    fresh: 1,
+    ground: [mix(DAY[0], NIGHT[0], encore.night), mix(DAY[1], NIGHT[1], encore.night), mix(DAY[2], NIGHT[2], encore.night)],
+    seconds: encore.seconds
+});

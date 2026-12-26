@@ -90,7 +90,9 @@ void main() {
     c += room * fresnel * 0.12 * uGraphite;
     /* The turned edge catches the light in one thin line. */
     float turned = smoothstep(0.25, 0.6, n.y) * (1.0 - smoothstep(0.75, 0.96, n.y));
-    c += turned * mix(vec3(0.16), vec3(0.10, 0.20, 0.19), uNight);
+    c += turned * mix(vec3(0.30), vec3(0.10, 0.20, 0.19), uNight);
+    /* Its sides lose the light toward the table. */
+    c *= mix(0.74, 1.05, max(smoothstep(-3.0, -0.4, vLocal.y), uIsTray));
     if (uIsTray < 0.5) c = mix(c, mix(c * 0.1, c + vec3(0.075, 0.135, 0.125), max(uNight, uGraphite)), 1.0 - cut(n));
     c += metal * LANTERN * air.y * mix(0.05, 0.16, uNight);
 
@@ -112,13 +114,15 @@ void main() {
         float field = 1.0 - smoothstep(6.0, 6.04, max(abs(vLocal.x), abs(vLocal.z)));
         /* Room that is spoken for falls into shade, so what is left free is the one bright rectangle. */
         float spent = use.z * field;
-        rubber *= 1.0 - 0.42 * spent;
-        vec3 paint = mix(rubber, chalk, art.r * (1.0 - bands) * mix(1.0, 0.30 + 0.70 * step(0.93, art.r), spent) * 0.86);
+        rubber *= 1.0 - 0.60 * spent;
+        /* The figures turn from chalk to ink at once, so they are never lost between the two. */
+        float flip = smoothstep(0.45, 0.55, bands);
+        vec3 paint = mix(rubber, chalk, art.r * (1.0 - flip) * mix(1.0, 0.12 + 0.88 * step(0.93, art.r), spent) * 0.86);
         vec3 mat_ = paint * (ambient * air.x + sun * key * 1.05) + sheen * sun;
-        mat_ += paint * LANTERN * air.y * mix(0.75, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
+        mat_ += paint * LANTERN * air.y * mix(1.25, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
         float glowing = mix(0.80, 0.95, uNight) * (0.55 + 0.45 * uFresh);
         mat_ = mix(mat_, lamp * glowing, bands * (1.0 - art.r));
-        mat_ = mix(mat_, vec3(0.0, 0.06, 0.05), bands * art.r);
+        mat_ = mix(mat_, vec3(0.0, 0.06, 0.05), flip * art.r);
         mat_ *= 1.0 - 0.45 * smoothstep(-0.10, 0.0, edge);
         c = mix(c, mat_, on);
     } else if (uIsTray < 0.5) {

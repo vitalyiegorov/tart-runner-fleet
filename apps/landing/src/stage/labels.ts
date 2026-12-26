@@ -19,31 +19,14 @@ export const LABEL_GRID = { columns: COLUMNS, rows: ROWS } as const;
 
 const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
 
-/** The largest size, up to the usual one, at which a name stays inside its marks. */
+/** The largest size, up to the usual one, at which a name stays on its sheet. */
 const fit = (pen: CanvasRenderingContext2D, text: string, font: (size: number) => string) => {
     pen.font = font(NAME.size);
     const taken = pen.measureText(text).width;
     pen.font = font(taken > NAME.width ? (NAME.size * NAME.width) / taken : NAME.size);
 };
 
-const drawMarks = (pen: CanvasRenderingContext2D) => {
-    pen.lineWidth = 5;
-    for (const [x, y] of [
-        [58, 58],
-        [454, 58],
-        [58, 454],
-        [454, 454]
-    ] as const) {
-        pen.beginPath();
-        pen.moveTo(x - 18, y);
-        pen.lineTo(x + 18, y);
-        pen.moveTo(x, y - 18);
-        pen.lineTo(x, y + 18);
-        pen.stroke();
-    }
-};
-
-/** The large name and its register marks in red, the runner label strip in green. */
+/** The large name in red, the runner label strip in green. */
 const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet) => {
     const display = family('--font-display');
     const mono = family('--font-geist-mono');
@@ -61,7 +44,6 @@ const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet)
         const [cpu = '', memory = ''] = name.split('×');
         pen.font = `600 34px ${mono}`;
         pen.fillText(`${cpu} CPU · ${memory} GiB`, CELL / 2, 370);
-        drawMarks(pen);
     } else {
         pen.font = `600 66px ${mono}`;
         pen.fillText(label, CELL / 2, 346);

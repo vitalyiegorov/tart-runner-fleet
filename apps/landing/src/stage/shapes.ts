@@ -39,7 +39,7 @@ export const SHAPE_LIST: readonly Shape[] = Object.values(SHAPES);
 
 /** Free room, printed on the mat. The two sizes below are the ones the story and the opening queue show. */
 export const freeSheet = (cpu: number, memory: number): Sheet => ({ name: `${cpu}×${memory}`, label: 'free', stock: 'none' });
-export const FREE_SHEETS: readonly Sheet[] = [freeSheet(4, 8), freeSheet(6, 12)];
+export const FREE_SHEETS: readonly Sheet[] = [freeSheet(4, 8), freeSheet(8, 16)];
 
 /** `from` on its way to `to`. The print changes at once, the paper follows. */
 export const grow = (from: Shape, to: Shape, amount: number): Shape => ({

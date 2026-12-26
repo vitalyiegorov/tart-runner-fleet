@@ -21,6 +21,9 @@ const KEY: Vec3 = normalize([-0.62, 1, 0.28]);
 const sunFor = (center: Vec3): Float32Array =>
     multiply(orthographic(19, 1, 70), lookAt([center[0] + KEY[0] * 34, center[1] + KEY[1] * 34, center[2] + KEY[2] * 34], center));
 
+/** Linear light to the value the screen takes, as `encode` does in the shaders. */
+const encode = (light: number): number => (light < 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055);
+
 const setRoom = (program: Program, frame: Frame, shared: Readonly<Record<string, Float32Array | readonly number[] | number>>) => {
     program.use();
     program.set('uView', frame.view.matrix);
@@ -112,7 +115,9 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             meshes.paper.instance(instances);
             drawShadow(frame, sun, count);
             gl.viewport(0, 0, canvas.width, canvas.height);
-            gl.clear(gl.DEPTH_BUFFER_BIT);
+            /* The table has an end. Past it the picture is still the colour of the page. */
+            gl.clearColor(encode(frame.ground[0]), encode(frame.ground[1]), encode(frame.ground[2]), 1);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
             const shared = { uShadow: 0, uPrint: 1, uMat: 2, uSun: sun, uBoxPlace: places, uBoxState: states };
 
             setRoom(programs.machine, frame, shared);

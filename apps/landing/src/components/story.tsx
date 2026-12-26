@@ -50,13 +50,13 @@ const Hero = () => (
                     Run your GitHub Actions jobs on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its
                     label and deleted when it finishes.
                 </p>
-                <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
                     <a href={site.repository} className="button-solid">
                         <GitHubIcon />
                         View on GitHub
                     </a>
                     <a href="#queue" className="link-line">
-                        Try it
+                        Try the scheduler
                     </a>
                 </div>
             </div>
@@ -73,7 +73,7 @@ export const Story = () => (
             <YourSize />
             <p className="scene-body">
                 One line in your workflow orders the machine. Change it, and the box changes with it: it covers exactly that much of the
-                host. On a Mac each job gets a Tart VM, on Linux a Podman container.
+                host. <span className="scene-aside">On a Mac each job gets a Tart VM, on Linux a Podman container.</span>
             </p>
         </Scene>
         <Scene name="throwaway" title="Keep the computer. Throw away the computer.">

@@ -1,15 +1,17 @@
 import { compose } from './compose';
+import { composeEncore } from './encore';
 import { DARK, advanceGaze, createGaze } from './gaze';
+import { hang, spotNow } from './hang';
 import { measureStory, progressAt } from './measure';
 import { grow } from './shapes';
 import { createStage } from './stage';
 import { storyStep } from './story-clock';
 
 import type { Gaze } from './gaze';
+import type { Places } from './hang';
 import type { Playground } from './playground';
 
-export interface StoryOptions {
-    readonly story: HTMLElement;
+export interface StoryOptions extends Places {
     readonly canvas: HTMLCanvasElement;
     readonly playground: Playground;
     readonly signal: AbortSignal;
@@ -26,6 +28,7 @@ const MIN_RATIO = 1.5;
 const SLOW_FRAME = 0.024;
 const SLOW_LIMIT = 30;
 const QUEUE_FROM = 5.35;
+const TALL_BREAK = 900;
 
 /** The switch in the header writes it; see `components/motion-switch.tsx`. */
 const isPaused = (): boolean => 'paused' in document.documentElement.dataset;
@@ -39,10 +42,10 @@ const markSteps = (steps: readonly Element[], progress: number) => {
 };
 
 /** Wires the loop to what can start, stop or resize it. */
-const listen = ({ story, canvas, signal }: StoryOptions, { wake, rest, refit }: Loop) => {
+const listen = ({ story, closing, canvas, signal }: StoryOptions, { wake, rest, refit }: Loop) => {
     const sizes = new ResizeObserver(refit);
-    const sight = new IntersectionObserver(entries => {
-        if (entries.at(-1)?.isIntersecting === false) {
+    const sight = new IntersectionObserver(() => {
+        if (spotNow({ story, closing }) === 'none') {
             rest();
         } else {
             wake();
@@ -52,6 +55,7 @@ const listen = ({ story, canvas, signal }: StoryOptions, { wake, rest, refit }: 
     sizes.observe(canvas);
     sizes.observe(story);
     sight.observe(story);
+    sight.observe(closing);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
@@ -77,10 +81,11 @@ const findPlace = (): Element | undefined => {
 };
 
 /** The live scenes are taller than the printed ones, so the reader is put back in their place. */
-const goLive = (story: HTMLElement) => {
+const goLive = ({ story, closing }: Places) => {
     const place = findPlace();
     story.dataset.live = '';
     delete story.dataset.still;
+    closing.dataset.live = '';
     place?.scrollIntoView({ behavior: 'instant' });
 };
 
@@ -97,7 +102,7 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
 };
 
 export const runStory = (options: StoryOptions) => {
-    const { story, canvas, playground, signal } = options;
+    const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
     const steps = [...story.querySelectorAll('.steps li')];
     const gaze = createGaze();
@@ -108,12 +113,20 @@ export const runStory = (options: StoryOptions) => {
     let slow = 0;
     let seconds = 0;
     let own = playground.read().draft;
+    let encoreFrom = 0;
+    let spot = spotNow(options);
 
     const draw = () => {
+        const aspect = canvas.clientWidth / canvas.clientHeight;
+        if (spot === 'closing') {
+            const isTall = closing.clientWidth < TALL_BREAK;
+            stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect }));
+            return;
+        }
         const { draft } = playground.read();
         const queue = gaze.progress > QUEUE_FROM ? playground.tick(seconds) : [];
         markSteps(steps, gaze.progress);
-        stage.draw(compose({ ...gaze, seconds, queue, draft, own, measure, aspect: canvas.clientWidth / canvas.clientHeight }));
+        stage.draw(compose({ ...gaze, seconds, queue, draft, own, measure, aspect }));
     };
     const resize = () => {
         stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
@@ -130,6 +143,12 @@ export const runStory = (options: StoryOptions) => {
         const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
         last = now;
         pace(delta);
+        const before = spot;
+        spot = spotNow(options);
+        if (spot === 'closing' && before !== 'closing') {
+            encoreFrom = seconds;
+        }
+        hang(canvas, options, spot);
         seconds += isPaused() ? 0 : delta;
         own = grow(own, playground.read().draft, 1 - Math.exp(-delta * 11));
         const hasArrived = advanceGaze(gaze, { stops: measure.stops, playground, delta });
@@ -137,8 +156,7 @@ export const runStory = (options: StoryOptions) => {
         frame = isPaused() && hasArrived ? 0 : requestAnimationFrame(tick);
     };
     const wake = () => {
-        const box = story.getBoundingClientRect();
-        if (frame === 0 && box.bottom > 0 && box.top < window.innerHeight) {
+        if (frame === 0 && spotNow(options) !== 'none') {
             last = performance.now();
             frame = requestAnimationFrame(tick);
         }
@@ -148,14 +166,16 @@ export const runStory = (options: StoryOptions) => {
         frame = 0;
     };
     const refit = () => {
-        measure = measureStory(story, canvas.clientHeight);
+        if (spot !== 'closing') {
+            measure = measureStory(story, canvas.clientHeight);
+        }
         gaze.progress = progressAt(measure.stops, window.scrollY);
         resize();
         draw();
         wake();
     };
 
-    goLive(story);
+    goLive(options);
     refit();
     listen(options, { wake, rest, refit });
     followPointer(gaze, signal);

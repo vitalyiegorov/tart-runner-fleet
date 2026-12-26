@@ -358,9 +358,14 @@ body:has(.story[data-live]) .motion-switch {
     font-weight: 800;
 }
 
+.scene .runs-on,
+.scene .steppers {
+    width: 100%;
+    max-width: 30rem;
+}
+
 .steppers {
     display: grid;
-    max-width: 30rem;
     grid-template-columns: 1fr 1fr;
     gap: 0.5rem;
     margin-top: 0.75rem;
@@ -531,4 +536,12 @@ body:has(.story[data-live]) .motion-switch {
 .plan-fits {
     fill: rgb(82 214 179 / 0.2);
     stroke: #52d6b3;
+}
+
+/* A small phone keeps the room for the picture: the rulers already read what these lines say. */
+@media (max-width: 899px) and (max-height: 740px) and (orientation: portrait) {
+    .scene-aside,
+    .story[data-live] .queue-gauges {
+        display: none;
+    }
 }

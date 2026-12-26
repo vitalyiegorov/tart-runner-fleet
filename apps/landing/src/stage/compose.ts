@@ -91,7 +91,7 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
           }));
 
 /** The first sheet folds up close, before the camera steps back to show what it covers. */
-const FOLD: Shot = { target: [-1.6, 1.4, 1.6], width: 17, height: 13.5, azimuth: Math.PI / 4 + 0.04, elevation: 0.7 };
+const FOLD: Shot = { target: [-1.2, 1.9, 1.2], width: 21.5, height: 17.5, azimuth: Math.PI / 4 + 0.04, elevation: 0.7 };
 
 const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): readonly [Shot, Room] => {
     const from = Math.min(Math.floor(progress), SCENE_COUNT - 1);

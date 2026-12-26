@@ -18,7 +18,8 @@ export const StoryStage = () => {
     useEffect(() => {
         const canvas = canvasRef.current;
         const story = canvas?.closest<HTMLElement>('.story');
-        if (canvas === null || story === null || story === undefined || window.matchMedia(STILL).matches) {
+        const closing = document.querySelector<HTMLElement>('.closing-machine');
+        if (canvas === null || story === null || story === undefined || closing === null || window.matchMedia(STILL).matches) {
             const timer = setInterval(runUnseen, 250);
             return () => {
                 clearInterval(timer);
@@ -30,13 +31,14 @@ export const StoryStage = () => {
         const start = async () => {
             const [{ runStory }] = await Promise.all([import('@/stage/story'), document.fonts.ready]);
             if (!signal.aborted) {
-                runStory({ story, canvas, playground, signal });
+                runStory({ story, closing, canvas, playground, signal });
             }
         };
         const giveUp = () => {
             if (!signal.aborted) {
                 abort.abort();
                 delete story.dataset.live;
+                delete closing.dataset.live;
                 story.dataset.still = '';
                 timer = setInterval(runUnseen, 250);
             }

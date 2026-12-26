@@ -91,15 +91,20 @@ flat in vec4 vState;
 float char_(vec3 p) {
     if (vState.z <= 0.0) return 9.0;
     float reach = 1.0 + 0.25 * vSize.x;
-    float grain = fbm(p.xz * 1.1 / sqrt(reach) + p.y * 0.9) * 0.55 + fbm(p.zy * 2.6 + p.x * 2.0) * 0.12;
     float climb = clamp(1.0 + p.y / vSize.y, 0.0, 1.0);
+    /* The lid goes from its middle outward and the walls from the top down, so nothing is left hanging in the air. */
+    float rim = max(abs(p.x) / vSize.x, abs(p.z) / vSize.z) * 2.0;
+    float grain = fbm(p.xz * 1.1 / sqrt(reach) + p.y * 0.12) * 0.55 + fbm(p.zy * 2.6 + p.x * 2.0) * 0.05 - 0.16 * (1.0 - rim) * climb;
     return (grain + (1.0 - climb) * 0.6) - (vState.z * 1.55 - 0.12) - 0.7 * smoothstep(0.5, 0.8, vState.z) * (1.0 - climb);
 }`;
 
 export const PAPER_SHADOW = `
 ${LIGHT}
 ${BURN}
-void main() { if (char_(vLocal) < 0.0) discard; }`;
+void main() {
+    /* A sheet that still waits, flat and high up, casts no shadow: it would only stain what stands below. */
+    if (char_(vLocal) < 0.0 || vState.x < 0.02) discard;
+}`;
 
 export const PAPER_FRAGMENT = `
 ${LIGHT}
@@ -120,9 +125,18 @@ float ink() {
     vec2 uv;
     float text = 0.0;
     if (vFace < 0.5) {
-        float square = min(vSize.x, vSize.z);
-        uv = (vPanel - 0.5 * vSize.xz) / square + 0.5;
-        if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) text = texture(uPrint, (cell + uv) / ${GRID}).r;
+        float least = min(vSize.x, vSize.z), most = max(vSize.x, vSize.z);
+        /* On a long lid the name runs along it, and may be as large as the short side allows. */
+        float square = max(least, min(most * 0.62, least * 1.6));
+        vec2 at = vPanel - 0.5 * vSize.xz;
+        uv = (vSize.z > 1.9 * vSize.x ? vec2(-at.y, at.x) : at) / square + 0.5;
+        if (vSize.w < 64.0) {
+            vec2 corner = abs(min(vPanel, vSize.xz - vPanel) - 0.115 * least);
+            vec2 arm = vec2(0.035, 0.006) * least;
+            text = max(1.0 - smoothstep(arm.y * 0.8, arm.y * 1.2, corner.y), 0.0) * step(corner.x, arm.x);
+            text = 0.75 * max(text, (1.0 - smoothstep(arm.y * 0.8, arm.y * 1.2, corner.x)) * step(corner.y, arm.x));
+        }
+        if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) text = max(text, texture(uPrint, (cell + uv) / ${GRID}).r);
     } else if (vFace > 0.5 && vFace < 4.5) {
         float span = vFace < 2.5 ? vSize.x : vSize.z, tall = min(0.62, span * 0.12), wide = tall * 7.0;
         vec2 at = vec2(vFace > 3.5 ? span - vPanel.x : vPanel.x, vPanel.y);
@@ -177,7 +191,7 @@ void main() {
         c += warm * light * mix(0.78, 1.55, uNight) * (vSide > 0.0 ? 1.0 : 1.4);
         /* By day the bulb cannot outshine the room, so the card itself turns the colour of the light. */
         float core = clamp(near * tab * seam * 0.92, 0.0, 1.0);
-        vec3 day = mix(vec3(0.90, 0.50, 0.17), vec3(1.0, 0.83, 0.50), smoothstep(0.0, 0.55, core)) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
+        vec3 day = mix(vec3(0.95, 0.60, 0.24), vec3(1.0, 0.925, 0.70), smoothstep(0.05, 0.62, core)) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
         /* One wall in the light and one turned away from it, so the box keeps its corners. */
         day *= 1.0 - 0.05 * max(n.z, 0.0) - 0.17 * max(n.x, 0.0);
         c = mix(c, day, glow * (1.0 - uNight) * 0.86);
@@ -187,7 +201,8 @@ void main() {
     if (burnt < 0.16) {
         float coal = smoothstep(0.16, 0.03, burnt);
         c = mix(c, vec3(0.022, 0.014, 0.010), coal * 0.93);
-        float ember = smoothstep(0.035, 0.0, burnt) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
+        float live = 0.004 + 0.05 * smoothstep(0.35, 0.75, noise(vLocal.xz * 1.7 + vLocal.y * 1.3));
+        float ember = smoothstep(live, 0.0, burnt) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
         c += vec3(2.0, 0.50, 0.08) * ember + vec3(0.5, 0.10, 0.01) * coal * smoothstep(0.13, 0.03, burnt) * 0.5;
     }
     color = vec4(encode(soften(c)), clamp(burnt / width + 0.5, 0.0, 1.0));

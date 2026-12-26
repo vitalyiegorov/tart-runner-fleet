@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+import { composeEncore } from '../../src/stage/encore';
 import { NEVER, isLive, poseJobs } from '../../src/stage/job';
+import { FIRST_READING, createPlayground } from '../../src/stage/playground';
 import { PATIENCE, enqueue, schedule } from '../../src/stage/scheduler';
 import { LOOP_TIME, loopJobs, storyJobs } from '../../src/stage/script';
 import { CPU_CHOICES, HOST, MEMORY_CHOICES, SHAPES, SHAPE_LIST, declareShape } from '../../src/stage/shapes';
@@ -53,6 +55,24 @@ test.describe('the picture never shows what the fleet would refuse', () => {
             const queue = order.reduce<readonly Job[]>((jobs, shape) => enqueue(jobs, shape, 0), []);
             expect(play(queue, 160)).toEqual([]);
         });
+    });
+
+    test('the first job a reader queues starts at once', () => {
+        const playground = createPlayground();
+        playground.tick(100);
+        playground.add();
+        playground.tick(101);
+        expect(playground.read()).toMatchObject({ making: FIRST_READING.draft, next: undefined, waiting: 0 });
+    });
+
+    test('the last scene runs the size the reader set, one machine at a time', () => {
+        const own = declareShape(6, 20);
+        const at = (seconds: number) =>
+            composeEncore({ seconds, own, night: 0, pointer: [0, 0], aspect: 1.6, isTall: false }).poses.filter(pose => pose.burn < 1);
+        const minute = Array.from({ length: 600 }, (_, tick) => at(tick / 10));
+        expect(minute.every(poses => poses.length <= 1 && poses.every(({ sheet }) => sheet === own))).toBe(true);
+        expect(minute.some(([pose]) => pose !== undefined && pose.glow > 0.8)).toBe(true);
+        expect(minute.some(([pose]) => pose !== undefined && pose.burn > 0)).toBe(true);
     });
 
     test('an old big job is no longer overtaken', () => {

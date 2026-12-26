@@ -66,7 +66,12 @@ export const CutOut = () => {
     const { draft } = useReading();
     const { lid, walls, base } = layOut(draft);
     const centre = lid.x + lid.width / 2;
-    const size = Math.min(lid.width * 0.3, lid.height * 0.4);
+    const middle = lid.y + lid.height / 2;
+    /* A narrow box is printed along its length, name and labels alike. */
+    const isNarrow = lid.height > lid.width * 1.9;
+    const size = isNarrow ? Math.min(lid.height * 0.2, lid.width * 0.55) : Math.min(lid.width * 0.3, lid.height * 0.4);
+    const labelled = isNarrow ? walls.slice(0, 2) : walls.slice(2);
+    const along = (x: number, y: number) => (isNarrow ? `rotate(-90 ${x} ${y})` : undefined);
     const mark = Math.min(base.width, base.height) * 0.5;
 
     return (
@@ -80,18 +85,21 @@ export const CutOut = () => {
                 ))}
                 <path d={foldsOf(lid, walls, base)} className="cut-out-crease" />
                 <path d={foldsOf(lid, walls, base)} className="cut-out-fold" />
-                <text x={centre} y={lid.y + lid.height / 2} fontSize={size} className="cut-out-name">
-                    {draft.name}
-                </text>
-                <text x={centre} y={lid.y + lid.height / 2 + size * 0.75} fontSize={size * 0.2} className="cut-out-line">
-                    {draft.cpu} CPU · {draft.memory} GiB
-                </text>
-                {walls.slice(2).map(wall => (
+                <g transform={along(centre, middle)}>
+                    <text x={centre} y={middle} fontSize={size} className="cut-out-name">
+                        {draft.name}
+                    </text>
+                    <text x={centre} y={middle + size * 0.75} fontSize={size * 0.2} className="cut-out-line">
+                        {draft.cpu} CPU · {draft.memory} GiB
+                    </text>
+                </g>
+                {labelled.map(({ key, x, y, width, height }) => (
                     <text
-                        key={wall.key}
-                        x={centre}
-                        y={wall.y + wall.height / 2}
-                        fontSize={Math.min(wall.width / 14, wall.height * 0.3)}
+                        key={key}
+                        x={x + width / 2}
+                        y={y + height / 2}
+                        transform={along(x + width / 2, y + height / 2)}
+                        fontSize={Math.min(Math.max(width, height) / 14, Math.min(width, height) * 0.3)}
                         className="cut-out-line"
                     >
                         {draft.label}

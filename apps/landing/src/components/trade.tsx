@@ -14,12 +14,12 @@ const marks = Array.from({ length: HOST.cpu }, (_, index) => index + 1);
 /** Rented against owned, including the part that gets harder. */
 export const Trade = () => (
     <section aria-labelledby="trade" className="trade pb-20 sm:pb-24">
-        <ol className="trade-ruler" aria-hidden="true">
-            {marks.map(mark => (
-                <li key={mark}>{mark}</li>
-            ))}
-        </ol>
         <div className="sheet-wrap">
+            <ol className="trade-ruler" aria-hidden="true">
+                {marks.map(mark => (
+                    <li key={mark}>{mark}</li>
+                ))}
+            </ol>
             <h2 id="trade" className="sheet-title">
                 Your hardware. <span className="inline-block">The same GitHub Actions.</span>
             </h2>

@@ -27,7 +27,6 @@
     display: grid;
     --surface: var(--paper);
     color: var(--fg);
-    perspective: 90rem;
 }
 
 .net > li {
@@ -172,7 +171,6 @@
 
 .trade-ruler {
     display: grid;
-    margin-bottom: 5rem;
     grid-template-columns: repeat(12, 1fr);
     background: #52d6b3;
     color: #0a2320;
@@ -189,6 +187,7 @@
 
 .trade-table {
     width: 100%;
+    table-layout: fixed;
     margin-top: 3rem;
     border-collapse: collapse;
     text-align: left;
@@ -221,7 +220,20 @@
     font-weight: 600;
 }
 
+/* The columns start on the ruler's marks. */
+.trade-table th:first-child {
+    width: 25%;
+}
+
+.trade-table th:nth-child(2) {
+    width: 33.333%;
+}
+
 @media (max-width: 899px) {
+    .trade-table tbody th {
+        width: auto;
+    }
+
     .trade-table thead {
         position: absolute;
         clip-path: inset(50%);
@@ -298,7 +310,31 @@
     aspect-ratio: 4 / 3;
     mask:
         linear-gradient(90deg, transparent, #000 16%) intersect,
-        linear-gradient(transparent, #000 10% 96%, transparent);
+        linear-gradient(transparent, #000 10% 70%, transparent);
+}
+
+.closing-machine canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* The live picture is painted on the exact colour of the section, so it needs no edge. */
+.closing-machine[data-live] {
+    mask: none;
+}
+
+.closing-machine[data-live] span {
+    visibility: hidden;
+}
+
+@media (min-width: 900px) {
+    .closing-machine[data-live] {
+        inset: 0;
+        width: auto;
+        aspect-ratio: auto;
+    }
 }
 
 .closing-machine span {
@@ -413,18 +449,36 @@
         margin: 1.5rem 0 -3vw -4vw;
     }
 
+    .closing-machine[data-live] {
+        width: 100%;
+        margin: 4.5rem 0 0;
+        aspect-ratio: 1;
+    }
+
     .closing-grid {
         min-height: 0;
         padding-top: 0;
     }
 }
 
-/* The walls swing up flat, one after the other, as the sheet comes into view. */
+/* The strip opens like a concertina. Every panel is squeezed and slanted by the same amount, so their edges never part. */
 @media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: view()) {
-        @keyframes unfold {
+        @keyframes open-odd {
             from {
-                transform: rotateY(-78deg);
+                transform: translateX(calc(var(--at) * -58%)) skewY(24deg) scaleX(0.42);
+            }
+        }
+
+        @keyframes open-even {
+            from {
+                transform: translateX(calc(var(--at) * -58%)) skewY(-24deg) scaleX(0.42);
+            }
+        }
+
+        @keyframes legible {
+            from {
+                opacity: 0;
             }
         }
 
@@ -432,23 +486,37 @@
             view-timeline: --net block;
         }
 
-        .net > li {
-            transform-origin: left;
-            animation: unfold 1ms cubic-bezier(0.3, 0, 0.3, 1) both;
+        .net > li,
+        .net > li > * {
+            animation: open-odd 1ms cubic-bezier(0.3, 0, 0.3, 1) both;
             animation-timeline: --net;
-            animation-range: entry 20% entry 85%;
+            animation-range: entry 10% entry 100%;
         }
 
-        .net > li:first-child {
-            animation: none;
+        .net > li {
+            --at: 0;
+
+            transform-origin: left;
         }
 
         .net > li:nth-child(3) {
-            animation-range: entry 45% entry 105%;
+            --at: 2;
+        }
+
+        .net > li:nth-child(even) {
+            --at: 2;
+
+            transform-origin: right;
+            animation-name: open-even;
         }
 
         .net > li:nth-child(4) {
-            animation-range: entry 70% cover 48%;
+            --at: 4;
+        }
+
+        .net > li > * {
+            animation-name: legible;
+            animation-range: entry 72% entry 100%;
         }
     }
 }
