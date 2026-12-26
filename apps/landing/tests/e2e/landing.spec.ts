@@ -120,11 +120,12 @@ test('stands where it will stay before the live picture arrives', async ({ page 
 test('puts the printed scenes back when its scripts never arrive', async ({ page }) => {
     await page.clock.install();
     await page.route(/\/_next\/.*\.js/u, route => route.abort());
-    await page.goto('/');
+    await page.goto('/#turn');
     await expect(page.locator('.story[data-wait]')).toHaveCount(1);
     await page.clock.fastForward(8000);
     await expect(page.locator('.story[data-still]')).toHaveCount(1);
-    await expect(page.locator('.scene-turn .still')).toBeVisible();
+    await expect(page.locator('#turn .still')).toBeInViewport();
+    await expect(page.locator('button:visible')).toHaveCount(0);
 });
 
 test.describe('the story', () => {
@@ -162,7 +163,7 @@ test.describe('the story', () => {
         const signal = demo.getByRole('switch', { name: 'Host signal' });
         await signal.click();
         await demo.getByRole('button', { name: 'Queue this job' }).click();
-        await expect(demo.locator('.queue-status')).toContainText('nothing new starts and nothing is deleted');
+        await expect(demo.locator('.queue-status')).toContainText('nothing new starts and nothing else is deleted');
         await expect(taken).toContainText('4 of 12 CPUs');
         await signal.click();
         await expect(taken).toContainText('6 of 12 CPUs');

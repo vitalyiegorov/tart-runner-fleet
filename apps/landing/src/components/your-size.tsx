@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { RunsOn, lineFor } from '@/components/runs-on';
 import { playground } from '@/lib/demo';
+import { useFocusWithin } from '@/lib/use-focus-within';
 import { useReading } from '@/lib/use-reading';
 import { CPU_CHOICES, MEMORY_CHOICES, declareShape } from '@/stage/shapes';
 
@@ -13,10 +14,10 @@ interface StepperProps {
     choices: readonly number[];
     onChange: (value: number) => void;
     /** The page has two sets of these. Only the one in use speaks. */
-    isSpoken: boolean;
+    live: 'polite' | 'off';
 }
 
-const Stepper = ({ label, value, choices, onChange, isSpoken }: StepperProps) => {
+const Stepper = ({ label, value, choices, onChange, live }: StepperProps) => {
     const at = choices.indexOf(value);
     const less = choices[at - 1];
     const more = choices[at + 1];
@@ -32,7 +33,7 @@ const Stepper = ({ label, value, choices, onChange, isSpoken }: StepperProps) =>
             >
                 −
             </button>
-            <output aria-live={isSpoken ? 'polite' : 'off'}>
+            <output aria-live={live}>
                 {value} <span>{label}</span>
             </output>
             <button
@@ -52,24 +53,16 @@ const Stepper = ({ label, value, choices, onChange, isSpoken }: StepperProps) =>
 /** The reader's own label. Its size runs through the whole page: the first box, the queue and the last line. */
 export const YourSize = () => {
     const { draft } = useReading();
-    const [isSpoken, setIsSpoken] = useState(false);
+    const { live, handlers } = useFocusWithin();
     return (
         <>
             <RunsOn shape={draft} />
-            <div
-                className="steppers"
-                onFocus={() => {
-                    setIsSpoken(true);
-                }}
-                onBlur={() => {
-                    setIsSpoken(false);
-                }}
-            >
+            <div className="steppers" {...handlers}>
                 <Stepper
                     label="CPU"
                     value={draft.cpu}
                     choices={CPU_CHOICES}
-                    isSpoken={isSpoken}
+                    live={live}
                     onChange={cpu => {
                         playground.choose(declareShape(cpu, draft.memory));
                     }}
@@ -78,7 +71,7 @@ export const YourSize = () => {
                     label="GiB"
                     value={draft.memory}
                     choices={MEMORY_CHOICES}
-                    isSpoken={isSpoken}
+                    live={live}
                     onChange={memory => {
                         playground.choose(declareShape(draft.cpu, memory));
                     }}

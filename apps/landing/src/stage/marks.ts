@@ -62,7 +62,7 @@ const promised = (poses: readonly Pose[], held: number): readonly Mark[] =>
                 tone: [...MINT, show],
                 letter: CHALK,
                 sheet: { name: pose.sheet.name, label: 'admitted', stock: 'none' },
-                ink: ramp(width / pose.width, 0.9, 1),
+                ink: 1,
                 free: [width, depth]
             }
         ];

@@ -125,6 +125,7 @@ test.describe('the mat reads what admission counts', () => {
             return drawMarks(poseJobs(jobs, now), wish, 0).map(({ sheet }) => sheet?.label);
         };
         expect(labelsAt(10 - FOLD_TIME - 0.5)).toContain('fits');
+        expect(labelsAt(10 - FOLD_TIME)).toEqual(['admitted']);
         expect(labelsAt(10 - FOLD_TIME / 2)).toEqual(['admitted']);
         expect(labelsAt(11)).toEqual([]);
     });

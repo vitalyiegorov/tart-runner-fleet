@@ -4,6 +4,7 @@ import type { Reading } from '@/stage/playground';
 
 import { YourSize } from '@/components/your-size';
 import { playground } from '@/lib/demo';
+import { useFocusWithin } from '@/lib/use-focus-within';
 import { useReading } from '@/lib/use-reading';
 import { MAX_WAITING, missing } from '@/stage/playground';
 import { HOST } from '@/stage/shapes';
@@ -11,7 +12,7 @@ import { HOST } from '@/stage/shapes';
 const explain = (reading: Reading): string => {
     const { isAged, next, making, draft, isProbeFresh } = reading;
     if (!isProbeFresh) {
-        return 'The host went quiet. Running jobs carry on, but nothing new starts and nothing is deleted.';
+        return 'The host went quiet. Running jobs carry on, but nothing new starts and nothing else is deleted.';
     }
     if (next !== undefined) {
         const need = missing(reading, next);
@@ -29,12 +30,13 @@ const explain = (reading: Reading): string => {
 export const QueueDemo = () => {
     const reading = useReading();
     const { usage, waiting, isProbeFresh } = reading;
+    const { live, handlers } = useFocusWithin();
 
     return (
-        <div className="queue">
+        <div className="queue" {...handlers}>
             <YourSize />
             <div className="queue-controls">
-                <p role="status" className="queue-status">
+                <p role="status" aria-live={live} className="queue-status">
                     {explain(reading)}
                 </p>
                 <button

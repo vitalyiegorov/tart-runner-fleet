@@ -541,6 +541,11 @@ body:has(.story:not([data-still])) .motion-switch {
     color: var(--fg-muted);
 }
 
+/* The scripts never came. The space stays, in case they still do. */
+body:has(.story[data-still]:not([data-ready])) button {
+    visibility: hidden;
+}
+
 /* No button on the page answers without a script, so only what is printed is shown. */
 @media (scripting: none) {
     button,

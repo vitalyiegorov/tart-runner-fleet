@@ -40,6 +40,9 @@ const layOut = (shape: Shape) => {
     return { lid, walls, base };
 };
 
+/** How far a tab narrows on each side; a short edge still keeps a third of its length. */
+const taper = (edge: number): number => Math.min(TAB / 2, edge / 3);
+
 /** Glue tabs: on both ends of the front and back walls, and on the three open edges of the base. */
 const tabsOf = (walls: readonly Panel[], base: Panel): readonly string[] => [
     ...walls.slice(2).flatMap(({ x, y, width, height }) => {
@@ -49,9 +52,9 @@ const tabsOf = (walls: readonly Panel[], base: Panel): readonly string[] => [
             `M${x + width} ${y}l${TAB} ${slope}v${height - 2 * slope}l${-TAB} ${slope}z`
         ];
     }),
-    `M${base.x} ${base.y}l${TAB / 2} ${-TAB}h${base.width - TAB}l${TAB / 2} ${TAB}z`,
-    `M${base.x} ${base.y + base.height}l${TAB / 2} ${TAB}h${base.width - TAB}l${TAB / 2} ${-TAB}z`,
-    `M${base.x + base.width} ${base.y}l${TAB} ${TAB / 2}v${base.height - TAB}l${-TAB} ${TAB / 2}z`
+    `M${base.x} ${base.y}l${taper(base.width)} ${-TAB}h${base.width - 2 * taper(base.width)}l${taper(base.width)} ${TAB}z`,
+    `M${base.x} ${base.y + base.height}l${taper(base.width)} ${TAB}h${base.width - 2 * taper(base.width)}l${taper(base.width)} ${-TAB}z`,
+    `M${base.x + base.width} ${base.y}l${TAB} ${taper(base.height)}v${base.height - 2 * taper(base.height)}l${-TAB} ${taper(base.height)}z`
 ];
 
 /** Where paper bends instead of parting: around the lid, between the last wall and the base, and at the root of each tab. */

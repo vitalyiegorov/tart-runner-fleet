@@ -1,4 +1,4 @@
-import { BURN_TIME, FOLD_TIME, NEVER } from './job';
+import { BURN_TIME, FOLD_TIME, NEVER, isAdmitted } from './job';
 import { HOST } from './shapes';
 
 import type { Job, Queue } from './job';
@@ -23,8 +23,8 @@ export interface Round {
     readonly isAged: boolean;
 }
 
-/** A job holds its room from its admission, a fold before it lands, until its box has burned away. */
-const takesRoom = (job: Job, now: number): boolean => now > job.landed - FOLD_TIME - 1e-6 && now < job.deleted + BURN_TIME;
+/** A job holds its room from its admission until its box has burned away. */
+const takesRoom = (job: Job, now: number): boolean => isAdmitted(job, now) && now < job.deleted + BURN_TIME;
 
 export const measure = ({ jobs, now }: Queue): Usage =>
     jobs

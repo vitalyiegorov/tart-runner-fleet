@@ -56,7 +56,8 @@ const hold = (job: Job, now: number): number => {
     return 1 - ramp(now, out, out + COMPACT_TIME);
 };
 
-const claim = (job: Job, now: number): number => ramp(now, job.landed - FOLD_TIME, job.landed - FOLD_TIME + COMPACT_TIME) * hold(job, now);
+/** A job is admitted a fold before it lands. From then on its room is spoken for. */
+export const isAdmitted = (job: Job, now: number): boolean => now > job.landed - FOLD_TIME - 1e-6;
 
 export const isLive = (job: Job, now: number): boolean => now > job.queued && now < job.deleted + BURN_TIME + COMPACT_TIME;
 
@@ -83,7 +84,7 @@ export const poseJobs = (jobs: readonly Job[], now: number): Pose[] => {
         const depth = shape.memory / GIB_PER_UNIT;
         const spotX = cpu - HOST.cpu / 2 + width / 2;
         const spotZ = HOST.memory / GIB_PER_UNIT / 2 - memory - depth / 2;
-        const share = claim(job, now);
+        const share = isAdmitted(job, now) ? hold(job, now) : 0;
         cpu += width * share;
         memory += depth * share;
 

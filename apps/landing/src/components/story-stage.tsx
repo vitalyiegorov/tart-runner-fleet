@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 import { playground } from '@/lib/demo';
+import { PRINTS_EVENT } from '@/lib/wait';
 
 const PULSE = 0.25;
 
@@ -12,18 +13,6 @@ const runUnseen = () =>
         playground.tick(PULSE);
     }, PULSE * 1000);
 
-/** The printed scenes are shorter than the live ones, so the reader is put back in their place. */
-const showPrints = (story: HTMLElement, closing: HTMLElement) => {
-    const sections = [...document.querySelectorAll('main section, footer')];
-    const place =
-        window.scrollY > 0 ? sections.findLast(section => section.getBoundingClientRect().top < window.innerHeight / 2) : undefined;
-    delete story.dataset.live;
-    delete story.dataset.wait;
-    delete closing.dataset.live;
-    story.dataset.still = '';
-    place?.scrollIntoView({ behavior: 'instant' });
-};
-
 /** The live picture behind the story. Everything it needs is loaded after the page is readable. */
 export const StoryStage = () => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -32,6 +21,7 @@ export const StoryStage = () => {
         const canvas = canvasRef.current;
         const story = canvas?.closest<HTMLElement>('.story');
         const closing = document.querySelector<HTMLElement>('.closing-machine');
+        story?.toggleAttribute('data-ready', true);
         if (canvas === null || story === null || story === undefined || closing === null || 'still' in story.dataset) {
             const timer = runUnseen();
             return () => {
@@ -52,7 +42,7 @@ export const StoryStage = () => {
         const giveUp = () => {
             if (!signal.aborted) {
                 abort.abort();
-                showPrints(story, closing);
+                story.dispatchEvent(new Event(PRINTS_EVENT));
                 timer = runUnseen();
             }
         };

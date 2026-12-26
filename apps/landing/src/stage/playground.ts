@@ -1,5 +1,5 @@
 import { BURN_TIME, NEVER } from './job';
-import { enqueue, running, schedule } from './scheduler';
+import { enqueue, fits, running, schedule } from './scheduler';
 import { HOST, SHAPES } from './shapes';
 
 import type { Job, Queue } from './job';
@@ -65,7 +65,7 @@ export const missing = ({ usage }: Reading, shape: Shape): string => {
 };
 
 /** Whether the size the reader has set up would start at once. */
-export const canStart = (reading: Reading): boolean => reading.isProbeFresh && !reading.isAged && missing(reading, reading.draft) === '';
+export const canStart = (reading: Reading): boolean => reading.isProbeFresh && !reading.isAged && fits(reading.usage, reading.draft);
 
 const signature = ({ usage, waiting, isAged, isProbeFresh, draft, next, making, holding }: Reading): string =>
     [
@@ -114,8 +114,10 @@ export const createPlayground = (): Playground => {
             run(!reading.isProbeFresh);
         },
         tick: delta => {
-            clock += delta;
-            run(reading.isProbeFresh);
+            if (delta > 0) {
+                clock += delta;
+                run(reading.isProbeFresh);
+            }
             return { jobs, now: clock };
         },
         read: () => reading,
