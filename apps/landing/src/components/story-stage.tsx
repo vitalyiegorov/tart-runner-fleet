@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import type { Places } from '@/stage/hang';
 
 import { playground } from '@/lib/demo';
-import { PRINTS_EVENT } from '@/lib/wait';
+import { LIVE, PRINTS_EVENT } from '@/lib/wait';
 import { isSeen } from '@/stage/hang';
 
 const PULSE = 0.25;
@@ -54,7 +54,7 @@ const goLive = (stage: HTMLElement, { story, closing }: Places, page: AbortSigna
     };
     story.addEventListener(PRINTS_EVENT, showPrints, { signal });
     canvas.addEventListener('webglcontextlost', giveUp, { signal });
-    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', giveUp, { signal });
+    window.matchMedia(LIVE).addEventListener('change', giveUp, { signal });
     void start().catch(giveUp);
 };
 

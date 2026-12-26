@@ -11,7 +11,6 @@ export interface Measure {
 
 /** The height of the header, in pixels. */
 export const HEADER = 72;
-export const TALL_BREAK = 900;
 /** Where `story.css` puts the words beside the picture instead of under it. */
 const BESIDE = '(min-width: 900px), (orientation: landscape) and (max-height: 640px)';
 /** The whole window. */

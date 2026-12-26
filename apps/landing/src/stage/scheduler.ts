@@ -69,7 +69,7 @@ export const schedule = (queue: readonly Job[], now: number, isProbeFresh: boole
         .filter(job => now < job.deleted + BURN_TIME + 1)
         .map(job => (isProbeFresh && now >= job.ended && job.deleted === NEVER ? release(job, now) : job));
     let usage = measure({ jobs, now });
-    const waiting = jobs.filter(job => job.landed === NEVER).toSorted((a, b) => a.queued - b.queued);
+    const waiting = jobs.filter(job => job.landed === NEVER);
 
     if (!isProbeFresh) {
         return { jobs, usage, isAged: false };

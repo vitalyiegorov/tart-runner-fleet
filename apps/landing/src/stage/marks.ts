@@ -1,4 +1,4 @@
-import { mix, ramp } from './ease';
+import { mixAll, ramp } from './ease';
 import { GIB_PER_UNIT, HOST, TAKEN, sign } from './shapes';
 
 import type { Mark } from './frame';
@@ -96,11 +96,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         return places;
     }
     const depth = shape.memory / GIB_PER_UNIT;
-    const amber = [
-        mix(AMBER_DAY[0], AMBER_NIGHT[0], night),
-        mix(AMBER_DAY[1], AMBER_NIGHT[1], night),
-        mix(AMBER_DAY[2], AMBER_NIGHT[2], night)
-    ] as const;
+    const amber = mixAll(AMBER_DAY, AMBER_NIGHT, night);
     const free = { cpu: HOST.cpu - usage.cpu, memory: HOST.memory - usage.memory };
     const isOver = shape.cpu > free.cpu || shape.memory > free.memory;
     /* The words step back while the free room still glides to its size. */
@@ -118,8 +114,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         sheet: isOver ? sign(`${free.cpu}×${free.memory}`, 'free') : null
     };
     /* Past the edge of the mat the amber is only hatched, and at night dark ink would be lost there. */
-    const glow = isOver ? night : 0;
-    const warning: Tone = [mix(INK[0], amber[0], glow), mix(INK[1], amber[1], glow), mix(INK[2], amber[2], glow)];
+    const warning = mixAll(INK, amber, isOver ? night : 0);
     const wish: Mark = {
         ...shared,
         edge: 'filled',

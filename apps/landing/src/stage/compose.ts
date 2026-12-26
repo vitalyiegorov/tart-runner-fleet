@@ -1,5 +1,5 @@
 import { aim, blendRooms, blendShots } from './camera';
-import { mix, ramp } from './ease';
+import { mix, mixAll, ramp } from './ease';
 import { TRAY_REACH, TRAY_REST } from './frame';
 import { NEVER, isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
@@ -159,7 +159,7 @@ export const compose = (moment: Moment): Frame => {
         drawer,
         night,
         fresh: mix(storyFresh(progress), moment.queueFresh, queueMix),
-        ground: [mix(DAY[0], NIGHT[0], night), mix(DAY[1], NIGHT[1], night), mix(DAY[2], NIGHT[2], night)],
+        ground: mixAll(DAY, NIGHT, night),
         seconds
     };
 };

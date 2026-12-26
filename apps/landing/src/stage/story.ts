@@ -2,7 +2,7 @@ import { compose } from './compose';
 import { composeEncore } from './encore';
 import { advanceGaze, createGaze } from './gaze';
 import { hang, spotNow } from './hang';
-import { TALL_BREAK, measureStory, progressAt } from './measure';
+import { measureStory, progressAt } from './measure';
 import { canStart } from './playground';
 import { grow } from './shapes';
 import { createStage } from './stage';
@@ -134,7 +134,7 @@ export const runStory = (options: StoryOptions) => {
     const draw = (passed: number) => {
         const aspect = canvas.clientWidth / canvas.clientHeight;
         if (spot === 'closing') {
-            const isTall = closing.clientWidth < TALL_BREAK;
+            const isTall = !window.matchMedia('(min-width: 900px)').matches;
             stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect, height: canvas.clientHeight }));
             return;
         }

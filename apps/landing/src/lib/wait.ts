@@ -6,7 +6,10 @@
  */
 export const PRINTS_EVENT = 'prints';
 
-export const WAIT_SCRIPT = `if(window.WebGL2RenderingContext&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+/** Who can have the live picture: a reader who does not mind motion, in a window with room for it beside or above the words. */
+export const LIVE = '(prefers-reduced-motion: no-preference) and ((min-height: 520px) or ((min-width: 640px) and (min-height: 370px)))';
+
+export const WAIT_SCRIPT = `if(window.WebGL2RenderingContext&&matchMedia('${LIVE}').matches){
 const story=document.currentScript.parentElement,state=story.dataset;
 delete state.still;
 story.addEventListener('${PRINTS_EVENT}',()=>{

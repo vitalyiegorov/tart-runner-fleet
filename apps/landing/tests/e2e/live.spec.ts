@@ -51,6 +51,20 @@ test('stands where it will stay before the live picture arrives', async ({ page 
     expect(await Promise.all(parts.map(part => part.boundingBox()))).toEqual(before);
 });
 
+test('a short window shows every word below the header', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 370 });
+    await openLive(page);
+    const boxes = await page
+        .locator('.scene [data-copy]')
+        .evaluateAll(copies =>
+            copies.map(copy => (copy instanceof HTMLElement ? [copy.offsetTop, copy.offsetTop + copy.offsetHeight] : []))
+        );
+    expect(Math.min(...boxes.flat())).toBeGreaterThanOrEqual(80);
+    expect(Math.max(...boxes.flat())).toBeLessThanOrEqual(370);
+    await page.setViewportSize({ width: 640, height: 300 });
+    await expect(page.locator('.story[data-still]')).toHaveCount(1);
+});
+
 test('the focus can move along the header without moving the page', async ({ page }) => {
     await openLive(page, '#queue');
     const before = await page.evaluate(() => window.scrollY);

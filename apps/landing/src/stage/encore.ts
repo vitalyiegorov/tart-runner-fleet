@@ -1,5 +1,5 @@
 import { aim } from './camera';
-import { mix } from './ease';
+import { mixAll } from './ease';
 import { isLive, poseJobs } from './job';
 import { HEADER, OPEN } from './measure';
 import { MACHINE } from './shapes';
@@ -61,6 +61,6 @@ export const composeEncore = (encore: Encore): Frame => ({
     drawer: 0,
     night: encore.night * 0.7,
     fresh: 1,
-    ground: [mix(DAY[0], NIGHT[0], encore.night), mix(DAY[1], NIGHT[1], encore.night), mix(DAY[2], NIGHT[2], encore.night)],
+    ground: mixAll(DAY, NIGHT, encore.night),
     seconds: encore.seconds
 });

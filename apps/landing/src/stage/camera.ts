@@ -1,4 +1,4 @@
-import { mix } from './ease';
+import { mix, mixAll } from './ease';
 import { lookAt, multiply, perspective } from './gl/matrix';
 
 import type { Vec3 } from './gl/matrix';
@@ -28,11 +28,7 @@ export interface View {
 const HALF = Math.tan((11 * Math.PI) / 180);
 
 export const blendShots = (from: Shot, to: Shot, amount: number): Shot => ({
-    target: [
-        mix(from.target[0], to.target[0], amount),
-        mix(from.target[1], to.target[1], amount),
-        mix(from.target[2], to.target[2], amount)
-    ],
+    target: mixAll(from.target, to.target, amount),
     width: mix(from.width, to.width, amount),
     height: mix(from.height, to.height, amount),
     azimuth: mix(from.azimuth, to.azimuth, amount),

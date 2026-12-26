@@ -129,8 +129,9 @@ The picture has to stay true to the scheduler:
 
 Headlines use [Bricolage Grotesque](../apps/landing/src/fonts/OFL.txt) (SIL Open
 Font License), shipped with the page; body text stays Geist. The brand SVGs still
-depend on no font. Readers without WebGL 2, without a GPU, without scripts or
-with reduced motion get printed scenes and the same words.
+depend on no font. Readers without WebGL 2, without a GPU, without scripts, with
+reduced motion or in a window too short for the words get printed scenes and the
+same words.
 
 ## Scope and evidence
 

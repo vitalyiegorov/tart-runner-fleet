@@ -74,7 +74,7 @@
 
 @media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
-        align-items: center;
+        align-items: safe center;
         padding: 5rem max(3vw, calc(50vw - 45rem)) 3rem;
     }
 
@@ -168,9 +168,9 @@
     }
 }
 
-@media (orientation: landscape) and (max-height: 500px), (max-width: 899px) and (orientation: landscape) and (max-height: 640px) {
+@media (orientation: landscape) and (max-height: 580px), (max-width: 899px) and (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
-        padding-block: 4.5rem 1rem;
+        padding-block: 5rem 0;
     }
 
     .scene-copy {
@@ -179,6 +179,10 @@
 
     .scene-title {
         font-size: 1.875rem;
+    }
+
+    .scene-title-hero span {
+        display: inline;
     }
 
     .scene-body {
