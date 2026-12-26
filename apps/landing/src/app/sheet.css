@@ -73,7 +73,7 @@
 
     .net {
         grid-template-columns: repeat(4, 1fr);
-        margin-block: 7.5rem 6.5rem;
+        margin-block: 6rem 5.5rem;
     }
 
     .net > li {
@@ -165,17 +165,49 @@
     color: var(--fg-muted);
 }
 
-/* The green of the cutting mat, plain, in both themes. */
+/* The cutting mat again, in both themes, with a printed specification lying on it. */
 .trade {
     view-timeline: --trade block;
-    background: #004d3e;
+    background:
+        linear-gradient(90deg, rgb(214 240 228 / 0.13) 1px, transparent 1px) 50% 0 / 6rem 6rem,
+        linear-gradient(rgb(214 240 228 / 0.13) 1px, transparent 1px) 50% 0 / 6rem 6rem,
+        #004d3e;
     color: #f3f8f5;
+}
+
+.trade-sheet {
+    position: relative;
+    margin-top: clamp(2.5rem, 1.5rem + 3vw, 4rem);
+    padding: clamp(1.5rem, 0.5rem + 3.4vw, 4rem);
+    background: #f8f3e2;
+    box-shadow:
+        0 1px 0 rgb(255 255 255 / 0.5) inset,
+        0 2.5rem 3.5rem -1.5rem rgb(0 20 16 / 0.6);
+    color: #142a2a;
+}
+
+/* The same register marks as on every lid. */
+.trade-sheet::before {
+    --mark: linear-gradient(#142a2a, #142a2a) no-repeat;
+    content: '';
+    position: absolute;
+    inset: clamp(0.5rem, 1.4vw, 1.25rem);
+    opacity: 0.55;
+    pointer-events: none;
+    background:
+        var(--mark) 0 0.4rem / 0.875rem 1.5px,
+        var(--mark) 0.4rem 0 / 1.5px 0.875rem,
+        var(--mark) 100% 0.4rem / 0.875rem 1.5px,
+        var(--mark) calc(100% - 0.4rem) 0 / 1.5px 0.875rem,
+        var(--mark) 0 calc(100% - 0.4rem) / 0.875rem 1.5px,
+        var(--mark) 0.4rem 100% / 1.5px 0.875rem,
+        var(--mark) 100% calc(100% - 0.4rem) / 0.875rem 1.5px,
+        var(--mark) calc(100% - 0.4rem) 100% / 1.5px 0.875rem;
 }
 
 .trade-table {
     width: 100%;
     table-layout: fixed;
-    margin-top: 3rem;
     border-collapse: collapse;
     text-align: left;
     font-size: 1.0625rem;
@@ -188,12 +220,12 @@
 }
 
 .trade-table tr {
-    border-bottom: 1.5px dashed rgb(214 240 228 / 0.4);
+    border-bottom: 1.5px dashed rgb(20 42 42 / 0.28);
 }
 
 .trade-table tbody :is(th, td:first-of-type),
 .trade-table thead th:nth-child(2) {
-    color: #b9dccf;
+    color: #4d625c;
 }
 
 .trade-table thead th {
@@ -205,6 +237,15 @@
 .trade-table tbody th {
     font-size: 1.125rem;
     font-weight: 500;
+}
+
+.trade-table tbody tr:last-child {
+    border-bottom: 0;
+}
+
+.trade-table tbody td:last-child b {
+    color: #006b56;
+    font-weight: 700;
 }
 
 .trade-table tbody td:last-child {
@@ -248,7 +289,7 @@
         font-family: var(--font-mono);
         font-size: 0.75rem;
         font-weight: 500;
-        color: #b9dccf;
+        color: #4d625c;
     }
 
     .trade-table tbody :is(td, td:last-child) {
@@ -321,8 +362,9 @@
 }
 
 @media (min-width: 900px) {
+    /* Above the last row, whatever the height of the window. */
     .closing-machine[data-live] {
-        inset: 0;
+        inset: 0 0 6.5rem;
         width: auto;
         aspect-ratio: auto;
     }

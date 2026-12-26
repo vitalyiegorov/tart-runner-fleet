@@ -18,8 +18,9 @@ const CLOCK: readonly (readonly [number, number])[] = [
     [1.3, 13.2],
     [1.7, 20],
     [2, 20.98],
-    [2.3, 22.9],
-    [2.5, 24.2],
+    [2.3, 22.2],
+    [2.46, 22.4],
+    [2.9, 28.9],
     [3, 29.5],
     [3.04, 30.6],
     [3.17, 35.6],
@@ -71,14 +72,14 @@ const shot = (target: Shot['target'], size: readonly [number, number], angle: re
 });
 
 export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
-    hero: { wide: shot([0.3, 0.4, 0], [21.5, 15], [-0.1, 0.56]), tall: shot([0, 0, 0], [21.6, 18], [0, 0.6]) },
-    label: { wide: shot([0, 0.9, 0], [21.5, 19.4], [0.1, 1.02]), tall: shot([0, 0.9, 0], [21, 20.6], [0.06, 1]) },
-    throwaway: { wide: shot([-0.4, 1, 0.4], [20.6, 14], [-0.16, 0.44]), tall: shot([-0.2, 0.9, 0.2], [20.6, 14.5], [-0.06, 0.48]) },
+    hero: { wide: shot([0.3, 0.4, 0], [21.5, 16], [-0.1, 0.56]), tall: shot([0, 0, 0], [21.6, 18], [0, 0.6]) },
+    label: { wide: shot([0, 0.9, 0], [21.5, 21], [0.1, 1.02]), tall: shot([0, 0.9, 0], [21, 20.6], [0.06, 1]) },
+    throwaway: { wide: shot([-0.4, 1, 0.4], [20.6, 17], [-0.16, 0.44]), tall: shot([-0.2, 0.9, 0.2], [20.6, 14.5], [-0.06, 0.48]) },
     /* From above, with the rulers square to the page: this scene is about the sums. */
-    turn: { wide: shot([1, 0, -1.7], [21.5, 20.6], [-ISO, 1.32]), tall: shot([1, 0, -1.7], [21, 20], [-ISO, 1.32]) },
-    signal: { wide: shot([0, 2, 0], [21, 17], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [21.6, 20], [-0.06, 0.52]) },
-    keep: { wide: shot([12.8, -1, 4.2], [35, 24.5], [-0.1, 0.66]), tall: shot([17.6, -1, 3.4], [21.5, 25], [-0.5, 0.86]) },
-    queue: { wide: shot([1.4, 2.9, -1.4], [24.5, 19], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72]) }
+    turn: { wide: shot([1, 0, -1.7], [21.5, 20.6], [-ISO, 1.36]), tall: shot([1, 0, -1.7], [21, 20], [-ISO, 1.36]) },
+    signal: { wide: shot([0, 2, 0], [21, 20.5], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [21.6, 20], [-0.06, 0.52]) },
+    keep: { wide: shot([12.8, -1, 4.2], [35, 26], [-0.1, 0.66]), tall: shot([17.6, -1, 3.4], [21.5, 25], [-0.5, 0.86]) },
+    queue: { wide: shot([1.4, 2.3, -1.4], [24.5, 21.5], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72]) }
 };
 
 export const SCENE_COUNT = SCENES.length;

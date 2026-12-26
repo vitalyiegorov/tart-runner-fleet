@@ -139,11 +139,12 @@ export const compose = (moment: Moment): Frame => {
     ];
     const isPlaying = progress > QUEUE_MARKS;
     const wish = isPlaying
-        ? { shape: moment.own, show: ramp(progress, QUEUE_MARKS, 5.97), held: 1 }
+        ? { shape: moment.own, show: ramp(progress, QUEUE_MARKS, 5.97), held: 1, isNamed: false }
         : {
               shape: SHAPES.giant,
               show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.33, 3.36)),
-              held: ramp(progress, 3.3, 3.36) * (1 - ramp(progress, 3.5, 3.6))
+              held: ramp(progress, 3.3, 3.36) * (1 - ramp(progress, 3.5, 3.6)),
+              isNamed: true
           };
     return {
         view: aim(

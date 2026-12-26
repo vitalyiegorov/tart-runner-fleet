@@ -101,6 +101,16 @@ export const YourLine = () => {
     );
 };
 
+/** The size they set, filled into the comparison. */
+export const OwnSize = () => {
+    const { draft } = useReading();
+    return (
+        <span>
+            <b>{draft.name}</b>, or any other shape you declare
+        </span>
+    );
+};
+
 /** Prints `CutOut`, the only thing the page puts on paper. */
 export const PrintBox = () => {
     const { draft } = useReading();

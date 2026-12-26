@@ -43,10 +43,10 @@ export const loopJobs = (now: number): readonly Job[] => {
  */
 const STORY: readonly Job[] = [
     /* The last to come is the first to go, so no box has to move up while the big job waits. */
-    job(SHAPES.small, [25, 33.4]),
-    job(SHAPES.medium, [25.8, 32.2]),
-    job(SHAPES.small, [26.6, 31]),
-    job(SHAPES.giant, [40.6, 43.5], { queued: 26, deleted: 49 }),
+    job(SHAPES.small, [25, 33.4], { queued: 22.3 }),
+    job(SHAPES.medium, [25.8, 32.2], { queued: 22.5 }),
+    job(SHAPES.small, [26.6, 31], { queued: 22.7 }),
+    job(SHAPES.giant, [40.6, 43.5], { queued: 36.9, deleted: 49 }),
     job(SHAPES.small, [42.6, 60]),
     job(SHAPES.medium, [53.2, 58.5], { queued: 42 })
 ];

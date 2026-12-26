@@ -38,7 +38,7 @@ const promises: Pledge[] = [
 
 /** Claims set like a ledger. Each one is numbered by the decision record that defines it. */
 export const Promises = () => (
-    <section aria-labelledby="promises" className="py-24 sm:py-36">
+    <section aria-labelledby="promises" className="py-20 sm:py-28">
         <div className="sheet-wrap">
             <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] lg:items-end">
                 <h2 id="promises" className="sheet-title">
@@ -52,7 +52,7 @@ export const Promises = () => (
                     .
                 </p>
             </div>
-            <ul className="mt-14 border-t-2 border-fg sm:mt-20">
+            <ul className="mt-12 border-t-2 border-fg sm:mt-14">
                 {promises.map(promise => (
                     <li key={promise.record}>
                         <a href={promise.href} className="promise">

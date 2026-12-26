@@ -24,6 +24,7 @@ interface Loop {
 }
 
 const MAX_RATIO = 2;
+/** A plain monitor gets a finer picture than it has pixels, as long as the machine keeps up. */
 const MIN_RATIO = 1.5;
 const SLOW_FRAME = 0.024;
 const SLOW_LIMIT = 30;
@@ -107,7 +108,8 @@ export const runStory = (options: StoryOptions) => {
     const steps = [...story.querySelectorAll('.steps li')];
     const gaze = createGaze();
     let measure = measureStory(story, canvas.clientHeight);
-    let ratio = Math.min(window.devicePixelRatio, MAX_RATIO);
+    const least = Math.min(window.devicePixelRatio, MIN_RATIO);
+    let ratio = Math.min(Math.max(window.devicePixelRatio, MIN_RATIO), MAX_RATIO);
     let frame = 0;
     let last = 0;
     let slow = 0;
@@ -133,8 +135,8 @@ export const runStory = (options: StoryOptions) => {
     };
     const pace = (delta: number) => {
         slow = delta > SLOW_FRAME ? slow + 1 : Math.max(0, slow - 1);
-        if (slow > SLOW_LIMIT && ratio > MIN_RATIO) {
-            ratio = Math.max(Math.min(window.devicePixelRatio, MIN_RATIO), ratio * 0.8);
+        if (slow > SLOW_LIMIT && ratio > least) {
+            ratio = Math.max(least, ratio * 0.8);
             slow = 0;
             resize();
         }

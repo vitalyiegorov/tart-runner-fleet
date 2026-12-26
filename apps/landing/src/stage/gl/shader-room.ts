@@ -92,10 +92,10 @@ void main() {
     c += room * fresnel * 0.12 * uGraphite;
     /* The turned edge catches the light in one thin line. */
     float turned = smoothstep(0.25, 0.6, n.y) * (1.0 - smoothstep(0.75, 0.96, n.y));
-    c += turned * mix(vec3(0.30), vec3(0.10, 0.20, 0.19), uNight);
+    c += turned * mix(vec3(0.30), vec3(0.16, 0.32, 0.29), uNight);
     /* Its sides lose the light toward the table. */
     c *= mix(0.74, 1.05, max(smoothstep(-3.0, -0.4, vLocal.y), uIsTray));
-    if (uIsTray < 0.5) c = mix(c, mix(c * 0.1, c + vec3(0.075, 0.135, 0.125), max(uNight, uGraphite)), 1.0 - cut(n));
+    if (uIsTray < 0.5) c = mix(c, mix(c * 0.1, c + vec3(0.075, 0.135, 0.125), max(smoothstep(0.2, 0.6, uNight), uGraphite)), 1.0 - cut(n));
     c += metal * LANTERN * air.y * mix(0.05, 0.16, uNight);
 
     if (uIsTray > 0.5) c = mix(c, c * 0.55, step(0.9, n.y) * (1.0 - smoothstep(-0.02, 0.0, panel(vLocal.xz, vec2(4.05, 2.65), 0.2))));

@@ -28,6 +28,8 @@ const roomLeft = (poses: readonly Pose[]): Room => ({
 export interface Wish {
     readonly shape: Shape;
     readonly show: number;
+    /** Whether the picture also names the room that is taken. */
+    readonly isNamed: boolean;
     /** How clearly the places of boxes still on their way are drawn. */
     readonly held: number;
 }
@@ -49,7 +51,7 @@ const promised = (poses: readonly Pose[], held: number): readonly Mark[] =>
                 z: before.units - EDGE,
                 width,
                 depth,
-                isDashed: true,
+                edge: 'dashed',
                 tone: [...MINT, show],
                 letter: CHALK,
                 sheet: { name: pose.sheet.name, label: 'admitted', stock: 'none' },
@@ -59,8 +61,29 @@ const promised = (poses: readonly Pose[], held: number): readonly Mark[] =>
         ];
     });
 
+/** Says of the empty mat above the boxes why nothing can stand there: their cores are in use. */
+const spentMark = (room: Room, show: number): readonly Mark[] => {
+    const [width, depth] = [HOST.cpu - room.cpu, room.units];
+    return width < 4 || depth < 3
+        ? []
+        : [
+              {
+                  x: -EDGE,
+                  z: room.units - EDGE,
+                  width,
+                  depth,
+                  edge: 'bare',
+                  tone: [...CHALK, show * 0.8],
+                  letter: CHALK,
+                  sheet: { name: 'taken', label: 'cores in use', stock: 'none' },
+                  ink: 1,
+                  free: [width, depth]
+              }
+          ];
+};
+
 /** Draws the free rectangle, and over it the footprint of the job that wants to stand there. */
-export const drawMarks = (all: readonly Pose[], { shape, show, held }: Wish, night: number): readonly Mark[] => {
+export const drawMarks = (all: readonly Pose[], { shape, show, held, isNamed }: Wish, night: number): readonly Mark[] => {
     const poses = all.filter(pose => Math.abs(pose.x) < EDGE && Math.abs(pose.z) < EDGE);
     const places = promised(poses, held);
     const room = roomLeft(poses);
@@ -80,7 +103,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, held }: Wish, nig
     const shared = { x: EDGE - room.cpu, z: room.units - EDGE, ink, free: [room.cpu, room.units] as const };
     const free: Mark = {
         ...shared,
-        isDashed: true,
+        edge: 'dashed',
         width: room.cpu,
         depth: room.units,
         tone: [...CHALK, show],
@@ -90,12 +113,12 @@ export const drawMarks = (all: readonly Pose[], { shape, show, held }: Wish, nig
     };
     const wish: Mark = {
         ...shared,
-        isDashed: false,
+        edge: 'filled',
         width: shape.cpu,
         depth,
         tone: [...(doesFit ? MINT : amber), show],
         letter: doesFit ? CHALK : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
         sheet: wishSheet(shape, doesFit)
     };
-    return [free, wish, ...places];
+    return [free, wish, ...places, ...(isNamed ? spentMark(room, show * ink) : [])];
 };

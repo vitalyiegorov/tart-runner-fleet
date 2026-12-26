@@ -49,14 +49,14 @@ export const drawMarks = (gl: WebGL2RenderingContext, kit: Kit, frame: Frame) =>
     mark.use();
     mark.set('uView', frame.view.matrix);
     mark.set('uPrint', 1);
-    for (const { x, z, width, depth, tone, letter, isDashed, sheet, ink, free } of frame.marks) {
+    for (const { x, z, width, depth, tone, letter, edge, sheet, ink, free } of frame.marks) {
         mark.set('uPlace', [x, z, width, depth]);
         mark.set('uTone', tone);
         mark.set('uLetter', letter);
         mark.set('uInk', ink);
         mark.set('uFree', free);
         mark.set('uCode', sheet === null ? -1 : kit.labels.codeOf(sheet));
-        mark.set('uDash', isDashed ? 1 : 0);
+        mark.set('uEdge', ['filled', 'dashed', 'bare'].indexOf(edge));
         kit.meshes.mark.draw();
     }
     gl.depthMask(true);

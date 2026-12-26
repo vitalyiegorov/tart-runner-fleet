@@ -136,12 +136,17 @@ float ink() {
             text = max(1.0 - smoothstep(arm.y * 0.8, arm.y * 1.2, corner.y), 0.0) * step(corner.x, arm.x);
             text = 0.75 * max(text, (1.0 - smoothstep(arm.y * 0.8, arm.y * 1.2, corner.x)) * step(corner.y, arm.x));
         }
-        if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) text = max(text, texture(uPrint, (cell + uv) / ${GRID}).r);
+        if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) {
+            /* The second line is left out where it would be too small to read. */
+            float isLine = step(0.64, uv.y), dust = smoothstep(0.012, 0.016, fwidth(uv.y));
+            text = max(text, texture(uPrint, (cell + uv) / ${GRID}).r * (1.0 - isLine * dust));
+        }
     } else if (vFace > 0.5 && vFace < 4.5) {
         float span = vFace < 2.5 ? vSize.x : vSize.z, tall = min(0.62, span * 0.12), wide = tall * 7.0;
         vec2 at = vec2(vFace > 3.5 ? span - vPanel.x : vPanel.x, vPanel.y);
         uv = vec2((at.x - span * 0.08) / wide, (at.y - vSize.y + tall * 1.7) / tall);
-        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / ${GRID}).g;
+        float dust = smoothstep(0.065, 0.095, fwidth(uv.y));
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / ${GRID}).g * (1.0 - dust);
     }
     return text;
 }

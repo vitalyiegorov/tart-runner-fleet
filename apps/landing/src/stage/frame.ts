@@ -22,8 +22,8 @@ export interface Mark {
     readonly width: number;
     readonly depth: number;
     readonly tone: readonly [number, number, number, number];
-    /** Room is dashed, free or spoken for; a job that asks for room is filled. */
-    readonly isDashed: boolean;
+    /** Room is dashed, free or spoken for; a job that asks for room is filled; a bare mark is only its words. */
+    readonly edge: 'filled' | 'dashed' | 'bare';
     readonly sheet: Sheet | null;
     readonly letter: Vec3;
     /** How clearly the sheet is printed. */

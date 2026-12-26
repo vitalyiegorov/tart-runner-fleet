@@ -109,7 +109,7 @@ test.describe('the mat reads what admission counts', () => {
                     [medium, giant].filter(job => job !== undefined),
                     now
                 ),
-                { shape: SHAPES.medium, show: 1, held: 1 },
+                { shape: SHAPES.medium, show: 1, held: 1, isNamed: false },
                 0
             ).map(({ sheet }) => sheet?.label);
         expect(labelsAt(10 - FOLD_TIME - 0.5)).toContain('fits');

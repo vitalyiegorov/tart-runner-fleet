@@ -5,7 +5,15 @@ import { repoFile, site } from '@/lib/site';
 const steps = [
     {
         title: 'Install',
-        body: 'Download a release, check it against its checksums, and extract it.',
+        body: (
+            <>
+                Download the{' '}
+                <a href={`${site.repository}/releases/latest`} className="link-line text-fg">
+                    latest release
+                </a>
+                , check it against its checksums, and extract it.
+            </>
+        ),
         code: ['shasum -a 256 -c', 'SHA256SUMS']
     },
     {
@@ -35,7 +43,7 @@ const guides = [
 
 /** The steps are drawn as the four walls of an unfolded box. */
 export const QuickStart = () => (
-    <section aria-labelledby="quick-start" className="py-24 sm:py-36">
+    <section aria-labelledby="quick-start" className="py-20 sm:py-28">
         <div className="sheet-wrap">
             <div className="grid gap-6 lg:grid-cols-[1.25fr_1fr] lg:items-end">
                 <h2 id="quick-start" className="sheet-title">
