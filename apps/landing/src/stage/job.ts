@@ -40,7 +40,7 @@ export const BURN_TIME = 1.7;
 const COMPACT_TIME = 0.8;
 const HOVER = 2.4;
 /* The oldest sheet waits nearest the mat; the others line up behind it. */
-const QUEUE = { x: -2.4, y: 5.7, z: -2.4, side: 1.75, rise: 0.4, scale: 0.46 };
+const QUEUE = { x: -2.4, y: 5.7, z: -2.4, side: 2.6, rise: 0.4, scale: 0.46, least: 4.4 };
 
 /** How much of its place on the diagonal the job still takes: 1 while it runs, 0 once it is gone. */
 const hold = (job: Job, now: number): number => {
@@ -52,7 +52,7 @@ const claim = (job: Job, now: number): number => ramp(now, job.landed - FOLD_TIM
 
 export const isLive = (job: Job, now: number): boolean => now > job.queued && now < job.deleted + BURN_TIME + COMPACT_TIME;
 
-const boxHeight = (shape: Shape): number => 1.05 + shape.cpu * 0.37;
+export const boxHeight = (shape: Shape): number => 1.05 + shape.cpu * 0.37;
 
 const flicker = (now: number, seed: number): number => 0.94 + 0.06 * Math.sin(now * 2.1 + seed * 7) * Math.sin(now * 1.3 + seed * 3);
 
@@ -83,7 +83,9 @@ export const poseJobs = (jobs: readonly Job[], now: number): Pose[] => {
         const place = queuePlace(jobs, index, now);
         const arrive = ramp(now, job.queued, job.queued + 1.2);
         const bob = Math.sin(now * 0.9 + index * 1.7) * 0.16 * (1 - call);
-        const scale = mix(QUEUE.scale, 1, call) * arrive;
+        /* Small sheets wait a little larger than life, so that their size can be read. */
+        const waiting = Math.max(QUEUE.scale, Math.min(1, QUEUE.least / (width + 2 * boxHeight(shape))));
+        const scale = mix(waiting, 1, call) * arrive;
         const flight = HOVER * (1 - ramp(since, -0.55, 0));
         return {
             x: mix(QUEUE.x + place * QUEUE.side, spotX, call),

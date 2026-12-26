@@ -1,0 +1,71 @@
+/* On paper the page is one thing: the reader's box, to cut out and fold. */
+.cut-out {
+    display: none;
+}
+
+@media print {
+    @page {
+        size: A4 landscape;
+        margin: 12mm;
+    }
+
+    body {
+        min-height: 0;
+        background: #fff;
+    }
+
+    body > :not(.cut-out) {
+        display: none;
+    }
+
+    .cut-out {
+        display: block;
+        color: #142a2a;
+        font-size: 9pt;
+        text-align: center;
+        break-inside: avoid;
+    }
+
+    .cut-out svg {
+        display: block;
+        width: 273mm;
+        height: 172mm;
+        fill: #142a2a;
+    }
+
+    .cut-out-panel,
+    .cut-out-tab {
+        fill: none;
+        stroke: #142a2a;
+        stroke-width: 0.35;
+    }
+
+    /* The crease clears the solid line under a fold, so only the dashes stay. */
+    .cut-out-crease {
+        fill: none;
+        stroke: #fff;
+        stroke-width: 0.7;
+    }
+
+    .cut-out-fold {
+        fill: none;
+        stroke: #142a2a;
+        stroke-width: 0.35;
+        stroke-dasharray: 2 1.4;
+    }
+
+    .cut-out-name {
+        font-family: var(--font-display);
+        font-weight: 800;
+    }
+
+    .cut-out-line {
+        font-family: var(--font-mono);
+        font-weight: 600;
+    }
+
+    .cut-out text {
+        text-anchor: middle;
+        dominant-baseline: central;
+    }
+}

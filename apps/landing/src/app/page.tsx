@@ -1,4 +1,5 @@
 import { Closing } from '@/components/closing';
+import { CutOut } from '@/components/cut-out';
 import { Promises } from '@/components/promises';
 import { QuickStart } from '@/components/quick-start';
 import { SiteHeader } from '@/components/site-header';
@@ -17,6 +18,7 @@ const HomePage = () => (
             </div>
         </main>
         <Closing />
+        <CutOut />
     </>
 );
 

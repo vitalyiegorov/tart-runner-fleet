@@ -153,7 +153,7 @@ void main() {
 
     float ndl = dot(n, uKey);
     float key = clamp(ndl, 0.0, 1.0);
-    key *= key > 0.0 ? lit(vWorld + n * 0.05, 1.0 - key) : 0.0;
+    key *= key > 0.0 ? lit(vWorld + n * 0.12, 1.0 - key) : 0.0;
     vec2 air = around(vWorld + n * 0.02, n);
     float sky = 0.5 + 0.5 * n.y;
     vec3 ambient = mix(mix(vec3(0.33, 0.37, 0.36), vec3(0.56, 0.60, 0.60), sky), mix(vec3(0.050, 0.082, 0.080), vec3(0.165, 0.255, 0.245), sky), uNight);
@@ -177,7 +177,7 @@ void main() {
         c += warm * light * mix(0.78, 1.55, uNight) * (vSide > 0.0 ? 1.0 : 1.4);
         /* By day the bulb cannot outshine the room, so the card itself turns the colour of the light. */
         float core = clamp(near * tab * seam * 0.92, 0.0, 1.0);
-        vec3 day = mix(vec3(0.93, 0.80, 0.58), vec3(1.0, 0.76, 0.36), core) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
+        vec3 day = mix(vec3(0.90, 0.50, 0.17), vec3(1.0, 0.83, 0.50), smoothstep(0.0, 0.55, core)) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
         /* One wall in the light and one turned away from it, so the box keeps its corners. */
         day *= 1.0 - 0.05 * max(n.z, 0.0) - 0.17 * max(n.x, 0.0);
         c = mix(c, day, glow * (1.0 - uNight) * 0.86);

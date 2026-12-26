@@ -15,6 +15,8 @@ export interface Reading {
     readonly draft: Shape;
     /** The oldest job still waiting for room. */
     readonly next: Shape | undefined;
+    /** The job whose machine is being made right now. */
+    readonly making: Shape | undefined;
     /** The jobs that hold room on the host, in the order they were admitted. */
     readonly holding: readonly Shape[];
 }
@@ -38,28 +40,40 @@ const describe = ({ jobs, usage, verdict }: Round, now: number) => ({
     verdict,
     waiting: jobs.filter(job => job.landed === NEVER).length,
     next: jobs.find(job => job.landed === NEVER)?.shape,
+    making: jobs.find(job => job.landed < NEVER && now < job.landed)?.shape,
     holding: jobs.filter(job => job.landed < NEVER && now < job.deleted + BURN_TIME).map(job => job.shape)
 });
 
 export const FIRST_READING: Reading = {
     ...describe(schedule(open(0), 0, true), 0),
     isProbeFresh: true,
-    draft: SHAPES.large
+    draft: SHAPES.giant
 };
 
 const count = (value: number, one: string, many: string): readonly string[] =>
     value > 0 ? [`${value} more ${value === 1 ? one : many}`] : [];
 
 /** What a job of this size would still need on the host, in words. Empty when it fits. */
-export const missing = ({ usage }: Reading, shape: Shape): string =>
-    [
+export const missing = ({ usage }: Reading, shape: Shape): string => {
+    const size = [
         ...count(usage.cpu + shape.cpu - HOST.cpu, 'CPU', 'CPUs'),
-        ...count(usage.memory + shape.memory - HOST.memory, 'GiB', 'GiB'),
-        ...count(usage.slots + 1 - HOST.slots, 'place', 'places')
+        ...count(usage.memory + shape.memory - HOST.memory, 'GiB', 'GiB')
     ].join(' and ');
+    return size === '' && usage.slots >= HOST.slots ? 'a job to finish' : size;
+};
 
-const signature = ({ usage, waiting, verdict, isProbeFresh, draft, next, holding }: Reading): string =>
-    [usage.cpu, usage.memory, waiting, verdict, isProbeFresh, draft.label, next?.label, ...holding.map(shape => shape.label)].join(' ');
+const signature = ({ usage, waiting, verdict, isProbeFresh, draft, next, making, holding }: Reading): string =>
+    [
+        usage.cpu,
+        usage.memory,
+        waiting,
+        verdict,
+        isProbeFresh,
+        draft.label,
+        next?.label,
+        making?.label,
+        ...holding.map(shape => shape.label)
+    ].join(' ');
 
 export const createPlayground = (): Playground => {
     const listeners = new Set<() => void>();

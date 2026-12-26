@@ -41,7 +41,7 @@ test('renders the page structure without errors or horizontal overflow', async (
     const sections = ['label', 'throwaway', 'turn', 'signal', 'keep', 'queue', 'promises', 'trade', 'quick-start'];
     await Promise.all(sections.map(id => expect(page.locator(`section[aria-labelledby^="${id}"] h2`)).toHaveCount(1)));
     await expect(page.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('href', repository);
-    await expect(page.locator('header a', { hasText: 'Docs' })).toHaveAttribute('href', `${repository}#readme`);
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Docs' })).toHaveAttribute('href', `${repository}#readme`);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -125,8 +125,8 @@ test.describe('the story', () => {
         const demo = page.locator('.queue');
         const taken = demo.locator('.queue-gauges');
         await expect(taken).toContainText('6 of 12 CPUs', { timeout: 15_000 });
-        await demo.getByRole('button', { name: 'Less CPU' }).click({ clickCount: 2 });
-        await demo.getByRole('button', { name: 'Less GiB' }).click({ clickCount: 2 });
+        await demo.getByRole('button', { name: 'Less CPU' }).click({ clickCount: 3 });
+        await demo.getByRole('button', { name: 'Less GiB' }).click({ clickCount: 3 });
         await expect(demo.getByText('trf-linux-arm64-2x4')).toBeVisible();
         const signal = demo.getByRole('switch', { name: 'Host signal' });
         await signal.click();
@@ -142,13 +142,25 @@ test.describe('the story', () => {
         await context.grantPermissions(['clipboard-read', 'clipboard-write']);
         await page.goto('/#label');
         const label = page.locator('#label');
-        await label.getByRole('button', { name: 'More CPU' }).click();
-        await label.getByRole('button', { name: 'More GiB' }).click();
-        await expect(page.locator('.runs-on-label', { hasText: 'trf-linux-arm64-8x16' })).toHaveCount(3);
+        await label.getByRole('button', { name: 'Less CPU' }).click();
+        await label.getByRole('button', { name: 'Less GiB' }).click();
+        await expect(page.locator('.runs-on-label', { hasText: 'trf-linux-arm64-6x12' })).toHaveCount(3);
         await page.getByRole('button', { name: 'Copy your line' }).click();
-        await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Copied your line' })).toBeVisible();
         const copied = await page.evaluate(() => navigator.clipboard.readText());
-        expect(copied).toBe('runs-on: [self-hosted, linux-tiered, trf-linux-arm64-8x16]');
+        expect(copied).toBe('runs-on: [self-hosted, linux-tiered, trf-linux-arm64-6x12]');
+    });
+
+    test('prints only the box the reader set, as a net to fold', async ({ page }) => {
+        await page.goto('/#label');
+        await page.locator('#label').getByRole('button', { name: 'Less CPU' }).click();
+        const net = page.locator('.cut-out');
+        await expect(net).toBeHidden();
+        await page.emulateMedia({ media: 'print' });
+        await expect(net.getByText('6×16', { exact: true })).toBeVisible();
+        await expect(net.getByText('trf-linux-arm64-6x16')).toHaveCount(2);
+        await expect(page.getByRole('main')).toBeHidden();
+        await expect(page.getByRole('banner')).toBeHidden();
     });
 });
 

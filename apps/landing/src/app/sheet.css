@@ -25,14 +25,7 @@
 /* The four steps are the four walls of an unfolded box, with their glue tabs. */
 .net {
     display: grid;
-    /* White paper by night too, so it carries the daylight tokens with it. */
-    --surface: #fff;
-    --fg: #142a2a;
-    --fg-muted: #405a55;
-    --line-strong: #8fb3a5;
-    --accent: #00856a;
-    --accent-text: #006b56;
-    --accent-soft: rgb(0 133 106 / 0.1);
+    --surface: var(--paper);
     color: var(--fg);
     perspective: 90rem;
 }
@@ -177,9 +170,26 @@
     color: #f3f8f5;
 }
 
+.trade-ruler {
+    display: grid;
+    margin-bottom: 5rem;
+    grid-template-columns: repeat(12, 1fr);
+    background: #52d6b3;
+    color: #0a2320;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 2rem;
+    text-align: center;
+}
+
+.trade-ruler li + li {
+    border-left: 1.5px solid rgb(10 35 32 / 0.35);
+}
+
 .trade-table {
     width: 100%;
-    margin-top: 4rem;
+    margin-top: 3rem;
     border-collapse: collapse;
     text-align: left;
     font-size: 1.0625rem;
@@ -253,60 +263,159 @@
     position: relative;
     z-index: 1;
     overflow: clip;
-    border-top: 1.5px solid var(--line);
-    background: var(--bg);
+    background: var(--closing);
+    color: var(--closing-ink);
 }
 
 .closing-grid {
-    display: grid;
-    gap: 1.5rem 3rem;
-    padding-block: 4rem 1.5rem;
+    position: relative;
+    display: flex;
+    min-height: 100svh;
+    flex-direction: column;
+    padding-block: 6.5rem 1.5rem;
 }
 
-/* The picture's ground is the page's own colour, and it fades out into it. */
+.closing-title {
+    max-width: 9ch;
+    font-family: var(--font-display);
+    font-size: clamp(3.4rem, 1.5rem + 7.4vw, 8.5rem);
+    font-weight: 680;
+    font-variation-settings: 'opsz' 96;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+}
+
+.closing-take {
+    max-width: 34rem;
+    margin-top: 2rem;
+}
+
+/* The picture is rendered on the colour of the section and runs off its right edge. */
 .closing-machine {
-    mask:
-        linear-gradient(90deg, transparent, #000 10% 90%, transparent) intersect,
-        linear-gradient(transparent, #000 10% 90%, transparent);
-    width: 100%;
-    max-height: 42svh;
+    position: absolute;
+    inset: 4vh -8vw auto auto;
+    width: 62vw;
     aspect-ratio: 4 / 3;
+    mask:
+        linear-gradient(90deg, transparent, #000 16%) intersect,
+        linear-gradient(transparent, #000 10% 96%, transparent);
 }
 
 .closing-machine span {
     height: 100%;
-    background: center / contain no-repeat;
+    background: center / cover no-repeat;
 }
 
+.closing-link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+}
+
+.closing-button {
+    display: inline-flex;
+    min-height: 3.5rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding-inline: 1.5rem;
+    background: var(--closing-ink);
+    color: var(--closing);
+    font-weight: 600;
+}
+
+.closing-button:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+}
+
+/* A strip of paper with a perforation. Copying tears it off. */
 .your-line {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 0 1.5rem;
-    margin-top: 0.5rem;
+    align-items: stretch;
+}
+
+.your-line .runs-on {
+    flex: 1 1 18rem;
+    max-width: none;
+    margin: 0;
+    padding: 0.9rem 1.1rem;
+    border: 0;
+    background: #fff;
+    box-shadow: 0 0.6rem 1.2rem -0.6rem rgb(10 35 32 / 0.5);
+    color: #405a55;
+}
+
+.your-line .runs-on :is(b, .runs-on-key) {
+    color: #006b56;
+}
+
+.your-line .runs-on-label {
+    color: #142a2a;
+}
+
+.your-line-copy {
+    min-width: 6.5rem;
+    min-height: 3rem;
+    padding-inline: 1.25rem;
+    border-left: 3px dotted var(--closing);
+    background: #fff;
+    color: #142a2a;
+    font-weight: 600;
+}
+
+@media (max-width: 520px) {
+    .your-line-copy {
+        flex: 1 1 100%;
+        border-top: 3px dotted var(--closing);
+        border-left: 0;
+    }
+}
+
+.your-line-copy:hover {
+    background: #e2f3ec;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .your-line .runs-on {
+        transform-origin: 0 100%;
+        transition:
+            transform 520ms cubic-bezier(0.3, 1.5, 0.5, 1),
+            box-shadow 520ms ease-out;
+    }
+
+    .your-line[data-copied] .runs-on {
+        transform: translate(-0.75rem, -0.35rem) rotate(-1.6deg);
+        box-shadow: 0 1.6rem 2rem -0.8rem rgb(10 35 32 / 0.55);
+    }
 }
 
 .closing-small {
     display: grid;
     gap: 0.75rem;
+    margin-top: auto;
+    padding-top: 3rem;
     font-size: 0.9375rem;
 }
 
 @media (min-width: 900px) {
-    .closing-grid {
-        grid-template-columns: 1fr 1fr;
-        align-items: center;
-        padding-top: 5rem;
-    }
-
-    .closing-machine {
-        max-height: none;
-    }
-
     .closing-small {
-        grid-column: 1 / -1;
         grid-template-columns: 1fr 1fr;
         align-items: center;
+    }
+}
+
+@media (max-width: 899px) {
+    .closing-machine {
+        position: relative;
+        inset: auto;
+        width: 118vw;
+        margin: 1.5rem 0 -3vw -4vw;
+    }
+
+    .closing-grid {
+        min-height: 0;
+        padding-top: 0;
     }
 }
 

@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import './story.css';
 @import './sheet.css';
+@import './print.css';
 
 /*
  * Brand tokens from docs/BRAND.md. Deep teal #00856A and mint #52D6B3 are the
@@ -16,6 +17,9 @@
     --bg: light-dark(var(--ground-light), var(--ground-dark));
     --bg-raised: light-dark(#e8f1ec, #0f1f1f);
     --surface: light-dark(#ffffff, #132626);
+    --paper: light-dark(#ffffff, #1b3833);
+    --closing: light-dark(#52d6b3, #00523f);
+    --closing-ink: light-dark(#0a2320, #f3f8f5);
     --line: light-dark(#c6d9d0, #21403b);
     --line-strong: light-dark(#8fb3a5, #3a6a61);
     --fg: light-dark(#142a2a, #f3f8f5);

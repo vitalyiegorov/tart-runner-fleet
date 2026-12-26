@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { GitHubIcon } from '@/components/icons';
 import { QueueDemo } from '@/components/queue-demo';
-import { QueuePlan } from '@/components/queue-plan';
+import { LabelStill, QueuePlan } from '@/components/queue-plan';
 import { StoryStage } from '@/components/story-stage';
 import { YourSize } from '@/components/your-size';
 import { site } from '@/lib/site';
@@ -47,8 +47,8 @@ const Hero = () => (
                     <span>CI/CD,</span> <span>on your</span> <span>own terms.</span>
                 </h1>
                 <p className="scene-body">
-                    Run GitHub Actions on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its label and
-                    deleted when it finishes.
+                    Run your GitHub Actions jobs on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its
+                    label and deleted when it finishes.
                 </p>
                 <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
                     <a href={site.repository} className="button-solid">
@@ -56,7 +56,7 @@ const Hero = () => (
                         View on GitHub
                     </a>
                     <a href="#queue" className="link-line">
-                        Try the scheduler
+                        Try it
                     </a>
                 </div>
             </div>
@@ -69,7 +69,7 @@ export const Story = () => (
     <div className="story" data-still="" suppressHydrationWarning>
         <StoryStage />
         <Hero />
-        <Scene name="label" title="The label is the size.">
+        <Scene name="label" title="The label is the size." still={<LabelStill printed={<Still name="label" />} />}>
             <YourSize />
             <p className="scene-body">
                 One line in your workflow orders the machine. Change it, and the box changes with it: it covers exactly that much of the
@@ -88,8 +88,8 @@ export const Story = () => (
         </Scene>
         <Scene name="turn" title="Big jobs get their turn.">
             <p className="scene-body">
-                A job starts only when its CPUs and its memory both fit in the room that is not struck off. Small ones fill the gaps, until
-                a big one has waited long enough. Then nothing overtakes it.
+                A job starts only when its CPUs and its memory both fit in the room that is left. Small ones fill the gaps, until a big one
+                has waited long enough. Then nothing overtakes it.
             </p>
         </Scene>
         <Scene name="signal" title="No signal is not a yes.">

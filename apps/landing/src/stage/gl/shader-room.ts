@@ -110,11 +110,10 @@ void main() {
         vec3 ambient = mix(vec3(0.62, 0.66, 0.65), vec3(0.095, 0.155, 0.150), uNight);
         float sheen = pow(clamp(dot(reflect(-uKey, n), look), 0.0, 1.0), 18.0) * 0.05;
         float field = 1.0 - smoothstep(6.0, 6.04, max(abs(vLocal.x), abs(vLocal.z)));
-        /* Room that is spoken for is struck off, so what is left free is the one clean rectangle. */
-        float slant = vLocal.x + vLocal.z, stripe = abs(fract(slant * 1.6) - 0.5);
-        float strike = smoothstep(0.13, 0.13 - min(fwidth(slant) * 1.6, 0.12), stripe);
-        rubber = mix(rubber, rubber * mix(0.62, 1.75, strike), use.z * field);
-        vec3 paint = mix(rubber, chalk, art.r * (1.0 - bands) * (1.0 - 0.75 * use.z * field) * 0.86);
+        /* Room that is spoken for falls into shade, so what is left free is the one bright rectangle. */
+        float spent = use.z * field;
+        rubber *= 1.0 - 0.42 * spent;
+        vec3 paint = mix(rubber, chalk, art.r * (1.0 - bands) * mix(1.0, 0.30 + 0.70 * step(0.93, art.r), spent) * 0.86);
         vec3 mat_ = paint * (ambient * air.x + sun * key * 1.05) + sheen * sun;
         mat_ += paint * LANTERN * air.y * mix(0.75, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
         float glowing = mix(0.80, 0.95, uNight) * (0.55 + 0.45 * uFresh);

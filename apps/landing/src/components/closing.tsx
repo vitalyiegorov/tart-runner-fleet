@@ -1,5 +1,5 @@
 import { GitHubIcon } from '@/components/icons';
-import { YourLine } from '@/components/your-size';
+import { PrintBox, YourLine } from '@/components/your-size';
 import { repoFile, site } from '@/lib/site';
 
 const links = [
@@ -12,21 +12,28 @@ const links = [
 /** The machine from the first scene, empty again, and the reader's own line to take along. */
 export const Closing = () => (
     <footer className="closing">
+        <div className="closing-machine" aria-hidden="true">
+            <span className="still-day" style={{ backgroundImage: 'url(/stills/closing-day.avif)' }} />
+            <span className="still-night" style={{ backgroundImage: 'url(/stills/closing-night.avif)' }} />
+        </div>
         <div className="sheet-wrap closing-grid">
-            <div>
-                <h2 className="sheet-title max-w-[9ch]">Unyoke your builds.</h2>
-                <p className="mt-6 max-w-md text-lg leading-relaxed text-pretty">
-                    Open source under AGPL-3.0. Commercial licences are available from the owner.
-                </p>
+            <h2 className="closing-title">Unyoke your builds.</h2>
+            <div className="closing-take">
                 <YourLine />
-                <a href={site.repository} className="button-solid mt-6">
-                    <GitHubIcon />
-                    Get Unyoke
-                </a>
-            </div>
-            <div className="closing-machine" aria-hidden="true">
-                <span className="still-day" style={{ backgroundImage: 'url(/stills/closing-day.avif)' }} />
-                <span className="still-night" style={{ backgroundImage: 'url(/stills/closing-night.avif)' }} />
+                <p className="mt-3 text-pretty">
+                    Your line works once your machine declares that size. The{' '}
+                    <a href={repoFile('config/fleet.example.json')} className="closing-link">
+                        example configuration
+                    </a>{' '}
+                    ships the common ones.
+                </p>
+                <div className="mt-7 flex flex-wrap items-center gap-x-7 gap-y-3">
+                    <a href={site.repository} className="closing-button">
+                        <GitHubIcon />
+                        Get Unyoke
+                    </a>
+                    <PrintBox />
+                </div>
             </div>
             <div className="closing-small">
                 <nav aria-label="Footer">

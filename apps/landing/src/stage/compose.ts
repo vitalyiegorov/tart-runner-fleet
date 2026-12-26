@@ -90,6 +90,9 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
               burn: 0
           }));
 
+/** The first sheet folds up close, before the camera steps back to show what it covers. */
+const FOLD: Shot = { target: [-1.6, 1.4, 1.6], width: 17, height: 13.5, azimuth: Math.PI / 4 + 0.04, elevation: 0.7 };
+
 const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): readonly [Shot, Room] => {
     const from = Math.min(Math.floor(progress), SCENE_COUNT - 1);
     const to = Math.min(from + 1, SCENE_COUNT - 1);
@@ -97,7 +100,8 @@ const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): read
     const near = SHOTS[SCENES[from] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const far = SHOTS[SCENES[to] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const open = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };
-    return [blendShots(near, far, amount), blendRooms(rooms[from] ?? open, rooms[to] ?? open, amount)];
+    const close = ramp(progress, 0.42, 0.6) * (1 - ramp(progress, 0.74, 0.95));
+    return [blendShots(blendShots(near, far, amount), FOLD, close), blendRooms(rooms[from] ?? open, rooms[to] ?? open, amount)];
 };
 
 /** Everything the page shows at one scroll position and one moment, as plain data. */

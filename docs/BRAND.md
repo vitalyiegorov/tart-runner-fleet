@@ -92,6 +92,36 @@ All three SVGs were rasterized locally with `rsvg-convert` and visually
 inspected, including the mark at 16px and 512px and both background variants.
 PNG renders are disposable verification files, not shipped assets.
 
+## The landing page
+
+[unyoke.dev](https://unyoke.dev) (`apps/landing`) tells the product as **paper
+machines**. The host is a slab topped with a cutting mat ruled 12 CPU by 24 GiB.
+A job is a sheet of paper that folds into a box whose footprint is its runner
+label, lights up while it runs, and burns away when it is deleted.
+
+The picture has to stay true to the scheduler:
+
+- One square of the mat is one CPU by two GiB. Boxes stand corner to corner, so
+  both rulers read the sums that admission compares. Never tile the area.
+- Shapes in the story come from the label table in the README. The host is
+  illustrative, and the playable queue is a demonstration, not `fleet` itself.
+- A running job strikes off its whole row and column, because nothing else can
+  use them. What is left clean is the largest shape that still fits.
+- One size runs through the page: the reader sets it in the label scene, and the
+  boxes, the queue and the line they copy at the end all follow it.
+- Printing the page prints that box as a net to cut out and fold, and nothing else.
+- Without fresh evidence the mat goes grey, nothing starts and nothing burns.
+
+| Token | Day | Night | Use |
+| --- | --- | --- | --- |
+| Ground | `#E9F0EC` | `#0A1515` | The table. Chalk is one step darker by day, so white paper stands out. |
+| Lantern | `#A34A00` | `#FFB765` | The last step of a runner's life, and a lost signal. Never a call to action. |
+
+Headlines use [Bricolage Grotesque](../apps/landing/src/fonts/OFL.txt) (SIL Open
+Font License), shipped with the page; body text stays Geist. The brand SVGs still
+depend on no font. Readers without WebGL 2, without a GPU, without scripts or
+with reduced motion get printed scenes and the same words.
+
 ## Scope and evidence
 
 The README introduction describes multi-node Tart and Podman execution, a LAN

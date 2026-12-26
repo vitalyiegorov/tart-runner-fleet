@@ -22,7 +22,7 @@ interface Loop {
 }
 
 const MAX_RATIO = 2;
-const MIN_RATIO = 1;
+const MIN_RATIO = 1.5;
 const SLOW_FRAME = 0.024;
 const SLOW_LIMIT = 30;
 const QUEUE_FROM = 5.35;
@@ -121,7 +121,7 @@ export const runStory = (options: StoryOptions) => {
     const pace = (delta: number) => {
         slow = delta > SLOW_FRAME ? slow + 1 : Math.max(0, slow - 1);
         if (slow > SLOW_LIMIT && ratio > MIN_RATIO) {
-            ratio = Math.max(MIN_RATIO, ratio * 0.8);
+            ratio = Math.max(Math.min(window.devicePixelRatio, MIN_RATIO), ratio * 0.8);
             slow = 0;
             resize();
         }

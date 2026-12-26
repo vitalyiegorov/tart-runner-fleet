@@ -12,6 +12,7 @@ export const MotionSwitch = () => {
             className="motion-switch size-11 place-items-center hover:text-accent-text"
             aria-pressed={isPaused}
             aria-label="Pause the animation"
+            title={isPaused ? 'Play' : 'Pause'}
             onClick={() => {
                 document.documentElement.toggleAttribute('data-paused', !isPaused);
                 setIsPaused(!isPaused);

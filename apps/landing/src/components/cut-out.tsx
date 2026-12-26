@@ -1,0 +1,108 @@
+'use client';
+
+import type { Shape } from '@/stage/shapes';
+
+import { MARK_BAR, MARK_U } from '@/components/brand';
+import { useReading } from '@/lib/use-reading';
+import { boxHeight } from '@/stage/job';
+import { GIB_PER_UNIT } from '@/stage/shapes';
+
+/** The printable area of an A4 page on its side with a 12 mm margin, less the line of text under the net. */
+const PAGE = { width: 273, height: 172 };
+const TAB = 9;
+
+interface Panel {
+    readonly key: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+}
+
+/** A cross like the one in the story: the lid in the middle, a wall on each edge, the base beyond the far wall. */
+const layOut = (shape: Shape) => {
+    const box = { width: shape.cpu, height: boxHeight(shape), depth: shape.memory / GIB_PER_UNIT };
+    const across = box.width * 2 + box.height * 2;
+    const scale = Math.min((PAGE.width - 2 * TAB) / across, (PAGE.height - 2 * TAB) / (box.depth + 2 * box.height));
+    const [width, height, depth] = [box.width * scale, box.height * scale, box.depth * scale];
+    const left = (PAGE.width - across * scale) / 2;
+    const top = (PAGE.height - depth - 2 * height) / 2;
+    const middle = left + height;
+    const lid: Panel = { key: 'lid', x: middle, y: top + height, width, height: depth };
+    const walls: readonly Panel[] = [
+        { key: 'left', x: left, y: lid.y, width: height, height: depth },
+        { key: 'right', x: middle + width, y: lid.y, width: height, height: depth },
+        { key: 'back', x: middle, y: top, width, height },
+        { key: 'front', x: middle, y: lid.y + depth, width, height }
+    ];
+    const base: Panel = { key: 'base', x: middle + width + height, y: lid.y, width, height: depth };
+    return { lid, walls, base };
+};
+
+/** Glue tabs: on both ends of the front and back walls, and on the three open edges of the base. */
+const tabsOf = (walls: readonly Panel[], base: Panel): readonly string[] => [
+    ...walls.slice(2).flatMap(({ x, y, width, height }) => {
+        const slope = Math.min(TAB, height / 3);
+        return [
+            `M${x} ${y}l${-TAB} ${slope}v${height - 2 * slope}l${TAB} ${slope}z`,
+            `M${x + width} ${y}l${TAB} ${slope}v${height - 2 * slope}l${-TAB} ${slope}z`
+        ];
+    }),
+    `M${base.x} ${base.y}l${TAB / 2} ${-TAB}h${base.width - TAB}l${TAB / 2} ${TAB}z`,
+    `M${base.x} ${base.y + base.height}l${TAB / 2} ${TAB}h${base.width - TAB}l${TAB / 2} ${-TAB}z`,
+    `M${base.x + base.width} ${base.y}l${TAB} ${TAB / 2}v${base.height - TAB}l${-TAB} ${TAB / 2}z`
+];
+
+/** Where paper bends instead of parting: around the lid, between the last wall and the base, and at the root of each tab. */
+const foldsOf = (lid: Panel, walls: readonly Panel[], base: Panel): string =>
+    [
+        `M${lid.x} ${lid.y}h${lid.width}v${lid.height}h${-lid.width}z`,
+        ...walls.slice(2).map(({ x, y, width, height }) => `M${x} ${y}v${height}M${x + width} ${y}v${height}`),
+        `M${base.x} ${base.y}h${base.width}v${base.height}h${-base.width}z`
+    ].join('');
+
+/** Only on paper: the reader's box as a net to cut out, fold and glue. */
+export const CutOut = () => {
+    const { draft } = useReading();
+    const { lid, walls, base } = layOut(draft);
+    const centre = lid.x + lid.width / 2;
+    const size = Math.min(lid.width * 0.3, lid.height * 0.4);
+    const mark = Math.min(base.width, base.height) * 0.5;
+
+    return (
+        <div className="cut-out" aria-hidden="true">
+            <svg viewBox={`0 0 ${PAGE.width} ${PAGE.height}`}>
+                {tabsOf(walls, base).map(tab => (
+                    <path key={tab} d={tab} className="cut-out-tab" />
+                ))}
+                {[lid, ...walls, base].map(({ key, ...panel }) => (
+                    <rect key={key} {...panel} className="cut-out-panel" />
+                ))}
+                <path d={foldsOf(lid, walls, base)} className="cut-out-crease" />
+                <path d={foldsOf(lid, walls, base)} className="cut-out-fold" />
+                <text x={centre} y={lid.y + lid.height / 2} fontSize={size} className="cut-out-name">
+                    {draft.name}
+                </text>
+                <text x={centre} y={lid.y + lid.height / 2 + size * 0.75} fontSize={size * 0.2} className="cut-out-line">
+                    {draft.cpu} CPU · {draft.memory} GiB
+                </text>
+                {walls.slice(2).map(wall => (
+                    <text
+                        key={wall.key}
+                        x={centre}
+                        y={wall.y + wall.height / 2}
+                        fontSize={Math.min(wall.width / 14, wall.height * 0.3)}
+                        className="cut-out-line"
+                    >
+                        {draft.label}
+                    </text>
+                ))}
+                <path
+                    d={`${MARK_U} ${MARK_BAR}`}
+                    transform={`translate(${base.x + (base.width - mark) / 2} ${base.y + (base.height - mark) / 2}) scale(${mark / 64})`}
+                />
+            </svg>
+            <p>Cut along the solid lines, fold along the dashed ones, glue the tabs. Runs until you throw it away. unyoke.dev</p>
+        </div>
+    );
+};

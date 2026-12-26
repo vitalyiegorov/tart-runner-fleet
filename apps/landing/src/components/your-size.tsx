@@ -85,17 +85,34 @@ export const YourLine = () => {
         setCopied(line);
     };
     return (
-        <div className="your-line">
+        <div className="your-line" data-copied={copied === line ? '' : undefined}>
             <RunsOn shape={draft} />
             <button
                 type="button"
-                className="link-line"
+                className="your-line-copy"
                 onClick={() => {
                     void copy();
                 }}
             >
-                <span aria-live="polite">{copied === line ? 'Copied' : 'Copy your line'}</span>
+                <span aria-live="polite">{copied === line ? 'Copied' : 'Copy'}</span>
+                <span className="sr-only"> your line</span>
             </button>
         </div>
+    );
+};
+
+/** Prints `CutOut`, the only thing the page puts on paper. */
+export const PrintBox = () => {
+    const { draft } = useReading();
+    return (
+        <button
+            type="button"
+            className="closing-link py-3"
+            onClick={() => {
+                window.print();
+            }}
+        >
+            Print your {draft.name} box to fold
+        </button>
     );
 };

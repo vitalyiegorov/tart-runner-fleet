@@ -151,8 +151,8 @@
             animation-range:
                 entry 40% entry 100%,
                 exit 0% exit 60%,
-                entry 47% entry 62%,
-                exit 35% exit 50%;
+                entry 48% entry 57%,
+                exit 39% exit 48%;
         }
 
         .story[data-live] .scene-hero .scene-copy {
@@ -191,10 +191,7 @@
     .scene .runs-on {
         margin-top: 0.35rem;
         padding-block: 0.15rem;
-    }
-
-    .scene .runs-on-pool {
-        display: none;
+        font-size: 0.75rem;
     }
 
     .scene .steppers,
@@ -215,7 +212,12 @@
     }
 
     .scene .queue-gauges {
-        display: none;
+        margin-top: 0.25rem;
+        font-size: 0.8125rem;
+    }
+
+    .scene .queue-status {
+        margin-top: 0.25rem;
     }
 
     .queue-status {
@@ -245,7 +247,7 @@
 
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
     .story[data-live] .steps li:not([data-done]) {
-        opacity: 0.5;
+        color: var(--fg-subtle);
     }
 }
 
@@ -256,8 +258,8 @@
     width: 100%;
     aspect-ratio: 4 / 3;
     mask:
-        linear-gradient(90deg, transparent, #000 8% 92%, transparent) intersect,
-        linear-gradient(transparent, #000 8% 92%, transparent);
+        linear-gradient(90deg, transparent, #000 5% 95%, transparent) intersect,
+        linear-gradient(transparent, #000 5% 98%, transparent);
 }
 
 .still span {
@@ -422,6 +424,18 @@ body:has(.story[data-live]) .motion-switch {
     font-weight: 500;
 }
 
+.queue-state {
+    margin-left: auto;
+    margin-right: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    color: var(--lantern);
+}
+
+.queue-probe[aria-checked='true'] .queue-state {
+    color: var(--accent-text);
+}
+
 .queue-track {
     width: 2.75rem;
     height: 1.5rem;
@@ -474,6 +488,13 @@ body:has(.story[data-live]) .motion-switch {
     max-width: 34rem;
     mask: none;
     aspect-ratio: 1;
+}
+
+/* This plan takes over from a print while the reader may be pressing a stepper further down, so it keeps the print's frame. */
+.story[data-still] .scene-label .plan {
+    max-width: none;
+    aspect-ratio: 4 / 3;
+    min-height: 0;
 }
 
 .plan-mat {

@@ -1,3 +1,4 @@
+import { clamp } from './ease';
 import { MAX_BOXES } from './gl/shader-light';
 
 import type { Pose } from './job';
@@ -10,7 +11,8 @@ export const pack = (poses: readonly Pose[], labels: Labels) => {
     const states = new Float32Array(MAX_BOXES * 4);
     poses.slice(0, MAX_BOXES).forEach((pose, index) => {
         const gone = 1 - pose.burn;
-        const onMat = Math.max(0, 1 - Math.max(pose.y, 0) / 2.4);
+        /* Its room is taken the moment it is called, and all of it once it stands. */
+        const onMat = Math.max(0.45 * clamp((5.2 - pose.y) / 2.4), 1 - Math.max(pose.y, 0) / 2.4);
         instances.set(
             [
                 pose.x,

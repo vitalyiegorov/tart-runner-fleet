@@ -9,7 +9,7 @@ import { MAX_WAITING, missing } from '@/stage/playground';
 import { HOST } from '@/stage/shapes';
 
 const explain = (reading: Reading): string => {
-    const { verdict, next, draft, isProbeFresh } = reading;
+    const { verdict, next, making, draft, isProbeFresh } = reading;
     if (!isProbeFresh) {
         return 'The host went quiet. Running jobs carry on, but nothing new starts and nothing is deleted.';
     }
@@ -18,8 +18,8 @@ const explain = (reading: Reading): string => {
         const wait = need === '' ? `The ${next.name} job is next.` : `The ${next.name} job waits for ${need}.`;
         return verdict === 'aged' ? `${wait} Nothing may overtake it now.` : wait;
     }
-    if (verdict === 'starting') {
-        return 'A machine is being made for this job.';
+    if (making !== undefined) {
+        return `A machine is being made for ${making.name}.`;
     }
     const need = missing(reading, draft);
     return need === '' ? `There is room for ${draft.name}. It would start at once.` : `${draft.name} would have to wait for ${need}.`;
@@ -44,6 +44,9 @@ export const QueueDemo = () => {
                 </button>
                 <button type="button" role="switch" aria-checked={isProbeFresh} className="queue-probe" onClick={playground.toggleProbe}>
                     Host signal
+                    <span aria-hidden="true" className="queue-state">
+                        {isProbeFresh ? 'live' : 'lost'}
+                    </span>
                     <span aria-hidden="true" className="queue-track">
                         <span className="queue-knob" />
                     </span>

@@ -1,3 +1,5 @@
+import { HOST } from '@/stage/shapes';
+
 const rows = [
     { topic: 'Compute', rented: 'Metered runner minutes', owned: 'Macs and Linux machines you already have' },
     { topic: 'Sizes', rented: 'The provider’s list', owned: 'Any CPU and memory shape you declare' },
@@ -6,12 +8,20 @@ const rows = [
     { topic: 'Upkeep', rented: 'Theirs', owned: 'Yours: power, disks and capacity' }
 ];
 
+/** The mat's CPU ruler, seen from straight above. */
+const marks = Array.from({ length: HOST.cpu }, (_, index) => index + 1);
+
 /** Rented against owned, including the part that gets harder. */
 export const Trade = () => (
-    <section aria-labelledby="trade" className="trade py-24 sm:py-36">
+    <section aria-labelledby="trade" className="trade pb-20 sm:pb-24">
+        <ol className="trade-ruler" aria-hidden="true">
+            {marks.map(mark => (
+                <li key={mark}>{mark}</li>
+            ))}
+        </ol>
         <div className="sheet-wrap">
-            <h2 id="trade" className="sheet-title max-w-[15ch]">
-                Your hardware. The same GitHub Actions.
+            <h2 id="trade" className="sheet-title">
+                Your hardware. <span className="inline-block">The same GitHub Actions.</span>
             </h2>
             <table className="trade-table">
                 <caption className="sr-only">Hosted runners compared with Unyoke on your own hardware</caption>

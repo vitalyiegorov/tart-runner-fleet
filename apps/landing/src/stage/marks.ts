@@ -56,14 +56,15 @@ export const drawMarks = (poses: readonly Pose[], { shape, show }: Wish, night: 
         mix(AMBER_DAY[1], AMBER_NIGHT[1], night),
         mix(AMBER_DAY[2], AMBER_NIGHT[2], night)
     ] as const;
-    const shared = { ...corner, ink: 1 - airborne(poses), free: [room.cpu, room.units] as const };
+    const ink = 1 - airborne(poses);
+    const shared = { ...corner, ink, free: [room.cpu, room.units] as const };
     const free: Mark = {
         ...shared,
         width: room.cpu,
         depth: room.units,
-        tone: [...CHALK, show],
+        tone: [...CHALK, show * ink],
         sheet: freeSheet(Math.round(cpu), Math.round(units * GIB_PER_UNIT))
     };
-    const wish: Mark = { ...shared, width: shape.cpu, depth, tone: [...(doesFit ? MINT : amber), show], sheet: null };
+    const wish: Mark = { ...shared, width: shape.cpu, depth, tone: [...(doesFit ? MINT : amber), show * ink], sheet: null };
     return cpu > 0.5 && units > 0.5 ? [free, wish] : [];
 };
