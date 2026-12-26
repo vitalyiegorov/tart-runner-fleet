@@ -27,7 +27,7 @@ export default defineConfig({
         {
             name: 'mobile',
             /* Pure logic, the same on every screen. */
-            testIgnore: 'scheduler.spec.ts',
+            testIgnore: ['scheduler.spec.ts', 'sharpness.spec.ts'],
             use: {
                 ...devices['Desktop Chrome'],
                 viewport: { width: 390, height: 844 },

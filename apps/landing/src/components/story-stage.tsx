@@ -8,6 +8,32 @@ import { playground } from '@/lib/demo';
 import { LIVE, PRINTS_EVENT } from '@/lib/wait';
 import { isSeen } from '@/stage/hang';
 
+/**
+ * The words of every scene stand in the window all along, most of them faded out. A control among those would
+ * take the focus unseen, so its scene comes back on stage. Not when the window hands the focus back to where it
+ * was: that reader has scrolled on.
+ */
+const revealFocus = (signal: AbortSignal) => {
+    let left: EventTarget | null = null;
+    document.addEventListener(
+        'focusout',
+        ({ target }) => {
+            left = document.hasFocus() ? null : target;
+        },
+        { signal }
+    );
+    document.addEventListener(
+        'focusin',
+        ({ target }) => {
+            const copy = target instanceof Element && target.matches(':focus-visible') ? target.closest('.scene-copy') : null;
+            if (target !== left && copy !== null && getComputedStyle(copy).opacity !== '1') {
+                copy.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
+            }
+        },
+        { signal }
+    );
+};
+
 const PULSE = 0.25;
 
 /** Keeps the queue moving, while it is in sight, for readers who see the printed scenes instead of the live one. */
@@ -52,6 +78,7 @@ const goLive = (stage: HTMLElement, { story, closing }: Places, page: AbortSigna
             runStory({ story, closing, canvas, playground, signal });
         }
     };
+    revealFocus(signal);
     story.addEventListener(PRINTS_EVENT, showPrints, { signal });
     canvas.addEventListener('webglcontextlost', giveUp, { signal });
     const welcome = window.matchMedia(LIVE);

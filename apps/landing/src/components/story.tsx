@@ -28,40 +28,44 @@ interface SceneProps {
 
 const Scene = ({ name, title, still, children }: SceneProps) => (
     <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`}>
-        <div className="scene-hold">
-            <div className="scene-copy" data-copy>
-                <h2 id={`${name}-title`} className="scene-title">
-                    {title}
-                </h2>
-                {children}
+        <div className="scene-track">
+            <div className="scene-hold">
+                <div className="scene-copy" data-copy>
+                    <h2 id={`${name}-title`} className="scene-title">
+                        {title}
+                    </h2>
+                    {children}
+                </div>
+                {still ?? <Still name={name} />}
             </div>
-            {still ?? <Still name={name} />}
         </div>
     </section>
 );
 
 const Hero = () => (
     <section id="top" aria-labelledby="hero" data-scene="hero" className="scene scene-hero">
-        <div className="scene-hold">
-            <div className="scene-copy" data-copy>
-                <h1 id="hero" className="scene-title scene-title-hero">
-                    <span>CI/CD,</span> <span>on your</span> <span>own terms.</span>
-                </h1>
-                <p className="scene-body">
-                    Run your GitHub Actions jobs on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its
-                    label and deleted when it finishes.
-                </p>
-                <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
-                    <a href={site.repository} className="button-solid">
-                        <GitHubIcon />
-                        View on GitHub
-                    </a>
-                    <a href="#queue" className="link-line">
-                        Try the scheduler
-                    </a>
+        <div className="scene-track">
+            <div className="scene-hold">
+                <div className="scene-copy" data-copy>
+                    <h1 id="hero" className="scene-title scene-title-hero">
+                        <span>CI/CD,</span> <span>on your</span> <span>own terms.</span>
+                    </h1>
+                    <p className="scene-body">
+                        Run your GitHub Actions jobs on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its
+                        label and deleted when it finishes.
+                    </p>
+                    <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
+                        <a href={site.repository} className="button-solid">
+                            <GitHubIcon />
+                            View on GitHub
+                        </a>
+                        <a href="#queue" className="link-line">
+                            Try the scheduler
+                        </a>
+                    </div>
                 </div>
+                <Still name="hero" />
             </div>
-            <Still name="hero" />
         </div>
     </section>
 );

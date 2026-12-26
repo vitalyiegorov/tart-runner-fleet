@@ -189,8 +189,18 @@
         }
     }
 
+    @keyframes beyond-closing {
+        from,
+        to {
+            background: var(--closing);
+        }
+    }
+
+    /* Safari fills the room under its lower bar, past the end of the page, with the colour of the body. */
     body {
         timeline-scope: --trade, --closing;
+        animation: beyond-closing 1ms linear;
+        animation-timeline: --closing;
     }
 
     .site-header {
