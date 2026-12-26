@@ -1,0 +1,269 @@
+/* The page after the story: a printed sheet laid over the table. */
+.sheet {
+    position: relative;
+    z-index: 1;
+    border-top: 2px dashed var(--line-strong);
+    background: var(--bg);
+}
+
+.sheet-title {
+    font-family: var(--font-display);
+    font-size: clamp(2.25rem, 1.2rem + 4.4vw, 5rem);
+    font-weight: 700;
+    font-variation-settings: 'opsz' 96;
+    line-height: 0.95;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+}
+
+.sheet-wrap {
+    margin-inline: auto;
+    max-width: 90rem;
+    padding-inline: max(1.25rem, 3vw);
+}
+
+/* The four steps are the four walls of an unfolded box, with their glue tabs. */
+.net {
+    display: grid;
+    border: 1.5px solid var(--fg);
+    background: var(--surface);
+}
+
+.net > li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.75rem 1.5rem;
+}
+
+.net > li + li {
+    border-top: 1.5px dashed var(--line-strong);
+}
+
+@media (min-width: 900px) {
+    .net {
+        grid-template-columns: repeat(4, 1fr);
+        margin-block: 3.25rem;
+    }
+
+    .net > li {
+        min-height: 22rem;
+        padding: 2rem 1.75rem;
+    }
+
+    .net > li + li {
+        border-top: 0;
+        border-left: 1.5px dashed var(--line-strong);
+    }
+
+    .net > li::before,
+    .net > li:nth-child(2)::after {
+        content: '';
+        position: absolute;
+        inset: auto 0 100%;
+        height: 2.75rem;
+        background: var(--fg);
+        clip-path: polygon(0 100%, 9% 0, 91% 0, 100% 100%, calc(100% - 2px) 100%, calc(91% - 1px) 1.5px, calc(9% + 1px) 1.5px, 2px 100%);
+    }
+
+    .net > li:nth-child(even)::before {
+        inset: 100% 0 auto;
+        scale: 1 -1;
+    }
+
+    .net > li:nth-child(2)::after {
+        display: none;
+    }
+}
+
+.promise {
+    display: grid;
+    gap: 0.5rem 2rem;
+    padding-block: 1.75rem;
+    border-bottom: 1.5px solid var(--line);
+    transition: background 160ms ease-out;
+}
+
+.promise-number {
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--accent-text);
+    font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+    .promise {
+        grid-template-columns: 15rem 1fr 1fr;
+        align-items: center;
+        padding-block: 2.125rem;
+    }
+
+    .promise-number {
+        font-size: 3.75rem;
+        line-height: 1;
+        letter-spacing: -0.04em;
+    }
+}
+
+@media (hover: hover) {
+    .promise:hover {
+        background: linear-gradient(90deg, transparent, var(--accent-soft) 12% 88%, transparent);
+    }
+}
+
+.promise-kind {
+    margin-right: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--fg-muted);
+}
+
+/* The cutting mat again, flat this time, in both themes. */
+.trade {
+    --mat-line: rgb(214 240 228 / 0.13);
+    background-color: #004d3e;
+    background-image:
+        linear-gradient(to right, var(--mat-line) 1px, transparent 1px), linear-gradient(to bottom, var(--mat-line) 1px, transparent 1px);
+    background-size: 3rem 3rem;
+    background-position: center top;
+    color: #f3f8f5;
+}
+
+.trade-table {
+    width: 100%;
+    margin-top: 4rem;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 1.0625rem;
+}
+
+.trade-table :is(th, td) {
+    padding: 1.35rem 1.5rem 1.35rem 0;
+    vertical-align: top;
+    font-weight: 400;
+}
+
+.trade-table tr {
+    border-bottom: 1.5px dashed rgb(214 240 228 / 0.4);
+}
+
+.trade-table tbody :is(th, td:first-of-type),
+.trade-table thead th:nth-child(2) {
+    color: #b9dccf;
+}
+
+.trade-table thead th {
+    font-family: var(--font-display);
+    font-size: 1.375rem;
+    font-weight: 600;
+}
+
+.trade-table tbody td:last-child {
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+@media (max-width: 899px) {
+    .trade-table thead {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+
+    .trade-table tr {
+        display: grid;
+        padding-block: 1.25rem;
+    }
+
+    .trade-table tbody :is(th, td) {
+        padding: 0;
+    }
+
+    .trade-table tbody td:first-of-type {
+        margin-top: 0.35rem;
+        text-decoration: line-through;
+        text-decoration-color: rgb(214 240 228 / 0.55);
+    }
+}
+
+.closing {
+    position: relative;
+    z-index: 1;
+    overflow: clip;
+    background: #52d6b3;
+    color: #0a2320;
+}
+
+.closing-grid {
+    display: grid;
+    gap: 3rem;
+    padding-top: 5rem;
+    padding-bottom: 1.5rem;
+}
+
+.closing-button {
+    display: inline-flex;
+    min-height: 3.5rem;
+    align-items: center;
+    gap: 0.625rem;
+    margin-top: 2.25rem;
+    padding-inline: 1.5rem;
+    background: #0a2320;
+    color: #f3f8f5;
+    font-weight: 600;
+}
+
+.closing-button:hover {
+    background: #00564a;
+}
+
+.closing-mark {
+    width: min(100%, 34rem);
+    justify-self: end;
+}
+
+.closing-small {
+    display: grid;
+    gap: 0.75rem;
+    font-size: 0.9375rem;
+}
+
+@media (min-width: 900px) {
+    .closing-grid {
+        grid-template-columns: 1fr 1fr;
+        align-items: center;
+        padding-top: 7rem;
+    }
+
+    .closing-small {
+        grid-column: 1 / -1;
+        grid-template-columns: 1fr 1fr;
+        align-items: center;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+        @keyframes unhitch {
+            from {
+                translate: 0 8px;
+            }
+
+            to {
+                translate: 1.5px -5px;
+                rotate: 7deg;
+            }
+        }
+
+        .closing-bar {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: unhitch linear both;
+            animation-timeline: view(block);
+            animation-range: entry 100% cover 62%;
+        }
+    }
+}

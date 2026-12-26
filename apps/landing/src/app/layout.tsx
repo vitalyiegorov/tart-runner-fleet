@@ -1,12 +1,21 @@
 import { GeistMono } from 'geist/font/mono';
 import { GeistSans } from 'geist/font/sans';
+import localFont from 'next/font/local';
 
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 
 import { site } from '@/lib/site';
+import { THEME_SCRIPT } from '@/lib/theme';
 
 import './globals.css';
+
+const bricolage = localFont({
+    src: '../fonts/bricolage-grotesque.woff2',
+    variable: '--font-bricolage',
+    weight: '200 800',
+    display: 'swap'
+});
 
 export const metadata: Metadata = {
     metadataBase: site.url,
@@ -44,7 +53,6 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-    colorScheme: 'dark light',
     themeColor: [
         { media: '(prefers-color-scheme: dark)', color: '#0a1515' },
         { media: '(prefers-color-scheme: light)', color: '#f3f8f5' }
@@ -52,7 +60,10 @@ export const viewport: Viewport = {
 };
 
 const RootLayout = ({ children }: Readonly<{ children: ReactNode }>) => (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${bricolage.variable}`} suppressHydrationWarning>
+        <head>
+            <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        </head>
         <body className="min-h-dvh font-sans">
             <a
                 href="#main"

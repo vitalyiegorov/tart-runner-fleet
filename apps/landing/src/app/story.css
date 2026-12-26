@@ -1,0 +1,307 @@
+/* The scroll story: one picture behind the words, native scrolling only. */
+.story {
+    position: relative;
+    isolation: isolate;
+    margin-top: -4.5rem;
+}
+
+.story-stage {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+
+.story-stage canvas {
+    position: sticky;
+    top: 0;
+    display: block;
+    width: 100%;
+    height: 100lvh;
+    opacity: 0;
+    transition: opacity 600ms ease-out;
+}
+
+.story[data-live] canvas {
+    opacity: 1;
+}
+
+.scene {
+    position: relative;
+    height: 185lvh;
+}
+
+.scene-hero {
+    height: 118lvh;
+}
+
+.scene-hold {
+    position: sticky;
+    top: 0;
+    display: flex;
+    height: 100svh;
+    align-items: flex-end;
+    padding: 5.5rem 1.25rem 1.75rem;
+}
+
+.scene-copy {
+    width: 100%;
+    max-width: 34rem;
+}
+
+.scene-title {
+    font-family: var(--font-display);
+    font-size: clamp(2.5rem, 1.45rem + 3.6vw, 5rem);
+    font-weight: 700;
+    font-variation-settings: 'opsz' 96;
+    line-height: 0.94;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+}
+
+.scene-title-hero {
+    font-size: clamp(3.1rem, 1.6rem + 6vw, 7.5rem);
+    line-height: 0.88;
+}
+
+.scene-body {
+    margin-top: 1rem;
+    max-width: 30rem;
+    color: var(--fg-muted);
+    font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.3125rem);
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.scene-body code,
+.sheet-body code {
+    color: var(--fg);
+    font-size: 0.88em;
+    white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+    .scene-hold {
+        align-items: center;
+        padding: 5rem max(3vw, calc(50vw - 45rem)) 3rem;
+    }
+
+    .scene-copy {
+        width: 38%;
+        max-width: 37rem;
+    }
+
+    .scene-end .scene-hold {
+        justify-content: flex-end;
+    }
+}
+
+/* Words arrive and leave with the scroll, on the compositor. */
+@media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+        @keyframes scene-in {
+            from {
+                opacity: 0;
+                translate: 0 3rem;
+            }
+        }
+
+        @keyframes scene-out {
+            to {
+                opacity: 0;
+                translate: 0 -3rem;
+            }
+        }
+
+        .story[data-live] .scene {
+            view-timeline: --scene block;
+        }
+
+        .story[data-live] .scene-copy {
+            animation:
+                scene-in linear both,
+                scene-out linear forwards;
+            animation-timeline: --scene, --scene;
+            animation-range:
+                entry 58% entry 96%,
+                exit 4% exit 42%;
+        }
+
+        .story[data-live] .scene-hero .scene-copy {
+            animation-name: none, scene-out;
+        }
+
+        .story[data-live] .scene-queue .scene-copy {
+            animation-name: scene-in, none;
+        }
+    }
+}
+
+.steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+    margin-top: 1.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.9375rem;
+    color: var(--fg);
+}
+
+.steps li:not(:last-child)::after {
+    content: '→';
+    margin-left: 0.5rem;
+    color: var(--line-strong);
+}
+
+.steps li:last-child {
+    color: var(--lantern);
+}
+
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .story[data-live] .steps li:not([data-done]) {
+        opacity: 0.5;
+    }
+}
+
+/* Stills stand in for the live picture: no script, no WebGL 2, or reduced motion. */
+.still {
+    display: none;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+}
+
+.still span {
+    display: none;
+    height: 100%;
+    background: center / contain no-repeat;
+}
+
+.still .still-day {
+    display: block;
+}
+
+:root[data-theme='dark'] .still-day {
+    display: none;
+}
+
+:root[data-theme='dark'] .still .still-night {
+    display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) .still-day {
+        display: none;
+    }
+
+    :root:not([data-theme='light']) .still .still-night {
+        display: block;
+    }
+}
+
+.story[data-still] .still {
+    display: block;
+}
+
+.story[data-still] .story-stage {
+    display: none;
+}
+
+.story[data-still] .scene,
+.story[data-still] .scene-hold {
+    height: auto;
+    position: static;
+}
+
+.story[data-still] .scene-hold {
+    flex-direction: column-reverse;
+    gap: 1.5rem;
+}
+
+@media (min-width: 900px) {
+    .story[data-still] .scene-hold {
+        flex-direction: row;
+        justify-content: space-between;
+    }
+
+    .story[data-still] .scene-end .scene-hold {
+        flex-direction: row-reverse;
+    }
+
+    .story[data-still] .still {
+        width: 56%;
+    }
+}
+
+.story-pause {
+    position: fixed;
+    top: 4.75rem;
+    right: max(1.25rem, 3vw, calc(50vw - 45rem + 3vw));
+    z-index: 5;
+    display: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--fg);
+}
+
+.story[data-live] .story-pause {
+    display: grid;
+}
+
+.queue-job {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    aspect-ratio: 1 / 0.82;
+    padding: 0.5rem 0.65rem;
+    border: 1.5px solid var(--fg);
+    background: var(--surface);
+    text-align: left;
+    transition:
+        translate 140ms ease-out,
+        box-shadow 140ms ease-out;
+}
+
+@media (hover: hover) {
+    .queue-job:hover {
+        translate: -3px -3px;
+        box-shadow: 3px 3px 0 var(--accent);
+    }
+}
+
+.queue-job:active {
+    translate: 0 0;
+    box-shadow: none;
+}
+
+.queue fieldset:disabled .queue-job {
+    opacity: 0.45;
+}
+
+.queue-probe {
+    display: flex;
+    width: 100%;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.75rem;
+    padding-inline: 0.85rem;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    font-weight: 500;
+}
+
+.queue-lamp {
+    width: 2.25rem;
+    height: 0.6rem;
+    border-radius: 1rem;
+    background: var(--line-strong);
+}
+
+.queue-probe[aria-checked='true'] .queue-lamp {
+    background: var(--accent);
+    box-shadow: 0 0 0.8rem var(--accent);
+}

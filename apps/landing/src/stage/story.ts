@@ -1,0 +1,149 @@
+import { compose } from './compose';
+import { DARK, advanceGaze, createGaze } from './gaze';
+import { measureStory, progressAt } from './measure';
+import { createStage } from './stage';
+import { storyStep } from './story-clock';
+
+import type { Gaze } from './gaze';
+import type { Playground } from './playground';
+
+export interface StoryOptions {
+    readonly story: HTMLElement;
+    readonly canvas: HTMLCanvasElement;
+    readonly playground: Playground;
+    readonly signal: AbortSignal;
+}
+
+export interface StoryControls {
+    readonly pause: (isPaused: boolean) => void;
+}
+
+interface Loop {
+    readonly wake: () => void;
+    readonly rest: () => void;
+    readonly refit: () => void;
+}
+
+const MAX_RATIO = 2;
+const MIN_RATIO = 1;
+const SLOW_FRAME = 0.024;
+const SLOW_LIMIT = 30;
+const QUEUE_FROM = 5.4;
+
+/** Ticks off the steps of a runner's life that have happened by now. */
+const markSteps = (steps: readonly Element[], progress: number) => {
+    const done = storyStep(progress);
+    steps.forEach((step, index) => {
+        step.toggleAttribute('data-done', index <= done);
+    });
+};
+
+/** Wires the loop to what can start, stop or resize it. */
+const listen = ({ story, canvas, signal }: StoryOptions, { wake, rest, refit }: Loop) => {
+    const sizes = new ResizeObserver(refit);
+    const sight = new IntersectionObserver(entries => {
+        if (entries.at(-1)?.isIntersecting === false) {
+            rest();
+        } else {
+            wake();
+        }
+    });
+    const theme = new MutationObserver(wake);
+    sizes.observe(canvas);
+    sizes.observe(story);
+    sight.observe(story);
+    theme.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    window.addEventListener('scroll', wake, { passive: true, signal });
+    window.matchMedia(DARK).addEventListener('change', wake, { signal });
+    document.addEventListener('visibilitychange', wake, { signal });
+    signal.addEventListener('abort', () => {
+        rest();
+        sizes.disconnect();
+        sight.disconnect();
+        theme.disconnect();
+    });
+};
+
+const followPointer = (gaze: Gaze, signal: AbortSignal, isPaused: () => boolean) => {
+    window.addEventListener(
+        'pointermove',
+        event => {
+            if (event.pointerType === 'mouse' && !isPaused()) {
+                gaze.aimed = [(event.clientX / window.innerWidth) * 2 - 1, (event.clientY / window.innerHeight) * 2 - 1];
+            }
+        },
+        { passive: true, signal }
+    );
+};
+
+export const runStory = (options: StoryOptions): StoryControls => {
+    const { story, canvas, playground, signal } = options;
+    const stage = createStage(canvas);
+    const steps = [...story.querySelectorAll('.steps li')];
+    const gaze = createGaze();
+    let measure = measureStory(story, canvas.clientHeight);
+    let ratio = Math.min(window.devicePixelRatio, MAX_RATIO);
+    let frame = 0;
+    let last = 0;
+    let slow = 0;
+    let seconds = 0;
+    let isPaused = false;
+
+    const draw = () => {
+        const queue = gaze.progress > QUEUE_FROM ? playground.tick(seconds) : [];
+        markSteps(steps, gaze.progress);
+        stage.draw(compose({ ...gaze, seconds, queue, measure, aspect: canvas.clientWidth / canvas.clientHeight }));
+    };
+    const resize = () => {
+        stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
+    };
+    const pace = (delta: number) => {
+        slow = delta > SLOW_FRAME ? slow + 1 : Math.max(0, slow - 1);
+        if (slow > SLOW_LIMIT && ratio > MIN_RATIO) {
+            ratio = Math.max(MIN_RATIO, ratio * 0.8);
+            slow = 0;
+            resize();
+        }
+    };
+    const tick = (now: number) => {
+        const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
+        last = now;
+        pace(delta);
+        seconds += isPaused ? 0 : delta;
+        const hasArrived = advanceGaze(gaze, { stops: measure.stops, playground, delta });
+        draw();
+        frame = isPaused && hasArrived ? 0 : requestAnimationFrame(tick);
+    };
+    const wake = () => {
+        const box = story.getBoundingClientRect();
+        if (frame === 0 && box.bottom > 0 && box.top < window.innerHeight) {
+            last = performance.now();
+            frame = requestAnimationFrame(tick);
+        }
+    };
+    const rest = () => {
+        cancelAnimationFrame(frame);
+        frame = 0;
+    };
+    const refit = () => {
+        measure = measureStory(story, canvas.clientHeight);
+        gaze.progress = progressAt(measure.stops, window.scrollY);
+        resize();
+        draw();
+        wake();
+    };
+
+    story.dataset.live = '';
+    delete story.dataset.still;
+    refit();
+    listen(options, { wake, rest, refit });
+    followPointer(gaze, signal, () => isPaused);
+    signal.addEventListener('abort', stage.dispose);
+
+    return {
+        pause: value => {
+            isPaused = value;
+            wake();
+        }
+    };
+};

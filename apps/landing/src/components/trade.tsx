@@ -1,0 +1,39 @@
+const rows = [
+    { topic: 'Compute', rented: 'Metered runner minutes', owned: 'Macs and Linux machines you already have' },
+    { topic: 'Sizes', rented: 'The provider’s list', owned: 'Any CPU and memory shape you declare' },
+    { topic: 'Cache and artifacts', rented: 'Hosted quotas, over the internet', owned: 'Your own disks, on your own network' },
+    { topic: 'Workflows', rented: 'GitHub Actions', owned: 'GitHub Actions. You change the label' },
+    { topic: 'Upkeep', rented: 'Theirs', owned: 'Yours: power, disks and capacity' }
+];
+
+/** Rented against owned, including the part that gets harder. */
+export const Trade = () => (
+    <section aria-labelledby="trade" className="trade py-24 sm:py-36">
+        <div className="sheet-wrap">
+            <h2 id="trade" className="sheet-title max-w-[14ch]">
+                Stop renting the machine you own.
+            </h2>
+            <table className="trade-table">
+                <caption className="sr-only">Hosted runners compared with Unyoke on your own hardware</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">
+                            <span className="sr-only">Topic</span>
+                        </th>
+                        <th scope="col">Hosted runners</th>
+                        <th scope="col">Unyoke</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map(row => (
+                        <tr key={row.topic}>
+                            <th scope="row">{row.topic}</th>
+                            <td>{row.rented}</td>
+                            <td>{row.owned}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    </section>
+);

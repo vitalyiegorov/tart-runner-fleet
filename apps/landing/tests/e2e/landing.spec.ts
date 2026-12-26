@@ -38,7 +38,7 @@ test('renders the page structure without errors or horizontal overflow', async (
     await expect(page.getByRole('banner')).toBeVisible();
     await expect(page.getByRole('main')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toBeVisible();
-    const sections = ['how-it-works', 'features', 'why', 'quick-start'];
+    const sections = ['label', 'throwaway', 'turn', 'signal', 'keep', 'queue', 'promises', 'trade', 'quick-start'];
     await Promise.all(sections.map(id => expect(page.locator(`section[aria-labelledby="${id}"] h2#${id}`)).toHaveCount(1)));
     await expect(page.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('href', repository);
     await expect(page.getByRole('link', { name: 'Read the docs' })).toHaveAttribute('href', `${repository}#readme`);
@@ -94,4 +94,67 @@ test('is keyboard navigable from the skip link', async ({ page }) => {
     await expect(skip).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#main$/u);
+});
+
+test.describe('the story', () => {
+    test('is live on a GPU and printed without one, never both', async ({ page }) => {
+        await page.goto('/');
+        const story = page.locator('.story');
+        const hasGpu = await page.evaluate(
+            () => document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }) !== null
+        );
+        const pause = page.getByRole('button', { name: 'Pause the animation' });
+        if (hasGpu) {
+            await expect(story).toHaveAttribute('data-live', '');
+            await expect(page.locator('.still').first()).toBeHidden();
+            await pause.click();
+            await expect(pause).toHaveAttribute('aria-pressed', 'true');
+        } else {
+            await expect(story).toHaveAttribute('data-still', '');
+            await expect(page.locator('.still').first()).toBeVisible();
+            await expect(pause).toBeHidden();
+        }
+    });
+
+    test('runs a job the reader adds and holds everything when the host goes quiet', async ({ page }) => {
+        await page.goto('/#queue');
+        const demo = page.locator('.queue');
+        await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible({ timeout: 15_000 });
+        await demo.getByRole('switch', { name: 'Host is reporting' }).click();
+        await demo.getByRole('button', { name: 'Queue trf-linux-arm64-2x4' }).click();
+        await expect(demo.getByRole('status')).toContainText('nothing new starts and nothing is deleted');
+        await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible();
+        await demo.getByRole('switch', { name: 'Host is reporting' }).click();
+        await expect(demo.getByText('8 / 12', { exact: true })).toBeVisible();
+    });
+});
+
+test('the light switch flips the room and remembers it', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(await ground()).toBe('rgb(243, 248, 245)');
+    await page.getByRole('button', { name: /^Lights/u }).click();
+    expect(await ground()).toBe('rgb(10, 21, 21)');
+    await page.reload();
+    expect(await ground()).toBe('rgb(10, 21, 21)');
+});
+
+test('reduced motion shows printed scenes and a queue that still works', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await expect(page.locator('.story')).toHaveAttribute('data-still', '');
+    await expect(page.locator('.still').first()).toBeVisible();
+    await expect(page.locator('.queue').getByText('6 / 12', { exact: true })).toBeVisible({ timeout: 15_000 });
+});
+
+test.describe('without JavaScript', () => {
+    test.use({ javaScriptEnabled: false });
+
+    test('shows every scene as a still', async ({ page }) => {
+        await page.goto('/');
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.locator('.still')).toHaveCount(7);
+        await expect(page.locator('.still').last()).toBeVisible();
+    });
 });
