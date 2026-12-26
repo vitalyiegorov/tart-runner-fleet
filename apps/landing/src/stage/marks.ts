@@ -1,10 +1,10 @@
 import { mix, ramp } from './ease';
-import { GIB_PER_UNIT, HOST, freeSheet } from './shapes';
+import { GIB_PER_UNIT, HOST, TAKEN, sign } from './shapes';
 
 import type { Mark } from './frame';
 import type { Pose } from './job';
 import type { Usage } from './scheduler';
-import type { Shape, Sheet } from './shapes';
+import type { Shape } from './shapes';
 
 const EDGE = HOST.cpu / 2;
 const INK: Tone = [0.24, 0.1, 0.01];
@@ -41,8 +41,6 @@ interface Wish {
     readonly held: number;
 }
 
-const wishSheet = ({ name }: Shape, doesFit: boolean): Sheet => ({ name, label: doesFit ? 'fits' : 'waits', stock: 'none' });
-
 /** The places already promised to boxes that are still in the air. */
 const promised = (poses: readonly Pose[], held: number): readonly Mark[] =>
     poses.flatMap((pose, index): readonly Mark[] => {
@@ -61,7 +59,7 @@ const promised = (poses: readonly Pose[], held: number): readonly Mark[] =>
                 edge: 'dashed',
                 tone: [...MINT, show],
                 letter: CHALK,
-                sheet: { name: pose.sheet.name, label: 'admitted', stock: 'none' },
+                sheet: sign(pose.sheet.name, 'admitted'),
                 ink: 1,
                 free: [width, depth]
             }
@@ -82,7 +80,7 @@ const spentMark = (room: Room, show: number): readonly Mark[] => {
                   edge: 'bare',
                   tone: [...CHALK, show * 0.8],
                   letter: CHALK,
-                  sheet: { name: 'taken', label: 'cores in use', stock: 'none' },
+                  sheet: TAKEN,
                   ink: 1,
                   free: [width, depth]
               }
@@ -115,7 +113,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         tone: [...CHALK, show],
         letter: CHALK,
         /* One number at a time: a job that fits is named instead of the room it goes to. */
-        sheet: doesFit ? null : freeSheet(HOST.cpu - usage.cpu, HOST.memory - usage.memory)
+        sheet: doesFit ? null : sign(`${HOST.cpu - usage.cpu}×${HOST.memory - usage.memory}`, 'free')
     };
     const wish: Mark = {
         ...shared,
@@ -124,7 +122,7 @@ export const drawMarks = (all: readonly Pose[], { shape, show, usage, doesFit, h
         depth,
         tone: [...(doesFit ? MINT : amber), show],
         letter: doesFit ? PINE : [mix(INK[0], amber[0], night), mix(INK[1], amber[1], night), mix(INK[2], amber[2], night)],
-        sheet: wishSheet(shape, doesFit)
+        sheet: sign(shape.name, doesFit ? 'fits' : 'waits')
     };
     return [free, wish, ...places, ...(isNamed ? spentMark(room, show * ink) : [])];
 };

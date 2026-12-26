@@ -6,14 +6,14 @@ import { drawMarks } from './marks';
 import { OPEN } from './measure';
 import { fits, measure as usageOf } from './scheduler';
 import { loopJobs, storyJobs } from './script';
-import { MACHINE, SHAPES } from './shapes';
+import { LINUX, MACHINE, PARCELS, SHAPES } from './shapes';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
 
 import type { Room, Shot } from './camera';
 import type { Frame, Machine } from './frame';
 import type { Job, Pose, Queue } from './job';
 import type { Measure } from './measure';
-import type { Shape, Sheet } from './shapes';
+import type { Shape } from './shapes';
 
 interface Moment {
     readonly progress: number;
@@ -63,25 +63,20 @@ const GUESTS: readonly Job[] = [guest(SHAPES.large, 0)];
 const guestPoses = (show: number, x: number, seconds: number): readonly Pose[] =>
     show <= 0 ? [] : poseJobs(GUESTS, 100 + seconds).map(entry => Object.assign(entry, { x: entry.x + x }));
 
-const parcel = (name: string): Sheet => ({ name, label: '', stock: 'kraft' });
-const LINUX: Sheet = { name: 'your Linux box', label: '', stock: 'none' };
+const PARCEL_HEIGHTS = [2.2, 2.5, 1.9] as const;
 
 /** What the drawer holds: plain parcels, sliding out with it. */
 const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
     drawer <= 0
         ? []
-        : [
-              { sheet: parcel('npm'), left: -2.75, height: 2.2 },
-              { sheet: parcel('cache'), left: 0, height: 2.5 },
-              { sheet: parcel('files'), left: 2.75, height: 1.9 }
-          ].map(({ sheet, left, height }) => ({
-              x: x + left,
+        : PARCELS.map((sheet, index) => ({
+              x: x + (index - 1) * 2.75,
               y: -0.8,
               z: TRAY_REST + 0.6 + drawer * TRAY_REACH,
               turn: 0,
               tilt: 0,
               width: 2.6,
-              height: height * ramp(drawer, 0.6, 1),
+              height: (PARCEL_HEIGHTS[index] ?? 0) * ramp(drawer, 0.6, 1),
               depth: 4.2,
               sheet,
               fold: 1,

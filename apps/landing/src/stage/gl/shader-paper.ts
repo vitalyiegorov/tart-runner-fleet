@@ -133,7 +133,7 @@ float ink() {
         float square = max(least, min(most * 0.62, least * 1.6));
         vec2 at = vPanel - 0.5 * vSize.xz;
         uv = (vSize.z > 1.9 * vSize.x ? vec2(-at.y, at.x) : at) / square + 0.5;
-        if (vSize.w < 64.0) {
+        if (stockOf(vSize.w) < 2.0) {
             vec2 corner = abs(min(vPanel, vSize.xz - vPanel) - 0.115 * least);
             vec2 arm = vec2(0.035, 0.006) * least;
             text = max(1.0 - smoothstep(arm.y * 0.8, arm.y * 1.2, corner.y), 0.0) * step(corner.x, arm.x);
@@ -161,7 +161,7 @@ void main() {
     vec2 span = vFace < 0.5 ? vSize.xz : vec2(vFace < 2.5 || vFace > 4.5 ? vSize.x : vSize.z, vFace > 4.5 ? vSize.z : vSize.y);
     vec2 edge = min(vPanel, span - vPanel);
     float rim = min(edge.x, edge.y);
-    float kind = floor(vSize.w / 32.0);
+    float kind = stockOf(vSize.w);
 
     float fibre = fbm(vPanel * vec2(9.0, 26.0)) * 0.5 + fbm(vPanel * vec2(34.0, 12.0) + 9.0) * 0.5;
     vec3 stock = kind > 0.5 ? vec3(0.93, 0.925, 0.89) : vec3(0.70, 0.89, 0.81);

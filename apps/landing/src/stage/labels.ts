@@ -1,4 +1,5 @@
 import { tune } from './gl/texture';
+import { STORY_SHEETS } from './shapes';
 
 import type { Sheet, Stock } from './shapes';
 
@@ -8,7 +9,7 @@ const ROWS = 5;
 const STRIP = 0.857 * CELL;
 const STOCKS: readonly Stock[] = ['linux', 'mac', 'kraft', 'none'];
 /** Above this many the material is packed, below it the cell. */
-const MATERIAL = 32;
+export const MATERIAL = 32;
 
 const NAME = { size: 220, width: 400 };
 
@@ -55,6 +56,8 @@ const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet)
     pen.fillText(label, 4, STRIP + (CELL - STRIP) / 2, CELL - 8);
 };
 
+const keyOf = ({ name, label }: Sheet): string => `${name} ${label}`;
+
 export interface Labels {
     /** The number the shader reads: which cell is printed, and on which stock. */
     readonly codeOf: (sheet: Sheet) => number;
@@ -91,14 +94,22 @@ export const createLabels = (gl: WebGL2RenderingContext, texture: WebGLTexture):
             gl.UNSIGNED_BYTE,
             canvas
         );
-        gl.generateMipmap(gl.TEXTURE_2D);
         return cell;
     };
 
+    STORY_SHEETS.forEach(sheet => {
+        cells.set(keyOf(sheet), print(sheet));
+    });
+    gl.generateMipmap(gl.TEXTURE_2D);
+
     return {
         codeOf: sheet => {
-            const key = `${sheet.name} ${sheet.label}`;
-            const cell = cells.get(key) ?? print(sheet);
+            const key = keyOf(sheet);
+            let cell = cells.get(key);
+            if (cell === undefined) {
+                cell = print(sheet);
+                gl.generateMipmap(gl.TEXTURE_2D);
+            }
             /* Moved to the end: a map remembers the order, so the first is the oldest. */
             cells.delete(key);
             cells.set(key, cell);

@@ -68,7 +68,7 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
         'focusin',
         ({ target }) => {
             if (target instanceof Element && target.matches(':focus-visible')) {
-                target.closest('.scene')?.scrollIntoView();
+                target.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
             }
         },
         { signal }

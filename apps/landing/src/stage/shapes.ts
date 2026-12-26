@@ -24,8 +24,14 @@ const shape = (stock: 'linux' | 'mac', cpu: number, memory: number): Shape => ({
     stock
 });
 
-/** What is engraved on the host. */
-export const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
+/** Words without paper: drawn on the mat or engraved in the metal. */
+export const sign = (name: string, label = ''): Sheet => ({ name, label, stock: 'none' });
+export const MACHINE = sign('your machine');
+export const LINUX = sign('your Linux box');
+export const TAKEN = sign('taken', 'cores in use');
+
+/** What the drawer holds. */
+export const PARCELS = ['npm', 'cache', 'files'].map((name): Sheet => ({ name, label: '', stock: 'kraft' }));
 
 /** Every shape the story shows is one the repository's own label table lists. */
 export const SHAPES = {
@@ -39,9 +45,17 @@ export const SHAPES = {
 
 export const SHAPE_LIST: readonly Shape[] = Object.values(SHAPES);
 
-/** Free room, printed on the mat. The two sizes below are the ones the story and the opening queue show. */
-export const freeSheet = (cpu: number, memory: number): Sheet => ({ name: `${cpu}×${memory}`, label: 'free', stock: 'none' });
-export const FREE_SHEETS: readonly Sheet[] = [freeSheet(4, 8), freeSheet(8, 16)];
+/** Everything the story shows, printed before it starts, so that nothing has to be made while the reader scrolls. */
+export const STORY_SHEETS: readonly Sheet[] = [
+    ...SHAPE_LIST,
+    sign('4×8', 'free'),
+    sign('8×16', 'free'),
+    ...['waits', 'fits', 'admitted'].map(label => sign(SHAPES.giant.name, label)),
+    MACHINE,
+    LINUX,
+    TAKEN,
+    ...PARCELS
+];
 
 const step = (from: number, to: number, amount: number): number => (Math.abs(to - from) < 0.01 ? to : from + (to - from) * amount);
 

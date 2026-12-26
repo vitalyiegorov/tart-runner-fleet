@@ -3,7 +3,6 @@ import { MAX_BOXES } from './gl/shader-light';
 import { SHADOW_SIZE, createShadow } from './gl/texture';
 import { FLOOR_Y, createKit, drawMarks, drawSolids } from './kit';
 import { pack } from './pack';
-import { FREE_SHEETS, SHAPE_LIST } from './shapes';
 
 import type { Frame } from './frame';
 import type { Vec3 } from './gl/matrix';
@@ -67,10 +66,6 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
     const kit = createKit(gl);
     const shadow = createShadow(gl);
     const { programs, meshes, pictures, labels } = kit;
-    /* Printed ahead, so that nothing has to be made while the reader scrolls. */
-    [...SHAPE_LIST, ...FREE_SHEETS].forEach(sheet => {
-        labels.codeOf(sheet);
-    });
     gl.enable(gl.DEPTH_TEST);
     [shadow.texture, ...pictures].forEach((texture, unit) => {
         gl.activeTexture(gl.TEXTURE0 + unit);
