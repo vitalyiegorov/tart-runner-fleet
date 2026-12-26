@@ -9,10 +9,10 @@
 .sheet-title {
     font-family: var(--font-display);
     font-size: clamp(2.25rem, 1.2rem + 4.4vw, 5rem);
-    font-weight: 700;
+    font-weight: 680;
     font-variation-settings: 'opsz' 96;
-    line-height: 0.95;
-    letter-spacing: -0.035em;
+    line-height: 0.98;
+    letter-spacing: -0.022em;
     text-wrap: balance;
 }
 
@@ -44,7 +44,7 @@
 @media (min-width: 900px) {
     .net {
         grid-template-columns: repeat(4, 1fr);
-        margin-block: 3.25rem;
+        margin-block: 7.5rem 6.5rem;
     }
 
     .net > li {
@@ -77,6 +77,16 @@
     }
 }
 
+.net-code {
+    display: block;
+    margin-top: auto;
+    padding: 0.7rem 0.85rem;
+    background: var(--accent-soft);
+    font-size: 0.875rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
 .promise {
     display: grid;
     gap: 0.5rem 2rem;
@@ -101,7 +111,7 @@
     }
 
     .promise-number {
-        font-size: 3.75rem;
+        font-size: 2.75rem;
         line-height: 1;
         letter-spacing: -0.04em;
     }
@@ -183,9 +193,25 @@
     }
 
     .trade-table tbody td:first-of-type {
-        margin-top: 0.35rem;
-        text-decoration: line-through;
-        text-decoration-color: rgb(214 240 228 / 0.55);
+        margin-top: 0.5rem;
+    }
+
+    .trade-table td::before {
+        content: attr(data-side);
+        display: inline-block;
+        width: 4.75rem;
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: #b9dccf;
+    }
+
+    .trade-table tbody :is(td, td:last-child) {
+        display: grid;
+        grid-template-columns: 4.75rem 1fr;
+        align-items: baseline;
+        margin-top: 0.4rem;
+        font-size: 1.0625rem;
     }
 }
 
@@ -193,8 +219,8 @@
     position: relative;
     z-index: 1;
     overflow: clip;
-    background: #52d6b3;
-    color: #0a2320;
+    background: light-dark(#52d6b3, #0d1c1b);
+    color: light-dark(#0a2320, #f3f8f5);
 }
 
 .closing-grid {
@@ -211,17 +237,18 @@
     gap: 0.625rem;
     margin-top: 2.25rem;
     padding-inline: 1.5rem;
-    background: #0a2320;
-    color: #f3f8f5;
+    background: light-dark(#0a2320, #52d6b3);
+    color: light-dark(#f3f8f5, #0a2320);
     font-weight: 600;
 }
 
 .closing-button:hover {
-    background: #00564a;
+    background: light-dark(#00564a, #f3f8f5);
 }
 
 .closing-mark {
     width: min(100%, 34rem);
+    color: light-dark(#0a2320, #52d6b3);
     justify-self: end;
 }
 
@@ -261,7 +288,7 @@
         .closing-bar {
             transform-box: fill-box;
             transform-origin: center;
-            animation: unhitch linear both;
+            animation: unhitch 1ms linear both;
             animation-timeline: view(block);
             animation-range: entry 100% cover 62%;
         }

@@ -3,8 +3,11 @@ import type { ReactNode } from 'react';
 
 import { GitHubIcon } from '@/components/icons';
 import { QueueDemo } from '@/components/queue-demo';
+import { QueuePlan } from '@/components/queue-plan';
+import { RunsOn } from '@/components/runs-on';
 import { StoryStage } from '@/components/story-stage';
 import { site } from '@/lib/site';
+import { SHAPES } from '@/stage/shapes';
 
 const steps = ['plan', 'clone', 'boot', 'register', 'assign', 'drain', 'deregister', 'stop', 'delete'];
 
@@ -19,20 +22,20 @@ const Still = ({ name }: { name: SceneName }) => (
 interface SceneProps {
     name: SceneName;
     title: ReactNode;
-    isEnd?: boolean;
+    still?: ReactNode;
     children: ReactNode;
 }
 
-const Scene = ({ name, title, isEnd = false, children }: SceneProps) => (
-    <section aria-labelledby={name} data-scene={name} className={`scene scene-${name} ${isEnd ? 'scene-end' : ''}`}>
+const Scene = ({ name, title, still = <Still name={name} />, children }: SceneProps) => (
+    <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`}>
         <div className="scene-hold">
             <div className="scene-copy" data-copy>
-                <h2 id={name} className="scene-title">
+                <h2 id={`${name}-title`} className="scene-title">
                     {title}
                 </h2>
                 {children}
             </div>
-            <Still name={name} />
+            {still}
         </div>
     </section>
 );
@@ -42,19 +45,19 @@ const Hero = () => (
         <div className="scene-hold">
             <div className="scene-copy" data-copy>
                 <h1 id="hero" className="scene-title scene-title-hero">
-                    CI/CD, on your own terms.
+                    <span>CI/CD,</span> <span>on your</span> <span>own terms.</span>
                 </h1>
                 <p className="scene-body">
-                    Unyoke runs GitHub Actions on Macs and Linux machines you own. Every job gets a fresh machine, sized to fit and gone
-                    when the job is done.
+                    GitHub keeps your workflows. Unyoke runs their jobs on Macs and Linux machines you own, each in a fresh machine cut to
+                    size and thrown away after.
                 </p>
                 <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
                     <a href={site.repository} className="button-solid">
                         <GitHubIcon />
                         View on GitHub
                     </a>
-                    <a href={site.docs} className="link-line">
-                        Read the docs
+                    <a href="#queue" className="link-line">
+                        Try it here
                     </a>
                 </div>
             </div>
@@ -67,16 +70,16 @@ export const Story = () => (
     <div className="story" data-still="" suppressHydrationWarning>
         <StoryStage />
         <Hero />
-        <Scene name="label" title="The label is the size." isEnd>
+        <Scene name="label" title="The label is the size.">
+            <RunsOn shape={SHAPES.mac} />
             <p className="scene-body">
-                <code>trf-macos-arm64-6x12</code> asks for six CPUs and twelve gigabytes, and the job gets exactly that: a Tart VM on Apple
-                silicon, or a Podman container on Linux.
+                One line in your workflow orders the machine: six CPUs and twelve gigabytes. It covers exactly that much of the host. On a
+                Mac each job gets a Tart VM, on Linux a Podman container.
             </p>
         </Scene>
-        <Scene name="throwaway" title="Keep the computer. Throw away the computer." isEnd>
+        <Scene name="throwaway" title="Keep the computer. Throw away the computer.">
             <p className="scene-body">
-                Each job runs in a machine made for it. When the job ends, that machine is deleted, and nothing carries over to the next
-                one.
+                Your Mac stays. The machine made for the job is deleted when the job ends, with everything the job left in it.
             </p>
             <ol className="steps" aria-label="The life of a runner">
                 {steps.map(step => (
@@ -86,13 +89,14 @@ export const Story = () => (
         </Scene>
         <Scene name="turn" title="Big jobs get their turn.">
             <p className="scene-body">
-                Small jobs fill the gaps. Once a big one has waited long enough, nothing overtakes it, and the room it needs opens up.
+                A job starts only when its CPUs and its memory both fit. Small ones fill the gaps, until a big one has waited long enough.
+                Then nothing overtakes it.
             </p>
         </Scene>
         <Scene name="signal" title="No signal is not a yes.">
             <p className="scene-body">
-                If the host stops reporting, Unyoke starts nothing and deletes nothing. The finished job on the mat stays there until there
-                is fresh evidence that it can go.
+                The big job has finished, but the host has gone quiet. Unyoke starts nothing and deletes nothing until there is fresh
+                evidence that it can.
             </p>
         </Scene>
         <Scene name="keep" title="Keep what is worth keeping.">
@@ -101,7 +105,7 @@ export const Story = () => (
                 the cache but never write to it. It is all opt-in.
             </p>
         </Scene>
-        <Scene name="queue" title="Now you run it.">
+        <Scene name="queue" title="Now you run it." still={<QueuePlan />}>
             <QueueDemo />
         </Scene>
     </div>

@@ -1,10 +1,6 @@
 import { MARK_BAR, MARK_U } from '@/components/brand';
-import { HOST, SHAPE_LIST } from '@/stage/shapes';
+import { HOST } from '@/stage/shapes';
 
-const CELL = 512;
-const COLUMNS = 4;
-const ROWS = 2;
-const STRIP = 0.857 * CELL;
 const MAT = 2048;
 /** The mat drawing covers 15 units: the whole top of the machine. */
 const UNIT = MAT / 15;
@@ -21,7 +17,7 @@ const paper = (width: number, height: number): CanvasRenderingContext2D => {
     canvas.height = height;
     const pen = canvas.getContext('2d');
     if (pen === null) {
-        throw new Error('No 2D canvas for the printed labels');
+        throw new Error('No 2D canvas for the printed mat');
     }
     pen.fillStyle = '#000';
     pen.fillRect(0, 0, width, height);
@@ -30,44 +26,6 @@ const paper = (width: number, height: number): CanvasRenderingContext2D => {
 };
 
 const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
-
-/** One cell per shape: the large name and register marks in red, the runner label strip in green. */
-export const printLabels = (): HTMLCanvasElement => {
-    const pen = paper(CELL * COLUMNS, CELL * ROWS);
-    const display = family('--font-display');
-    const mono = family('--font-geist-mono');
-    SHAPE_LIST.forEach((shape, index) => {
-        const x = (index % COLUMNS) * CELL;
-        const y = Math.floor(index / COLUMNS) * CELL;
-        pen.fillStyle = RED;
-        pen.strokeStyle = RED;
-        pen.textAlign = 'center';
-        pen.textBaseline = 'middle';
-        pen.font = `800 ${shape.name.length > 3 ? 178 : 220}px ${display}`;
-        pen.fillText(shape.name, x + CELL / 2, y + 236);
-        pen.font = `500 27px ${mono}`;
-        pen.fillText(shape.label, x + CELL / 2, y + 366);
-        pen.lineWidth = 5;
-        for (const [cornerX, cornerY] of [
-            [58, 58],
-            [454, 58],
-            [58, 454],
-            [454, 454]
-        ] as const) {
-            pen.beginPath();
-            pen.moveTo(x + cornerX - 18, y + cornerY);
-            pen.lineTo(x + cornerX + 18, y + cornerY);
-            pen.moveTo(x + cornerX, y + cornerY - 18);
-            pen.lineTo(x + cornerX, y + cornerY + 18);
-            pen.stroke();
-        }
-        pen.fillStyle = GREEN;
-        pen.textAlign = 'left';
-        pen.font = `600 38px ${mono}`;
-        pen.fillText(shape.label, x + 4, y + STRIP + (CELL - STRIP) / 2, CELL - 8);
-    });
-    return pen.canvas;
-};
 
 const place = (value: number): number => (value + 7.5) * UNIT;
 
@@ -124,11 +82,13 @@ export const printMat = (): HTMLCanvasElement => {
     pen.fillStyle = RED;
     pen.font = `600 40px ${mono}`;
     pen.textAlign = 'left';
-    pen.fillText(`CPU ${HOST.cpu}`, place(-EDGE), place(-6.5));
+    pen.textAlign = 'right';
+    pen.fillText('CPU', place(-EDGE) - 14, place(6.5) + 3);
     pen.save();
-    pen.translate(place(-6.5), place(EDGE));
+    pen.translate(place(6.5) + 3, place(-EDGE) - 14);
     pen.rotate(-Math.PI / 2);
-    pen.fillText(`MEMORY ${HOST.memory} GiB`, 0, 0);
+    pen.textAlign = 'left';
+    pen.fillText('GiB', 0, 0);
     pen.restore();
     pen.save();
     /* Turned to face the reader, who looks across the corner of the machine. */

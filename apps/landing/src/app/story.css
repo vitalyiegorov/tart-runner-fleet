@@ -27,7 +27,7 @@
 
 .scene {
     position: relative;
-    height: 185lvh;
+    height: 150lvh;
 }
 
 .scene-hero {
@@ -51,21 +51,21 @@
 .scene-title {
     font-family: var(--font-display);
     font-size: clamp(2.5rem, 1.45rem + 3.6vw, 5rem);
-    font-weight: 700;
+    font-weight: 680;
     font-variation-settings: 'opsz' 96;
-    line-height: 0.94;
-    letter-spacing: -0.035em;
+    line-height: 0.97;
+    letter-spacing: -0.022em;
     text-wrap: balance;
 }
 
 .scene-title-hero {
-    font-size: clamp(3.1rem, 1.6rem + 6vw, 7.5rem);
-    line-height: 0.88;
+    font-size: clamp(2.9rem, 1.5rem + 5.6vw, 7rem);
+    line-height: 0.93;
 }
 
 .scene-body {
     margin-top: 1rem;
-    max-width: 30rem;
+    max-width: 32rem;
     color: var(--fg-muted);
     font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.3125rem);
     line-height: 1.5;
@@ -90,48 +90,77 @@
         max-width: 37rem;
     }
 
-    .scene-end .scene-hold {
-        justify-content: flex-end;
+    .scene-title-hero span {
+        display: block;
     }
 }
 
-/* Words arrive and leave with the scroll, on the compositor. */
+/*
+ * The words stand still and trade places, like captions under one picture. Each
+ * copy scrolls with its scene, so it is moved against the scroll by the same
+ * amount, on the compositor, for as long as it can be seen.
+ */
 @media (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: view()) {
-        @keyframes scene-in {
+        @keyframes hold-in {
             from {
-                opacity: 0;
-                translate: 0 3rem;
+                transform: translateY(-60dvh);
             }
         }
 
-        @keyframes scene-out {
+        @keyframes hold-out {
+            to {
+                transform: translateY(60dvh);
+            }
+        }
+
+        @keyframes word-in {
+            from {
+                opacity: 0;
+                visibility: hidden;
+                translate: 0 1rem;
+            }
+        }
+
+        @keyframes word-out {
             to {
                 opacity: 0;
-                translate: 0 -3rem;
+                visibility: hidden;
+                translate: 0 -1rem;
             }
         }
 
         .story[data-live] .scene {
             view-timeline: --scene block;
+            /* The header's scroll padding would otherwise shorten the timeline. */
+            view-timeline-inset: 0px;
+            scroll-margin-top: calc(-25lvh - 5rem);
+        }
+
+        .story[data-live] .scene-hero {
+            scroll-margin-top: 0;
         }
 
         .story[data-live] .scene-copy {
             animation:
-                scene-in linear both,
-                scene-out linear forwards;
-            animation-timeline: --scene, --scene;
+                hold-in 1ms linear both,
+                hold-out 1ms linear forwards,
+                word-in 1ms linear both,
+                word-out 1ms linear forwards;
+            animation-timeline: --scene;
             animation-range:
-                entry 58% entry 96%,
-                exit 4% exit 42%;
+                entry 40% entry 100%,
+                exit 0% exit 60%,
+                entry 54% entry 64%,
+                exit 38% exit 48%;
         }
 
         .story[data-live] .scene-hero .scene-copy {
-            animation-name: none, scene-out;
+            animation-name: none, hold-out, none, word-out;
         }
 
         .story[data-live] .scene-queue .scene-copy {
-            animation-name: scene-in, none;
+            animation-name: hold-in, none, word-in, none;
         }
     }
 }
@@ -164,12 +193,11 @@
         margin-top: 0.5rem;
     }
 
-    .queue .queue-job {
-        aspect-ratio: auto;
+    .queue .runs-on {
+        display: none;
     }
 
-    .queue [role='status'] {
-        margin-top: 0.5rem;
+    .queue-status {
         font-size: 0.8125rem;
     }
 }
@@ -263,86 +291,185 @@
         justify-content: space-between;
     }
 
-    .story[data-still] .scene-end .scene-hold {
-        flex-direction: row-reverse;
-    }
-
     .story[data-still] .still {
         width: 56%;
     }
 }
 
-.story-pause {
-    position: fixed;
-    top: 4.75rem;
-    right: max(1.25rem, 3vw, calc(50vw - 45rem + 3vw));
-    z-index: 5;
+.motion-switch {
     display: none;
-    width: 2.75rem;
-    height: 2.75rem;
-    place-items: center;
-    border: 1.5px solid var(--line-strong);
-    border-radius: 50%;
-    background: var(--bg);
-    color: var(--fg);
 }
 
-.story[data-live] .story-pause {
+body:has(.story[data-live]) .motion-switch {
     display: grid;
 }
 
-.queue-job {
+.runs-on {
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 1.25rem;
+    padding: 0.6rem 0.9rem;
+    border-left: 3px solid var(--accent);
+    background: var(--accent-soft);
+    font-family: var(--font-mono);
+    font-size: clamp(0.8125rem, 0.72rem + 0.35vw, 1rem);
+    line-height: 1.6;
+    color: var(--fg-muted);
+}
+
+.runs-on-key {
+    color: var(--accent-text);
+}
+
+.runs-on-label {
+    display: inline-block;
+    font-size: 1.22em;
+    font-weight: 600;
+    color: var(--fg);
+    white-space: nowrap;
+}
+
+.runs-on b {
+    color: var(--accent-text);
+    font-weight: 800;
+}
+
+.queue {
+    max-width: 30rem;
+}
+
+.queue-controls {
+    margin-top: 1rem;
+}
+
+.stepper {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    aspect-ratio: 1 / 0.82;
-    padding: 0.5rem 0.65rem;
     border: 1.5px solid var(--fg);
     background: var(--surface);
-    text-align: left;
-    transition:
-        translate 140ms ease-out,
-        box-shadow 140ms ease-out;
 }
 
-@media (hover: hover) {
-    .queue-job:hover {
-        translate: -3px -3px;
-        box-shadow: 3px 3px 0 var(--accent);
-    }
+.stepper button {
+    width: 3rem;
+    height: 3rem;
+    font-size: 1.5rem;
+    line-height: 1;
 }
 
-.queue-job:active {
-    translate: 0 0;
-    box-shadow: none;
+.stepper button:not(:disabled):hover {
+    background: var(--accent-soft);
 }
 
-.queue fieldset:disabled .queue-job {
-    opacity: 0.45;
+.stepper button:disabled {
+    color: var(--line-strong);
+}
+
+.stepper output {
+    font-family: var(--font-display);
+    font-size: 1.375rem;
+    font-weight: 680;
+    white-space: nowrap;
+}
+
+.stepper output span {
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--fg-muted);
+}
+
+.queue .button-solid:disabled {
+    opacity: 0.5;
 }
 
 .queue-probe {
     display: flex;
-    width: 100%;
-    min-height: 3rem;
+    min-height: 3.25rem;
     align-items: center;
     justify-content: space-between;
-    margin-top: 0.75rem;
-    padding-inline: 0.85rem;
+    padding-inline: 1rem;
     border: 1.5px solid var(--line-strong);
     background: var(--surface);
     font-weight: 500;
 }
 
 .queue-lamp {
-    width: 2.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--lantern);
+}
+
+.queue-lamp::before {
+    content: '';
+    width: 0.6rem;
     height: 0.6rem;
-    border-radius: 1rem;
-    background: var(--line-strong);
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0.6rem currentColor;
 }
 
 .queue-probe[aria-checked='true'] .queue-lamp {
-    background: var(--accent);
-    box-shadow: 0 0 0.8rem var(--accent);
+    color: var(--accent-text);
+}
+
+.queue-status {
+    min-height: 2lh;
+    margin-top: 0.85rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.queue-gauges {
+    display: flex;
+    gap: 1.75rem;
+    margin-top: 0.6rem;
+    font-size: 0.875rem;
+}
+
+/* Nothing here answers without a script, so only the printed plan is shown. */
+@media (scripting: none) {
+    .queue-controls {
+        display: none;
+    }
+}
+
+.story[data-still] .plan {
+    max-width: 34rem;
+    mask: none;
+    aspect-ratio: 1;
+}
+
+.plan-mat {
+    fill: #00856a;
+}
+
+.plan-lines {
+    fill: none;
+    stroke: rgb(214 240 228 / 0.3);
+    stroke-width: 0.04;
+}
+
+.plan-box {
+    fill: #ffdf9e;
+    stroke: #8a4a10;
+    stroke-width: 0.05;
+}
+
+.plan-name {
+    fill: #142a2a;
+    font-family: var(--font-display);
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+
+.plan-draft {
+    fill: rgb(255 183 101 / 0.16);
+    stroke: var(--lantern);
+    stroke-width: 0.12;
+    stroke-dasharray: 0.4 0.25;
 }

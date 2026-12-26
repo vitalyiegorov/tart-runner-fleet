@@ -14,10 +14,6 @@ export interface StoryOptions {
     readonly signal: AbortSignal;
 }
 
-export interface StoryControls {
-    readonly pause: (isPaused: boolean) => void;
-}
-
 interface Loop {
     readonly wake: () => void;
     readonly rest: () => void;
@@ -28,7 +24,10 @@ const MAX_RATIO = 2;
 const MIN_RATIO = 1;
 const SLOW_FRAME = 0.024;
 const SLOW_LIMIT = 30;
-const QUEUE_FROM = 5.4;
+const QUEUE_FROM = 5.35;
+
+/** The switch in the header writes it; see `components/motion-switch.tsx`. */
+const isPaused = (): boolean => 'paused' in document.documentElement.dataset;
 
 /** Ticks off the steps of a runner's life that have happened by now. */
 const markSteps = (steps: readonly Element[], progress: number) => {
@@ -52,7 +51,7 @@ const listen = ({ story, canvas, signal }: StoryOptions, { wake, rest, refit }: 
     sizes.observe(canvas);
     sizes.observe(story);
     sight.observe(story);
-    theme.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
     document.addEventListener('visibilitychange', wake, { signal });
@@ -64,7 +63,19 @@ const listen = ({ story, canvas, signal }: StoryOptions, { wake, rest, refit }: 
     });
 };
 
-const followPointer = (gaze: Gaze, signal: AbortSignal, isPaused: () => boolean) => {
+/** The live scenes are taller than the printed ones, so the reader is put back where they were. */
+const goLive = (story: HTMLElement) => {
+    const sections = [...document.querySelectorAll('main section')];
+    const place = sections.findLast(section => section.getBoundingClientRect().top < window.innerHeight / 2);
+    const hasMoved = window.scrollY > 0;
+    story.dataset.live = '';
+    delete story.dataset.still;
+    if (hasMoved) {
+        place?.scrollIntoView({ behavior: 'instant' });
+    }
+};
+
+const followPointer = (gaze: Gaze, signal: AbortSignal) => {
     window.addEventListener(
         'pointermove',
         event => {
@@ -76,7 +87,7 @@ const followPointer = (gaze: Gaze, signal: AbortSignal, isPaused: () => boolean)
     );
 };
 
-export const runStory = (options: StoryOptions): StoryControls => {
+export const runStory = (options: StoryOptions) => {
     const { story, canvas, playground, signal } = options;
     const stage = createStage(canvas);
     const steps = [...story.querySelectorAll('.steps li')];
@@ -87,12 +98,13 @@ export const runStory = (options: StoryOptions): StoryControls => {
     let last = 0;
     let slow = 0;
     let seconds = 0;
-    let isPaused = false;
 
     const draw = () => {
         const queue = gaze.progress > QUEUE_FROM ? playground.tick(seconds) : [];
         markSteps(steps, gaze.progress);
-        stage.draw(compose({ ...gaze, seconds, queue, measure, aspect: canvas.clientWidth / canvas.clientHeight }));
+        stage.draw(
+            compose({ ...gaze, seconds, queue, draft: playground.read().draft, measure, aspect: canvas.clientWidth / canvas.clientHeight })
+        );
     };
     const resize = () => {
         stage.resize(Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio));
@@ -109,10 +121,10 @@ export const runStory = (options: StoryOptions): StoryControls => {
         const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
         last = now;
         pace(delta);
-        seconds += isPaused ? 0 : delta;
+        seconds += isPaused() ? 0 : delta;
         const hasArrived = advanceGaze(gaze, { stops: measure.stops, playground, delta });
         draw();
-        frame = isPaused && hasArrived ? 0 : requestAnimationFrame(tick);
+        frame = isPaused() && hasArrived ? 0 : requestAnimationFrame(tick);
     };
     const wake = () => {
         const box = story.getBoundingClientRect();
@@ -133,17 +145,9 @@ export const runStory = (options: StoryOptions): StoryControls => {
         wake();
     };
 
-    story.dataset.live = '';
-    delete story.dataset.still;
+    goLive(story);
     refit();
     listen(options, { wake, rest, refit });
-    followPointer(gaze, signal, () => isPaused);
+    followPointer(gaze, signal);
     signal.addEventListener('abort', stage.dispose);
-
-    return {
-        pause: value => {
-            isPaused = value;
-            wake();
-        }
-    };
 };

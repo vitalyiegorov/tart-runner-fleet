@@ -3,25 +3,43 @@ import { lookAt, multiply, normalize, orthographic } from './gl/matrix';
 import { createMesh } from './gl/mesh';
 import { createProgram } from './gl/program';
 import { MAX_BOXES } from './gl/shader-light';
+import { MARK_FRAGMENT, MARK_VERTEX } from './gl/shader-mark';
 import { PAPER_FRAGMENT, PAPER_SHADOW, PAPER_VERTEX } from './gl/shader-paper';
 import { FLOOR_FRAGMENT, MACHINE_FRAGMENT, SOLID_SHADOW, SOLID_VERTEX } from './gl/shader-room';
-import { printLabels, printMat } from './prints';
+import { createLabelTexture, createLabels } from './labels';
+import { printMat } from './prints';
+import { SHAPE_LIST } from './shapes';
 
 import type { View } from './camera';
 import type { Vec3 } from './gl/matrix';
 import type { Program } from './gl/program';
 import type { Pose } from './job';
+import type { Labels } from './labels';
+import type { Sheet } from './shapes';
 
 export interface Machine {
     readonly origin: Vec3;
     readonly graphite: number;
     readonly show: number;
+    /** What its owner calls it, cut into the side. */
+    readonly name: Sheet;
+}
+
+/** A footprint drawn on the mat, its near left corner at `x`, `z`. */
+export interface Mark {
+    readonly x: number;
+    readonly z: number;
+    readonly width: number;
+    readonly depth: number;
+    readonly tone: readonly [number, number, number, number];
+    readonly sheet: Sheet | null;
 }
 
 export interface Frame {
     readonly view: View;
     readonly poses: readonly Pose[];
     readonly machines: readonly Machine[];
+    readonly marks: readonly Mark[];
     /** How far the cache drawer of the second machine is pulled out, 0 to 1. */
     readonly drawer: number;
     readonly night: number;
@@ -39,7 +57,7 @@ export interface Stage {
 const SHADOW_SIZE = 1024;
 const FLOOR_Y = -2.7;
 const KEY: Vec3 = normalize([-0.62, 1, 0.28]);
-export const TRAY_REACH = 5.4;
+export const TRAY_REACH = 6.5;
 export const TRAY_REST = 3.9;
 
 const createShadow = (gl: WebGL2RenderingContext) => {
@@ -59,11 +77,8 @@ const createShadow = (gl: WebGL2RenderingContext) => {
     return { target, texture };
 };
 
-const createPicture = (gl: WebGL2RenderingContext, source: HTMLCanvasElement): WebGLTexture => {
-    const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.generateMipmap(gl.TEXTURE_2D);
+/** Sharp at a slant, smooth from afar. The texture must be bound. */
+const tune = (gl: WebGL2RenderingContext, texture: WebGLTexture): WebGLTexture => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const sharper = gl.getExtension('EXT_texture_filter_anisotropic');
     if (sharper !== null) {
@@ -72,8 +87,16 @@ const createPicture = (gl: WebGL2RenderingContext, source: HTMLCanvasElement): W
     return texture;
 };
 
+const createPicture = (gl: WebGL2RenderingContext, source: HTMLCanvasElement): WebGLTexture => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return tune(gl, texture);
+};
+
 /** Packs the poses twice: per instance for the vertex shader, and as boxes for light and shade. */
-const pack = (poses: readonly Pose[]) => {
+const pack = (poses: readonly Pose[], labels: Labels) => {
     const instances = new Float32Array(MAX_BOXES * 12);
     const places = new Float32Array(MAX_BOXES * 4);
     const states = new Float32Array(MAX_BOXES * 4);
@@ -89,7 +112,7 @@ const pack = (poses: readonly Pose[]) => {
                 pose.width,
                 pose.height,
                 pose.depth,
-                pose.print,
+                labels.codeOf(pose.sheet),
                 pose.fold,
                 pose.glow,
                 pose.burn,
@@ -134,24 +157,41 @@ const createKit = (gl: WebGL2RenderingContext) => ({
         paperShadow: createProgram(gl, PAPER_VERTEX, PAPER_SHADOW),
         machine: createProgram(gl, SOLID_VERTEX, MACHINE_FRAGMENT),
         solidShadow: createProgram(gl, SOLID_VERTEX, SOLID_SHADOW),
-        floor: createProgram(gl, SOLID_VERTEX, FLOOR_FRAGMENT)
+        floor: createProgram(gl, SOLID_VERTEX, FLOOR_FRAGMENT),
+        mark: createProgram(gl, MARK_VERTEX, MARK_FRAGMENT)
     },
     meshes: {
         paper: createMesh(gl, paperGeometry(), MAX_BOXES),
         machine: createMesh(gl, slabGeometry({ half: [7.5, 7.5], radius: 1.9, height: -FLOOR_Y, bevel: 0.16 })),
-        tray: createMesh(gl, slabGeometry({ half: [2.9, 3.4], radius: 0.4, height: 1.1, bevel: 0.08 })),
-        floor: createMesh(gl, floorGeometry(260))
+        tray: createMesh(gl, slabGeometry({ half: [4.4, 3], radius: 0.4, height: 1.1, bevel: 0.08 })),
+        floor: createMesh(gl, floorGeometry(260)),
+        mark: createMesh(gl, floorGeometry(1))
     },
-    pictures: [createPicture(gl, printLabels()), createPicture(gl, printMat())] as const
+    pictures: [tune(gl, createLabelTexture(gl)), createPicture(gl, printMat())] as const
 });
 
 type Kit = ReturnType<typeof createKit>;
 
-const drawSolids = (kit: Kit, program: Program, frame: Frame) => {
+const drawMarks = (kit: Kit, frame: Frame, labels: Labels) => {
+    const { mark } = kit.programs;
+    mark.use();
+    mark.set('uView', frame.view.matrix);
+    mark.set('uPrint', 1);
+    for (const { x, z, width, depth, tone, sheet } of frame.marks) {
+        mark.set('uPlace', [x, z, width, depth]);
+        mark.set('uTone', tone);
+        mark.set('uCode', sheet === null ? -1 : labels.codeOf(sheet));
+        mark.set('uDash', sheet === null ? 0 : 1);
+        kit.meshes.mark.draw();
+    }
+};
+
+const drawSolids = (kit: Kit, program: Program, frame: Frame, labels: Labels) => {
     for (const machine of frame.machines.filter(({ show }) => show > 0)) {
         program.set('uOrigin', machine.origin);
         program.set('uGraphite', machine.graphite);
         program.set('uIsTray', 0);
+        program.set('uName', labels.codeOf(machine.name));
         kit.meshes.machine.draw();
         if (machine.graphite > 0.5 && frame.drawer > 0) {
             program.set('uOrigin', [machine.origin[0], machine.origin[1] - 0.8, machine.origin[2] + TRAY_REST + frame.drawer * TRAY_REACH]);
@@ -179,6 +219,8 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
     const kit = createKit(gl);
     const shadow = createShadow(gl);
     const { programs, meshes, pictures } = kit;
+    const labels = createLabels(gl, pictures[0]);
+    SHAPE_LIST.forEach(labels.codeOf);
     gl.enable(gl.DEPTH_TEST);
     [shadow.texture, ...pictures].forEach((texture, unit) => {
         gl.activeTexture(gl.TEXTURE0 + unit);
@@ -194,11 +236,13 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         programs.solidShadow.use();
         programs.solidShadow.set('uView', sun);
-        drawSolids(kit, programs.solidShadow, frame);
+        drawSolids(kit, programs.solidShadow, frame, labels);
         programs.paperShadow.use();
         programs.paperShadow.set('uView', sun);
         meshes.paper.draw(count);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        /* Printing a new label on the way here may have switched units. */
+        gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, shadow.texture);
     };
 
@@ -209,7 +253,7 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
         },
         draw: frame => {
             const poses = frame.poses.filter(pose => pose.burn < 1 && pose.width > 0.03);
-            const { instances, places, states } = pack(poses);
+            const { instances, places, states } = pack(poses, labels);
             const count = Math.min(poses.length, MAX_BOXES);
             const [, second] = frame.machines;
             const sun = sunFor([
@@ -224,7 +268,7 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             const shared = { uShadow: 0, uPrint: 1, uMat: 2, uSun: sun, uBoxPlace: places, uBoxState: states };
 
             setRoom(programs.machine, frame, shared);
-            drawSolids(kit, programs.machine, frame);
+            drawSolids(kit, programs.machine, frame, labels);
             setRoom(programs.paper, frame, shared);
             /* The canvas has no alpha; here it only softens the burning edge. */
             gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -240,6 +284,10 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
                 })
             );
             meshes.floor.draw();
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            drawMarks(kit, frame, labels);
+            gl.disable(gl.BLEND);
         },
         dispose: () => {
             Object.values(programs).forEach(program => {

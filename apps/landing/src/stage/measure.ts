@@ -21,7 +21,7 @@ const roomOf = (scene: HTMLElement, height: number, isTall: boolean): Room => {
     }
     const width = scene.clientWidth;
     if (isTall) {
-        const bottom = Math.max(copy.offsetTop - 8, HEADER + 120);
+        const bottom = Math.max(copy.offsetTop - 24, HEADER + 120);
         return { x: 0, y: 1 - (HEADER + bottom) / height, halfWidth: 1, halfHeight: (bottom - HEADER) / height };
     }
     const left = copy.offsetLeft;

@@ -39,9 +39,9 @@ test('renders the page structure without errors or horizontal overflow', async (
     await expect(page.getByRole('main')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toBeVisible();
     const sections = ['label', 'throwaway', 'turn', 'signal', 'keep', 'queue', 'promises', 'trade', 'quick-start'];
-    await Promise.all(sections.map(id => expect(page.locator(`section[aria-labelledby="${id}"] h2#${id}`)).toHaveCount(1)));
+    await Promise.all(sections.map(id => expect(page.locator(`section[aria-labelledby^="${id}"] h2`)).toHaveCount(1)));
     await expect(page.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('href', repository);
-    await expect(page.getByRole('link', { name: 'Read the docs' })).toHaveAttribute('href', `${repository}#readme`);
+    await expect(page.locator('header a', { hasText: 'Docs' })).toHaveAttribute('href', `${repository}#readme`);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -124,20 +124,36 @@ test.describe('the story', () => {
         await page.goto('/#queue');
         const demo = page.locator('.queue');
         await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible({ timeout: 15_000 });
-        await demo.getByRole('switch', { name: 'Host is reporting' }).click();
-        await demo.getByRole('button', { name: /2×4/u }).click();
-        await expect(demo.getByRole('status')).toContainText('nothing new starts and nothing is deleted');
+        await demo.getByRole('button', { name: 'Less CPU' }).click({ clickCount: 3 });
+        await demo.getByRole('button', { name: 'Less GiB' }).click({ clickCount: 3 });
+        await expect(demo.getByText('trf-linux-arm64-2x4')).toBeVisible();
+        const signal = demo.getByRole('switch', { name: 'Host signal' });
+        await signal.click();
+        await demo.getByRole('button', { name: 'Queue this job' }).click();
+        await expect(demo.locator('.queue-status')).toContainText('nothing new starts and nothing is deleted');
         await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible();
-        await demo.getByRole('switch', { name: 'Host is reporting' }).click();
+        await signal.click();
         await expect(demo.getByText('8 / 12', { exact: true })).toBeVisible();
     });
 });
+
+for (const hash of ['label', 'queue', 'promises', 'quick-start']) {
+    test(`a link to #${hash} lands on it`, async ({ page }) => {
+        await page.goto(`/#${hash}`);
+        await expect(page.locator('.story[data-live], .story[data-still]')).toHaveCount(1);
+        const heading = page
+            .locator(`#${hash}`)
+            .getByRole('heading', { level: 2 })
+            .or(page.locator(`h2#${hash}`));
+        await expect(heading).toBeInViewport({ ratio: 1 });
+    });
+}
 
 test('the light switch flips the room and remembers it', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/');
     const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(await ground()).toBe('rgb(243, 248, 245)');
+    expect(await ground()).toBe('rgb(233, 240, 236)');
     await page.getByRole('button', { name: /^Night/u }).click();
     expect(await ground()).toBe('rgb(10, 21, 21)');
     await page.reload();

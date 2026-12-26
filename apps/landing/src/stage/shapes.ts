@@ -2,32 +2,51 @@
 export const HOST = { cpu: 12, memory: 24, slots: 4 } as const;
 export const GIB_PER_UNIT = 2;
 
-export interface Shape {
-    readonly label: string;
+export type Stock = 'linux' | 'mac' | 'kraft' | 'none';
+
+/** What is printed on a sheet, and what the sheet is made of. */
+export interface Sheet {
     readonly name: string;
-    readonly cpu: number;
-    readonly memory: number;
-    readonly isMac: boolean;
+    readonly label: string;
+    readonly stock: Stock;
 }
 
-const shape = (platform: string, cpu: number, memory: number): Shape => ({
-    label: `trf-${platform}-${cpu}x${memory}`,
+export interface Shape extends Sheet {
+    readonly cpu: number;
+    readonly memory: number;
+}
+
+const shape = (stock: 'linux' | 'mac', cpu: number, memory: number): Shape => ({
+    label: `trf-${stock === 'mac' ? 'macos' : 'linux'}-arm64-${cpu}x${memory}`,
     name: `${cpu}×${memory}`,
     cpu,
     memory,
-    isMac: platform.startsWith('macos')
+    stock
 });
 
-/** Every shape is one the repository's own label table lists. */
+/** Every shape the story shows is one the repository's own label table lists. */
 export const SHAPES = {
-    tiny: shape('linux-arm64', 1, 2),
-    small: shape('linux-arm64', 2, 4),
-    memory: shape('linux-arm64', 2, 8),
-    medium: shape('linux-arm64', 4, 8),
-    large: shape('linux-arm64', 6, 12),
-    giant: shape('linux-arm64', 8, 16),
-    mac: shape('macos-arm64', 6, 12),
-    test: shape('macos-arm64', 4, 7)
+    tiny: shape('linux', 1, 2),
+    small: shape('linux', 2, 4),
+    memory: shape('linux', 2, 8),
+    medium: shape('linux', 4, 8),
+    large: shape('linux', 6, 12),
+    giant: shape('linux', 8, 16),
+    mac: shape('mac', 6, 12)
 } as const;
 
 export const SHAPE_LIST: readonly Shape[] = Object.values(SHAPES);
+
+/** The sizes the reader can order in the playable scene. */
+export const CPU_CHOICES = [1, 2, 4, 6, 8, 10, 12] as const;
+export const MEMORY_CHOICES = [2, 4, 8, 12, 16, 20, 24] as const;
+
+const declared = new Map<string, Shape>();
+
+/** One object per size, however often the reader comes back to it. */
+export const declareShape = (cpu: number, memory: number): Shape => {
+    const made = shape('linux', cpu, memory);
+    const known = declared.get(made.label) ?? made;
+    declared.set(made.label, known);
+    return known;
+};

@@ -27,6 +27,8 @@ in vec3 vWorld;
 in vec3 vLocal;
 in vec3 vNormal;
 uniform sampler2D uMat;
+uniform sampler2D uPrint;
+uniform float uName;
 uniform vec3 uOrigin;
 uniform float uGraphite;
 uniform float uIsTray;
@@ -34,17 +36,32 @@ out vec4 color;
 
 float panel(vec2 p, vec2 half_, float r) { vec2 q = abs(p) - half_ + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
-/* 1 where a box above throws its extent on the ruler. */
-vec2 taken(vec2 at) {
-    vec2 sum = vec2(0.0);
+/* xy: 1 where a box throws its extent on the ruler. z: the two bands that carry it there. */
+vec3 taken(vec2 at) {
+    vec3 sum = vec3(0.0);
     for (int i = 0; i < BOXES; i++) {
         vec4 place = uBoxPlace[i], state = uBoxState[i];
         if (state.x < 0.01) break;
-        if (abs(place.x - uOrigin.x) > 7.0) continue;
-        vec2 gap = state.xy - 0.045 - abs(at - (place.xz - uOrigin.xz));
-        sum += smoothstep(0.0, 0.03, gap) * state.w * place.w;
+        vec2 rel = place.xz - uOrigin.xz, off = at - rel;
+        if (abs(rel.x) > 7.0 || abs(rel.y) > 7.0) continue;
+        vec2 inside = smoothstep(0.0, 0.03, state.xy - 0.045 - abs(off)) * state.w * place.w;
+        sum += vec3(inside, dot(inside, step(state.yx, off.yx)));
     }
-    return min(sum, 1.0);
+    return min(sum, vec3(1.0, 1.0, 1.6));
+}
+
+/* What is cut into the sides: the owner's name for the machine on one, air slots on the other. */
+float cut(vec3 n) {
+    if (n.z > 0.9) {
+        vec2 uv = vec2(vLocal.x + 2.3, -1.4 - vLocal.y) / 6.2 + vec2(0.5, 0.453);
+        if (abs(uv.x - 0.5) > 0.42 || abs(uv.y - 0.453) > 0.12) return 1.0;
+        return 1.0 - 0.62 * texture(uPrint, (vec2(mod(mod(uName, 32.0), 4.0), floor(mod(uName, 32.0) / 4.0)) + uv) / vec2(4.0, 5.0)).r;
+    }
+    if (n.x > 0.9 && vLocal.z > -5.2 && vLocal.z < 0.4) {
+        vec2 at = vec2(mod(vLocal.z, 0.4) - 0.2, vLocal.y + 1.4);
+        return 1.0 - 0.72 * (1.0 - smoothstep(-0.015, 0.015, panel(at, vec2(0.075, 0.5), 0.075)));
+    }
+    return 1.0;
 }
 
 void main() {
@@ -55,11 +72,11 @@ void main() {
     vec2 air = around(vWorld, n);
     float sky = 0.5 + 0.5 * n.y;
 
-    vec3 metal = mix(vec3(0.86, 0.89, 0.88), vec3(0.052, 0.062, 0.064), uGraphite);
+    vec3 metal = mix(vec3(0.80, 0.84, 0.835), mix(vec3(0.052, 0.062, 0.064), vec3(0.16, 0.19, 0.19), uNight), uGraphite);
     float edge = panel(vLocal.xz, vec2(7.28), 1.55);
     bool isTop = n.y > 0.9 && uIsTray < 0.5;
     float brushed = isTop ? 0.5 : fbm(vec2(atan(n.x, n.z) * 3.0 + vLocal.x * 0.4 + vLocal.z * 0.4, vLocal.y * 60.0));
-    metal *= 0.96 + 0.08 * brushed;
+    metal *= 0.88 + 0.24 * brushed;
     vec3 bounce = reflect(-look, n);
     float band = smoothstep(-0.35, 0.75, bounce.y) * 0.6 + 0.55 * exp(-pow((bounce.y - 0.12) * 5.0, 2.0));
     vec3 room = mix(mix(vec3(0.50, 0.55, 0.54), vec3(1.08), band), mix(vec3(0.020, 0.040, 0.041), vec3(0.150, 0.240, 0.240), band), uNight);
@@ -67,25 +84,32 @@ void main() {
     vec3 sun = mix(vec3(0.60, 0.565, 0.50), vec3(0.09, 0.15, 0.155), uNight);
     vec3 c = metal * (room * mix(0.62, 1.0, fresnel) * (0.72 + 0.28 * sky) + sun * key * 0.55);
     c += room * fresnel * 0.12 * uGraphite;
+    /* The turned edge catches the light in one thin line. */
+    float turned = smoothstep(0.25, 0.6, n.y) * (1.0 - smoothstep(0.75, 0.96, n.y));
+    c += turned * mix(vec3(0.16), vec3(0.10, 0.20, 0.19), uNight);
+    if (uIsTray < 0.5) c = mix(c, mix(c * 0.1, c + vec3(0.075, 0.135, 0.125), uNight), 1.0 - cut(n));
     c += metal * LANTERN * air.y * mix(0.05, 0.16, uNight);
 
-    if (uIsTray > 0.5) c = mix(c, c * 0.55, step(0.9, n.y) * (1.0 - smoothstep(-0.02, 0.0, panel(vLocal.xz, vec2(2.35, 3.05), 0.2))));
+    if (uIsTray > 0.5) c = mix(c, c * 0.55, step(0.9, n.y) * (1.0 - smoothstep(-0.02, 0.0, panel(vLocal.xz, vec2(4.05, 2.65), 0.2))));
 
     if (isTop) {
         vec2 uv = vLocal.xz / 15.0 + 0.5;
         vec3 art = texture(uMat, uv).rgb;
         float on = 1.0 - smoothstep(-0.012, 0.012, edge);
         vec3 rubber = mix(vec3(0.0, 0.225, 0.150), vec3(0.0, 0.155, 0.118), uNight * 0.7);
+        rubber = mix(vec3(dot(rubber, vec3(0.30, 0.62, 0.08))) * 0.8, rubber, 0.12 + 0.88 * uFresh);
         rubber *= 0.93 + 0.10 * noise(vLocal.xz * 48.0) + 0.05 * fbm(vLocal.xz * 0.8);
-        vec2 use = taken(vLocal.xz);
+        vec3 use = taken(vLocal.xz);
         float cpu = art.g * use.x, memory = art.b * use.y, bands = max(cpu, memory);
-        vec3 lamp = mix(vec3(0.10, 0.30, 0.28), vec3(0.085, 0.68, 0.45), uFresh);
+        vec3 lamp = mix(vec3(0.42, 0.45, 0.44), vec3(0.085, 0.68, 0.45), uFresh);
         vec3 chalk = vec3(0.80, 0.93, 0.87);
         vec3 ambient = mix(vec3(0.62, 0.66, 0.65), vec3(0.095, 0.155, 0.150), uNight);
         float sheen = pow(clamp(dot(reflect(-uKey, n), look), 0.0, 1.0), 18.0) * 0.05;
+        float field = 1.0 - smoothstep(6.0, 6.04, max(abs(vLocal.x), abs(vLocal.z)));
+        rubber = mix(rubber, lamp, use.z * field * mix(0.24, 0.15, uNight));
         vec3 paint = mix(rubber, chalk, art.r * (1.0 - bands) * 0.86);
         vec3 mat_ = paint * (ambient * air.x + sun * key * 1.05) + sheen * sun;
-        mat_ += paint * LANTERN * air.y * mix(0.30, 1.15, uNight) + LANTERN * air.y * 0.010;
+        mat_ += paint * LANTERN * air.y * mix(0.75, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
         float glowing = mix(0.80, 0.95, uNight) * (0.55 + 0.45 * uFresh);
         mat_ = mix(mat_, lamp * glowing, bands * (1.0 - art.r));
         mat_ = mix(mat_, vec3(0.0, 0.06, 0.05), bands * art.r);
@@ -124,9 +148,9 @@ void main() {
     /* No shadow and hardly any lantern light reaches the open table. */
     float key = far < 11.0 ? lit(vWorld + vec3(0, 0.02, 0), 0.2) : 1.0;
     vec2 air = around(vWorld, vec3(0, 1, 0));
-    vec3 c = uGround * mix(1.0, shade, mix(0.85, 0.75, uNight)) * mix(1.0, key, mix(0.20, 0.30, uNight));
+    vec3 c = uGround * mix(1.0, shade, mix(0.95, 0.75, uNight)) * mix(1.0, key, mix(0.20, 0.30, uNight));
     float fade = exp(-dot(vWorld.xz, vWorld.xz) * 0.0035);
-    c += LANTERN * air.y * mix(0.02, 0.055, uNight) * fade;
+    c += LANTERN * air.y * mix(0.045, 0.055, uNight) * fade;
     float grain = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
     color = vec4(encode(c) + grain, 1.0);
 }`;

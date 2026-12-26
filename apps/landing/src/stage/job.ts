@@ -1,7 +1,7 @@
 import { clamp, mix, ramp } from './ease';
-import { GIB_PER_UNIT, HOST, SHAPE_LIST } from './shapes';
+import { GIB_PER_UNIT, HOST } from './shapes';
 
-import type { Shape } from './shapes';
+import type { Shape, Sheet } from './shapes';
 
 /** One run of one shape. Times are seconds on whichever clock drives the scene. */
 export interface Job {
@@ -26,7 +26,7 @@ export interface Pose {
     width: number;
     height: number;
     depth: number;
-    print: number;
+    sheet: Sheet;
     fold: number;
     glow: number;
     burn: number;
@@ -39,7 +39,8 @@ export const FOLD_TIME = 2.4;
 export const BURN_TIME = 1.7;
 const COMPACT_TIME = 0.8;
 const HOVER = 2.4;
-const QUEUE = { x: -3, y: 6.9, z: -3, step: 1.1, scale: 0.5 };
+/* The oldest sheet waits nearest the mat; the others line up behind it. */
+const QUEUE = { x: -3, y: 6.9, z: -3, side: 1.75, rise: 0.75, scale: 0.46 };
 
 /** How much of its place on the diagonal the job still takes: 1 while it runs, 0 once it is gone. */
 const hold = (job: Job, now: number): number => {
@@ -85,15 +86,15 @@ export const poseJobs = (jobs: readonly Job[], now: number): Pose[] => {
         const scale = mix(QUEUE.scale, 1, call) * arrive;
         const flight = HOVER * (1 - ramp(since, -0.55, 0));
         return {
-            x: mix(QUEUE.x, spotX, call),
-            y: mix(QUEUE.y + place * QUEUE.step + (1 - arrive) * 6 + bob, flight, call),
-            z: mix(QUEUE.z, spotZ, call),
+            x: mix(QUEUE.x + place * QUEUE.side, spotX, call),
+            y: mix(QUEUE.y + place * QUEUE.rise + (1 - arrive) * 6 + bob, flight, call),
+            z: mix(QUEUE.z - place * QUEUE.side, spotZ, call),
             turn: (1 - call) * (0.25 + 0.12 * Math.sin(now * 0.5 + index)),
             tilt: (1 - call) * 0.1 + (1 - ramp(since, -1.2, -0.3)) * 0.05,
             width: width * scale,
             height: boxHeight(shape) * scale,
             depth: depth * scale,
-            print: SHAPE_LIST.indexOf(shape),
+            sheet: shape,
             fold: clamp((since + 1.75) / 1.35),
             glow: ramp(since, -0.05, 0.5) * (1 - ramp(now, job.ended, job.ended + 0.45)) * flicker(now, index),
             burn: clamp((now - job.deleted) / BURN_TIME)

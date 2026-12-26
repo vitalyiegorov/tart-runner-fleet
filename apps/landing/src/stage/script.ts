@@ -17,7 +17,7 @@ export const LOOP_TIME = 30;
 const loop: readonly Job[] = [
     job(SHAPES.medium, [0, 13]),
     job(SHAPES.small, [1.4, 8]),
-    job(SHAPES.test, [2.6, 19]),
+    job(SHAPES.mac, [2.6, 19]),
     job(SHAPES.small, [13, 24.5]),
     job(SHAPES.medium, [18, 27]),
     job(SHAPES.tiny, [21.5, 26])
@@ -46,7 +46,8 @@ export const STORY: readonly Job[] = [
     job(SHAPES.small, [25, 31]),
     job(SHAPES.medium, [25.8, 33.4]),
     job(SHAPES.small, [26.6, 32.2]),
-    job(SHAPES.giant, [38, 60], { queued: 26 }),
-    job(SHAPES.small, [39.5, 43.5], { deleted: 49 }),
-    job(SHAPES.small, [52, 58], { queued: 42 })
+    job(SHAPES.giant, [38, 43.5], { queued: 26, deleted: 49 }),
+    job(SHAPES.small, [39.5, 60]),
+    job(SHAPES.small, [52, 58], { queued: 42 }),
+    job(SHAPES.medium, [53.2, 58.5], { queued: 50 })
 ];

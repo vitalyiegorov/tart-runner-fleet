@@ -1,13 +1,15 @@
 import { Lockup } from '@/components/brand';
 import { GitHubIcon } from '@/components/icons';
 import { LightsSwitch } from '@/components/lights-switch';
+import { MotionSwitch } from '@/components/motion-switch';
 import { site } from '@/lib/site';
 
 const links = [
     { href: '#label', label: 'How it works' },
     { href: '#queue', label: 'Try it' },
     { href: '#promises', label: 'Promises' },
-    { href: '#quick-start', label: 'Quick start' }
+    { href: '#quick-start', label: 'Quick start' },
+    { href: site.docs, label: 'Docs' }
 ];
 
 export const SiteHeader = () => (
@@ -27,7 +29,8 @@ export const SiteHeader = () => (
                     ))}
                 </ul>
             </nav>
-            <div className="flex items-center gap-2 sm:gap-4">
+            <div className="flex items-center gap-1 sm:gap-3">
+                <MotionSwitch />
                 <LightsSwitch />
                 <a href={site.repository} aria-label="Unyoke on GitHub" className="grid size-11 place-items-center hover:text-accent-text">
                     <GitHubIcon className="size-6" />

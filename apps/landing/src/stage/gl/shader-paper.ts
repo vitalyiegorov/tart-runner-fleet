@@ -1,4 +1,8 @@
+import { LABEL_GRID } from '../labels';
+
 import { LIGHT } from './shader-light';
+
+const GRID = `vec2(${LABEL_GRID.columns}.0, ${LABEL_GRID.rows}.0)`;
 
 /**
  * Folds a flat sheet into a box. Panel 0 is the lid with the label; panels 1 to 4
@@ -110,19 +114,20 @@ out vec4 color;
 
 /* Ink from the label sheet. The lid carries the shape, the walls the runner label. */
 float ink() {
-    if (vSide < 0.0 || vSize.w > 7.5) return 0.0;
-    vec2 cell = vec2(mod(vSize.w, 4.0), floor(vSize.w / 4.0));
+    if (vSide < 0.0) return 0.0;
+    float at_ = mod(vSize.w, 32.0);
+    vec2 cell = vec2(mod(at_, 4.0), floor(at_ / 4.0));
     vec2 uv;
     float text = 0.0;
     if (vFace < 0.5) {
         float square = min(vSize.x, vSize.z);
         uv = (vPanel - 0.5 * vSize.xz) / square + 0.5;
-        if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) text = texture(uPrint, (cell + uv) / vec2(4.0, 2.0)).r;
+        if (all(lessThan(abs(uv - 0.5), vec2(0.49)))) text = texture(uPrint, (cell + uv) / ${GRID}).r;
     } else if (vFace > 0.5 && vFace < 4.5) {
         float span = vFace < 2.5 ? vSize.x : vSize.z, tall = min(0.62, span * 0.12), wide = tall * 7.0;
         vec2 at = vec2(vFace > 3.5 ? span - vPanel.x : vPanel.x, vPanel.y);
         uv = vec2((at.x - span * 0.08) / wide, (at.y - vSize.y + tall * 1.7) / tall);
-        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / vec2(4.0, 2.0)).g;
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) text = texture(uPrint, (cell + vec2(uv.x, 0.857 + uv.y * 0.143)) / ${GRID}).g;
     }
     return text;
 }
@@ -135,27 +140,29 @@ void main() {
     vec2 span = vFace < 0.5 ? vSize.xz : vec2(vFace < 2.5 || vFace > 4.5 ? vSize.x : vSize.z, vFace > 4.5 ? vSize.z : vSize.y);
     vec2 edge = min(vPanel, span - vPanel);
     float rim = min(edge.x, edge.y);
-    bool isMac = vSize.w > 5.5;
+    float kind = floor(vSize.w / 32.0);
 
     float fibre = fbm(vPanel * vec2(9.0, 26.0)) * 0.5 + fbm(vPanel * vec2(34.0, 12.0) + 9.0) * 0.5;
-    vec3 stock = isMac ? vec3(0.93, 0.925, 0.89) : vec3(0.70, 0.89, 0.81);
-    if (vSize.w > 7.5) stock = vec3(0.60, 0.40, 0.235);
+    vec3 stock = kind > 0.5 ? vec3(0.93, 0.925, 0.89) : vec3(0.70, 0.89, 0.81);
+    if (kind > 1.5) stock = vec3(0.60, 0.40, 0.235);
     stock *= 0.95 + 0.09 * fibre;
     float mark = ink();
     vec3 printed = mix(stock, vec3(0.012, 0.075, 0.066), mark * 0.92);
-    printed *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 0.05, rim)) * step(vSide, 0.0) ;
+    /* The cut edge of the card, and the crease where two panels meet. */
+    printed *= 1.0 - 0.30 * (1.0 - smoothstep(0.012, 0.045, rim)) - 0.10 * (1.0 - smoothstep(0.0, 0.35, rim));
 
     float ndl = dot(n, uKey);
     float key = clamp(ndl, 0.0, 1.0);
     key *= key > 0.0 ? lit(vWorld + n * 0.05, 1.0 - key) : 0.0;
     vec2 air = around(vWorld + n * 0.02, n);
     float sky = 0.5 + 0.5 * n.y;
-    vec3 ambient = mix(mix(vec3(0.33, 0.37, 0.36), vec3(0.56, 0.60, 0.60), sky), mix(vec3(0.030, 0.052, 0.052), vec3(0.075, 0.125, 0.122), sky), uNight);
+    vec3 ambient = mix(mix(vec3(0.33, 0.37, 0.36), vec3(0.56, 0.60, 0.60), sky), mix(vec3(0.050, 0.082, 0.080), vec3(0.165, 0.255, 0.245), sky), uNight);
     vec3 sun = mix(vec3(0.60, 0.565, 0.50), vec3(0.11, 0.165, 0.165), uNight);
     /* Light that passes through card from behind. */
     float through = clamp(-ndl, 0.0, 1.0) * 0.14;
     vec3 c = printed * (ambient * mix(1.0, air.x, 0.35) + sun * (key + through));
     c += printed * LANTERN * air.y * mix(0.10, 0.22, uNight);
+    if (kind > 1.5) c += printed * vec3(0.55, 0.50, 0.42) * (0.35 + 0.65 * sky) * uNight;
 
     /* The lantern: a small bulb behind card that is doubled along its folds. */
     float glow = vState.y;
@@ -168,14 +175,18 @@ void main() {
         float light = glow * near * tab * seam * (0.86 + 0.28 * fibre) * (1.0 - 0.80 * mark);
         vec3 warm = mix(vec3(1.0, 0.33, 0.07), vec3(1.0, 0.72, 0.36), clamp(near * tab * 0.85, 0.0, 1.0));
         c += warm * light * mix(0.78, 1.55, uNight) * (vSide > 0.0 ? 1.0 : 1.4);
-        c = mix(c, c * vec3(1.0, 0.93, 0.80), glow * (1.0 - uNight) * 0.7);
+        /* By day the bulb cannot outshine the room, so the card itself turns the colour of the light. */
+        float core = clamp(near * tab * seam * 0.92, 0.0, 1.0);
+        vec3 day = mix(vec3(0.80, 0.36, 0.085), vec3(1.0, 0.84, 0.47), core) * (0.90 + 0.12 * fibre) * (1.0 - 0.86 * mark);
+        c = mix(c, day, glow * (1.0 - uNight) * 0.86);
     }
     /* Without fresh evidence nothing is known, and the stock loses its colour. */
+    if (vState.z > 0.0 && vSide < 0.0) c *= mix(1.0, 0.22, smoothstep(0.0, 0.2, vState.z));
     if (burnt < 0.34) {
         float coal = smoothstep(0.34, 0.05, burnt);
         c = mix(c, vec3(0.022, 0.014, 0.010), coal * 0.93);
         float ember = smoothstep(0.075, 0.0, burnt) * (0.75 + 0.5 * noise(vLocal.xz * 9.0 + uTime * 3.0));
-        c += vec3(2.6, 0.62, 0.10) * ember + vec3(0.5, 0.10, 0.01) * coal * smoothstep(0.26, 0.05, burnt) * 0.5;
+        c += vec3(2.0, 0.50, 0.08) * ember + vec3(0.5, 0.10, 0.01) * coal * smoothstep(0.26, 0.05, burnt) * 0.5;
     }
     color = vec4(encode(soften(c)), clamp(burnt / width + 0.5, 0.0, 1.0));
 }`;

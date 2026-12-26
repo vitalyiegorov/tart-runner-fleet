@@ -10,7 +10,7 @@ export const PATIENCE = 9;
 /** A sheet drifts into the queue for this long before it is considered. */
 const SETTLE = 0.9;
 
-export type Verdict = 'running' | 'waiting-fit' | 'waiting-probe' | 'aged' | 'idle';
+export type Verdict = 'running' | 'starting' | 'waiting-fit' | 'waiting-probe' | 'aged' | 'idle';
 
 export interface Usage {
     readonly cpu: number;
@@ -42,6 +42,15 @@ const release = (job: Job, now: number): Job => ({ ...job, deleted: now });
 
 /** Longer for bigger shapes, so the demo shows a mix of short and long runs. */
 const runTime = (shape: Shape): number => 6 + shape.cpu * 0.9;
+
+/** A job that has been running for a while when the reader arrives. */
+export const running = (shape: Shape, landed: number, ended: number): Job => ({
+    shape,
+    queued: landed - 5,
+    landed,
+    ended,
+    deleted: NEVER
+});
 
 export const enqueue = (jobs: readonly Job[], shape: Shape, now: number): readonly Job[] => [
     ...jobs,
@@ -82,5 +91,8 @@ export const schedule = (queue: readonly Job[], now: number, isProbeFresh: boole
     if (isHeldUp) {
         return { jobs: placed, usage, verdict: isAged ? 'aged' : 'waiting-fit' };
     }
-    return { jobs: placed, usage, verdict: usage.slots > 0 || waiting.length > 0 ? 'running' : 'idle' };
+    if (placed.some(job => now < job.landed)) {
+        return { jobs: placed, usage, verdict: 'starting' };
+    }
+    return { jobs: placed, usage, verdict: usage.slots > 0 ? 'running' : 'idle' };
 };

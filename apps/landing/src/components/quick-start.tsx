@@ -52,11 +52,11 @@ export const QuickStart = () => (
                         </span>
                         <h3 className="font-display text-2xl font-semibold tracking-tight">{step.title}</h3>
                         <p className="leading-relaxed text-pretty text-fg-muted">{step.body}</p>
-                        <code className="mt-auto block pt-3 text-[0.8125rem] leading-relaxed break-words">{step.code}</code>
+                        <code className="net-code">{step.code}</code>
                     </li>
                 ))}
             </ol>
-            <div className="mt-12 flex flex-wrap items-center gap-x-8 gap-y-4">
+            <div className="mt-14 flex flex-wrap items-center gap-x-8 gap-y-4">
                 <a href={`${site.repository}#quickstart`} className="button-solid">
                     Follow the quick start
                 </a>
