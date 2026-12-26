@@ -37,6 +37,10 @@ export const SHAPES = {
 
 export const SHAPE_LIST: readonly Shape[] = Object.values(SHAPES);
 
+/** Free room, printed on the mat. The two sizes below are the ones the story and the opening queue show. */
+export const freeSheet = (cpu: number, memory: number): Sheet => ({ name: `${cpu}×${memory}`, label: 'free', stock: 'none' });
+export const FREE_SHEETS: readonly Sheet[] = [freeSheet(4, 8), freeSheet(6, 12)];
+
 /** The sizes the reader can order in the playable scene. */
 export const CPU_CHOICES = [1, 2, 4, 6, 8, 10, 12] as const;
 export const MEMORY_CHOICES = [2, 4, 8, 12, 16, 20, 24] as const;

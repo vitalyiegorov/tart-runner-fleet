@@ -1,18 +1,18 @@
 import { aim, blendRooms, blendShots } from './camera';
 import { mix, ramp } from './ease';
+import { TRAY_REACH, TRAY_REST } from './frame';
 import { isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
 import { STORY, loopJobs } from './script';
 import { SHAPES } from './shapes';
-import { TRAY_REACH, TRAY_REST } from './stage';
 import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
 
 import type { Room, Shot } from './camera';
+import type { Frame, Machine } from './frame';
 import type { Vec3 } from './gl/matrix';
 import type { Job, Pose } from './job';
 import type { Measure } from './measure';
 import type { Shape, Sheet } from './shapes';
-import type { Frame, Machine } from './stage';
 
 export interface Moment {
     readonly progress: number;

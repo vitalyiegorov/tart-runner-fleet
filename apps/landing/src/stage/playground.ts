@@ -48,7 +48,7 @@ export const fitsNow = ({ usage, draft }: Reading): boolean =>
     usage.cpu + draft.cpu <= HOST.cpu && usage.memory + draft.memory <= HOST.memory && usage.slots < HOST.slots;
 
 const signature = ({ usage, waiting, verdict, isProbeFresh, draft, holding }: Reading): string =>
-    [usage.cpu, usage.memory, waiting, verdict, isProbeFresh, draft.label, ...holding.map(shape => shape.label)].join();
+    [usage.cpu, usage.memory, waiting, verdict, isProbeFresh, draft.label, ...holding.map(shape => shape.label)].join(' ');
 
 export const createPlayground = (): Playground => {
     const listeners = new Set<() => void>();

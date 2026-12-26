@@ -1,9 +1,9 @@
 import { clamp, mix, ramp } from './ease';
-import { GIB_PER_UNIT, HOST } from './shapes';
+import { GIB_PER_UNIT, HOST, freeSheet } from './shapes';
 
+import type { Mark } from './frame';
 import type { Pose } from './job';
 import type { Shape } from './shapes';
-import type { Mark } from './stage';
 
 const EDGE = HOST.cpu / 2;
 const LANDING = 2.4;
@@ -19,9 +19,11 @@ interface Room {
     readonly units: number;
 }
 
+const standingOn = (poses: readonly Pose[]) => poses.filter(pose => Math.abs(pose.x) < EDGE && Math.abs(pose.z) < EDGE);
+
 /** The room left on the first machine. A box counts as it comes down, so the edge glides. */
 const roomLeft = (poses: readonly Pose[]): Room => {
-    const standing = poses.filter(pose => Math.abs(pose.x) < EDGE && Math.abs(pose.z) < EDGE);
+    const standing = standingOn(poses);
     const sum = (read: (pose: Pose) => number) =>
         standing.reduce((total, pose) => total + read(pose) * pose.fold * clamp(1 - pose.y / LANDING) * (1 - ramp(pose.burn, 0.5, 1)), 0);
     return { cpu: HOST.cpu - sum(pose => pose.width), units: HOST.memory / GIB_PER_UNIT - sum(pose => pose.depth) };
@@ -39,8 +41,10 @@ export const drawMarks = (poses: readonly Pose[], { shape, show }: Wish, night: 
     }
     const room = roomLeft(poses);
     const corner = { x: EDGE - room.cpu, z: room.units - EDGE };
-    const cpu = Math.round(room.cpu);
-    const units = Math.round(room.units);
+    /* The number changes once per job, when its box is half way down. */
+    const settled = standingOn(poses).filter(pose => pose.y < LANDING / 2 && pose.fold > 0.5 && pose.burn < 0.75);
+    const cpu = settled.reduce<number>((left, pose) => left - pose.width, HOST.cpu);
+    const units = settled.reduce<number>((left, pose) => left - pose.depth, HOST.memory / GIB_PER_UNIT);
     const depth = shape.memory / GIB_PER_UNIT;
     const doesFit = shape.cpu <= room.cpu + 0.1 && depth <= room.units + 0.1;
     const amber = [
@@ -53,8 +57,8 @@ export const drawMarks = (poses: readonly Pose[], { shape, show }: Wish, night: 
         width: room.cpu,
         depth: room.units,
         tone: [...CHALK, show],
-        sheet: { name: `${cpu}×${units * GIB_PER_UNIT}`, label: 'free', stock: 'none' }
+        sheet: freeSheet(Math.round(cpu), Math.round(units * GIB_PER_UNIT))
     };
     const wish: Mark = { ...corner, width: shape.cpu, depth, tone: [...(doesFit ? MINT : amber), show], sheet: null };
-    return cpu > 0 && units > 0 ? [free, wish] : [wish];
+    return cpu > 0.5 && units > 0.5 ? [free, wish] : [wish];
 };

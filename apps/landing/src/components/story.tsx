@@ -26,7 +26,7 @@ interface SceneProps {
     children: ReactNode;
 }
 
-const Scene = ({ name, title, still = <Still name={name} />, children }: SceneProps) => (
+const Scene = ({ name, title, still, children }: SceneProps) => (
     <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`}>
         <div className="scene-hold">
             <div className="scene-copy" data-copy>
@@ -35,7 +35,7 @@ const Scene = ({ name, title, still = <Still name={name} />, children }: ScenePr
                 </h2>
                 {children}
             </div>
-            {still}
+            {still ?? <Still name={name} />}
         </div>
     </section>
 );

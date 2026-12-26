@@ -63,16 +63,24 @@ const listen = ({ story, canvas, signal }: StoryOptions, { wake, rest, refit }: 
     });
 };
 
-/** The live scenes are taller than the printed ones, so the reader is put back where they were. */
-const goLive = (story: HTMLElement) => {
+/** The section the reader came for, or the one they had scrolled to by now. */
+const findPlace = (): Element | undefined => {
+    const target = document.querySelector(':target');
+    const [visit] = performance.getEntriesByType('navigation');
+    const isFresh = visit instanceof PerformanceNavigationTiming && visit.type === 'navigate';
+    if (target !== null && isFresh) {
+        return target;
+    }
     const sections = [...document.querySelectorAll('main section')];
-    const place = sections.findLast(section => section.getBoundingClientRect().top < window.innerHeight / 2);
-    const hasMoved = window.scrollY > 0;
+    return window.scrollY > 0 ? sections.findLast(section => section.getBoundingClientRect().top < window.innerHeight / 2) : undefined;
+};
+
+/** The live scenes are taller than the printed ones, so the reader is put back in their place. */
+const goLive = (story: HTMLElement) => {
+    const place = findPlace();
     story.dataset.live = '';
     delete story.dataset.still;
-    if (hasMoved) {
-        place?.scrollIntoView({ behavior: 'instant' });
-    }
+    place?.scrollIntoView({ behavior: 'instant' });
 };
 
 const followPointer = (gaze: Gaze, signal: AbortSignal) => {

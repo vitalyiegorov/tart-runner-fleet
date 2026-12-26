@@ -29,8 +29,8 @@ export const QueuePlan = () => {
             <svg viewBox="-1.2 -5 19 19" className="size-full">
                 <rect x={-0.8} y={-0.8} width={SIDE + 1.6} height={SIDE + 1.6} rx={1.1} className="plan-mat" />
                 <path d={LINES} className="plan-lines" />
-                {boxes.map(({ shape, x, y, depth }, index) => (
-                    <g key={`${index}-${shape.label}`}>
+                {boxes.map(({ shape, x, y, depth }) => (
+                    <g key={x}>
                         <rect x={x} y={y} width={shape.cpu} height={depth} className="plan-box" />
                         <text x={x + shape.cpu / 2} y={y + depth / 2} fontSize={Math.min(shape.cpu * 0.36, 1.5)} className="plan-name">
                             {shape.name}

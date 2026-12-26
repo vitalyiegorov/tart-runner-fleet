@@ -72,7 +72,7 @@ export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
     turn: { wide: shot([1.4, 3.4, -1.4], [24.5, 19], [0.02, 0.56]), tall: shot([1.4, 3, -1.4], [24, 20], [0, 0.58]) },
     signal: { wide: shot([0, 2, 0], [21, 17], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [20, 19], [-0.06, 0.52]) },
     keep: { wide: shot([12.4, -1, 3.6], [33, 23], [-0.1, 0.62]), tall: shot([12.4, -1.4, 3.6], [32, 25], [-0.24, 0.74]) },
-    queue: { wide: shot([1.4, 2.9, -1.4], [24.5, 19], [0, 0.6]), tall: shot([1.4, 1.2, -1.4], [23, 15.5], [0, 0.72]) }
+    queue: { wide: shot([1.4, 2.9, -1.4], [24.5, 19], [0, 0.6]), tall: shot([1.4, 1.2, -1.4], [25, 15.5], [0, 0.72]) }
 };
 
 export const SCENE_COUNT = SCENES.length;

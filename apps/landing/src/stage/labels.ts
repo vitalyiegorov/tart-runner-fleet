@@ -1,3 +1,5 @@
+import { tune } from './gl/texture';
+
 import type { Sheet, Stock } from './shapes';
 
 const CELL = 512;
@@ -8,6 +10,8 @@ const STOCKS: readonly Stock[] = ['linux', 'mac', 'kraft', 'none'];
 /** Above this many the material is packed, below it the cell. */
 const MATERIAL = 32;
 
+const NAME = { size: 220, width: 400 };
+
 const RED = '#f00';
 const GREEN = '#0f0';
 
@@ -15,11 +19,11 @@ export const LABEL_GRID = { columns: COLUMNS, rows: ROWS } as const;
 
 const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
 
-/** The largest size, up to `size`, at which `text` stays within `width`. */
-const fit = (pen: CanvasRenderingContext2D, text: string, font: (size: number) => string, [size, width]: readonly [number, number]) => {
-    pen.font = font(size);
+/** The largest size, up to the usual one, at which a name stays inside its marks. */
+const fit = (pen: CanvasRenderingContext2D, text: string, font: (size: number) => string) => {
+    pen.font = font(NAME.size);
     const taken = pen.measureText(text).width;
-    pen.font = font(taken > width ? (size * width) / taken : size);
+    pen.font = font(taken > NAME.width ? (NAME.size * NAME.width) / taken : NAME.size);
 };
 
 const drawMarks = (pen: CanvasRenderingContext2D) => {
@@ -51,7 +55,7 @@ const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet)
     pen.strokeStyle = RED;
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
-    fit(pen, name, size => `800 ${size}px ${display}`, [220, 400]);
+    fit(pen, name, size => `800 ${size}px ${display}`);
     pen.fillText(name, CELL / 2, 232);
     if (stock === 'linux' || stock === 'mac') {
         const [cpu = '', memory = ''] = name.split('×');
@@ -124,5 +128,5 @@ export const createLabelTexture = (gl: WebGL2RenderingContext): WebGLTexture => 
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texStorage2D(gl.TEXTURE_2D, 6, gl.RG8, CELL * COLUMNS, CELL * ROWS);
-    return texture;
+    return tune(gl, texture);
 };

@@ -59,7 +59,8 @@
 
 @layer base {
     html {
-        scroll-behavior: smooth;
+        /* The story puts the reader back itself when it grows; the browser must not correct it a second time. */
+        overflow-anchor: none;
         scroll-padding-top: 5rem;
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
@@ -92,9 +93,10 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    html {
-        scroll-behavior: auto;
+/* Only once the story has its final height: a glide that starts earlier ends in the wrong place. */
+@media (prefers-reduced-motion: no-preference) {
+    html:has(.story[data-live]) {
+        scroll-behavior: smooth;
     }
 }
 

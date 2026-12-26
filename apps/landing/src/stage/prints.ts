@@ -1,4 +1,5 @@
 import { MARK_BAR, MARK_U } from '@/components/brand';
+import { createPicture } from '@/stage/gl/texture';
 import { HOST } from '@/stage/shapes';
 
 const MAT = 2048;
@@ -73,7 +74,7 @@ const drawRulers = (pen: CanvasRenderingContext2D, mono: string) => {
 };
 
 /** Red: chalk. Green and blue: the CPU and memory rulers, lit by the shader where a job stands. */
-export const printMat = (): HTMLCanvasElement => {
+const printMat = (): HTMLCanvasElement => {
     const pen = paper(MAT, MAT);
     const mono = family('--font-geist-mono');
     pen.strokeStyle = RED;
@@ -102,3 +103,5 @@ export const printMat = (): HTMLCanvasElement => {
     pen.restore();
     return pen.canvas;
 };
+
+export const createMatTexture = (gl: WebGL2RenderingContext): WebGLTexture => createPicture(gl, printMat());
