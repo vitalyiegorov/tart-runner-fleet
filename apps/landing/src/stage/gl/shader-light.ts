@@ -30,19 +30,20 @@ float lit(vec3 world, float slope) {
     vec3 p = at.xyz * 0.5 + 0.5;
     if (any(greaterThan(abs(p.xy - 0.5), vec2(0.495)))) return 1.0;
     float sum = 0.0;
-    for (int i = 0; i < 14; i++) {
-        float r = sqrt((float(i) + 0.5) / 14.0) * 0.0062, a = float(i) * 2.39996;
+    for (int i = 0; i < 10; i++) {
+        float r = sqrt((float(i) + 0.5) / 10.0) * 0.0062, a = float(i) * 2.39996;
         sum += texture(uShadow, vec3(p.xy + r * vec2(cos(a), sin(a)), p.z - 0.0016 - 0.003 * slope));
     }
-    return sum / 14.0;
+    return sum / 10.0;
 }
 
-/* x: how much ambient light the boxes leave; y: lantern light falling here. */
+/* The boxes are packed to the front, so the first empty one ends the list.
+   x: how much ambient light the boxes leave; y: lantern light falling here. */
 vec2 around(vec3 world, vec3 normal) {
     float open = 1.0, warm = 0.0;
     for (int i = 0; i < BOXES; i++) {
         vec4 place = uBoxPlace[i], state = uBoxState[i];
-        if (state.x < 0.01) continue;
+        if (state.x < 0.01) break;
         vec2 d = max(abs(world.xz - place.xz) - state.xy, 0.0);
         float rise = max(place.y - world.y, 0.0), out2 = length(vec3(d, rise * 0.8));
         open *= 1.0 - state.w * 0.55 * exp(-out2 * 1.5) * step(world.y, place.y + 0.05);

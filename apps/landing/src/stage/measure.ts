@@ -34,7 +34,7 @@ const roomOf = (scene: HTMLElement, height: number, isTall: boolean): Room => {
 
 export const measureStory = (story: HTMLElement, height: number): Measure => {
     const scenes = SCENES.map(name => story.querySelector<HTMLElement>(`[data-scene="${name}"]`));
-    const isTall = story.clientWidth < TALL_BREAK;
+    const isTall = story.clientWidth < TALL_BREAK && story.clientWidth < height * 1.3;
     const top = story.getBoundingClientRect().top + window.scrollY;
     return {
         isTall,

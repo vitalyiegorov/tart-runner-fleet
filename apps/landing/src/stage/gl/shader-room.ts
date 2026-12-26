@@ -39,7 +39,8 @@ vec2 taken(vec2 at) {
     vec2 sum = vec2(0.0);
     for (int i = 0; i < BOXES; i++) {
         vec4 place = uBoxPlace[i], state = uBoxState[i];
-        if (state.x < 0.01 || abs(place.x - uOrigin.x) > 7.0) continue;
+        if (state.x < 0.01) break;
+        if (abs(place.x - uOrigin.x) > 7.0) continue;
         vec2 gap = state.xy - 0.045 - abs(at - (place.xz - uOrigin.xz));
         sum += smoothstep(0.0, 0.03, gap) * state.w * place.w;
     }
@@ -55,7 +56,9 @@ void main() {
     float sky = 0.5 + 0.5 * n.y;
 
     vec3 metal = mix(vec3(0.86, 0.89, 0.88), vec3(0.052, 0.062, 0.064), uGraphite);
-    float brushed = fbm(vec2(atan(n.x, n.z) * 3.0 + vLocal.x * 0.4 + vLocal.z * 0.4, vLocal.y * 60.0));
+    float edge = panel(vLocal.xz, vec2(7.28), 1.55);
+    bool isTop = n.y > 0.9 && uIsTray < 0.5;
+    float brushed = isTop ? 0.5 : fbm(vec2(atan(n.x, n.z) * 3.0 + vLocal.x * 0.4 + vLocal.z * 0.4, vLocal.y * 60.0));
     metal *= 0.96 + 0.08 * brushed;
     vec3 bounce = reflect(-look, n);
     float band = smoothstep(-0.35, 0.75, bounce.y) * 0.6 + 0.55 * exp(-pow((bounce.y - 0.12) * 5.0, 2.0));
@@ -68,8 +71,7 @@ void main() {
 
     if (uIsTray > 0.5) c = mix(c, c * 0.55, step(0.9, n.y) * (1.0 - smoothstep(-0.02, 0.0, panel(vLocal.xz, vec2(2.35, 3.05), 0.2))));
 
-    float edge = panel(vLocal.xz, vec2(7.28), 1.55);
-    if (n.y > 0.9 && uIsTray < 0.5) {
+    if (isTop) {
         vec2 uv = vLocal.xz / 15.0 + 0.5;
         vec3 art = texture(uMat, uv).rgb;
         float on = 1.0 - smoothstep(-0.012, 0.012, edge);
@@ -111,14 +113,16 @@ in vec3 vNormal;
 uniform vec4 uSlabs[2];
 out vec4 color;
 void main() {
-    float shade = 1.0;
+    float shade = 1.0, far = 1e3;
     for (int i = 0; i < 2; i++) {
         if (uSlabs[i].w < 0.01) continue;
         vec2 q = abs(vWorld.xz - uSlabs[i].xz) - 7.5 + 2.0;
         float d = max(length(max(q, 0.0)) - 2.0, 0.0);
+        far = min(far, d);
         shade *= 1.0 - uSlabs[i].w * (0.42 * exp(-d * 0.9) + 0.16 * exp(-d * 0.22));
     }
-    float key = lit(vWorld + vec3(0, 0.02, 0), 0.2);
+    /* No shadow and hardly any lantern light reaches the open table. */
+    float key = far < 11.0 ? lit(vWorld + vec3(0, 0.02, 0), 0.2) : 1.0;
     vec2 air = around(vWorld, vec3(0, 1, 0));
     vec3 c = uGround * mix(1.0, shade, mix(0.85, 0.75, uNight)) * mix(1.0, key, mix(0.20, 0.30, uNight));
     float fade = exp(-dot(vWorld.xz, vWorld.xz) * 0.0035);

@@ -100,19 +100,23 @@ test.describe('the story', () => {
     test('is live on a GPU and printed without one, never both', async ({ page }) => {
         await page.goto('/');
         const story = page.locator('.story');
-        const hasGpu = await page.evaluate(
-            () => document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }) !== null
-        );
+        await expect(page.locator('.story[data-live], .story[data-still]')).toHaveCount(1);
+        const isPrinted = await page.evaluate(() => {
+            const gl = document.createElement('canvas').getContext('webgl2');
+            const info = gl?.getExtension('WEBGL_debug_renderer_info');
+            const renderer = info ? String(gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+            return gl === null || /swiftshader|llvmpipe/iu.test(renderer);
+        });
         const pause = page.getByRole('button', { name: 'Pause the animation' });
-        if (hasGpu) {
+        if (isPrinted) {
+            await expect(story).toHaveAttribute('data-still', '');
+            await expect(page.locator('.still').first()).toBeVisible();
+            await expect(pause).toBeHidden();
+        } else {
             await expect(story).toHaveAttribute('data-live', '');
             await expect(page.locator('.still').first()).toBeHidden();
             await pause.click();
             await expect(pause).toHaveAttribute('aria-pressed', 'true');
-        } else {
-            await expect(story).toHaveAttribute('data-still', '');
-            await expect(page.locator('.still').first()).toBeVisible();
-            await expect(pause).toBeHidden();
         }
     });
 
@@ -121,7 +125,7 @@ test.describe('the story', () => {
         const demo = page.locator('.queue');
         await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible({ timeout: 15_000 });
         await demo.getByRole('switch', { name: 'Host is reporting' }).click();
-        await demo.getByRole('button', { name: 'Queue trf-linux-arm64-2x4' }).click();
+        await demo.getByRole('button', { name: /2×4/u }).click();
         await expect(demo.getByRole('status')).toContainText('nothing new starts and nothing is deleted');
         await expect(demo.getByText('6 / 12', { exact: true })).toBeVisible();
         await demo.getByRole('switch', { name: 'Host is reporting' }).click();
@@ -134,7 +138,7 @@ test('the light switch flips the room and remembers it', async ({ page }) => {
     await page.goto('/');
     const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(await ground()).toBe('rgb(243, 248, 245)');
-    await page.getByRole('button', { name: /^Lights/u }).click();
+    await page.getByRole('button', { name: /^Night/u }).click();
     expect(await ground()).toBe('rgb(10, 21, 21)');
     await page.reload();
     expect(await ground()).toBe('rgb(10, 21, 21)');

@@ -79,7 +79,7 @@
     white-space: nowrap;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
     .scene-hold {
         align-items: center;
         padding: 5rem max(3vw, calc(50vw - 45rem)) 3rem;
@@ -136,6 +136,44 @@
     }
 }
 
+@media (orientation: landscape) and (max-height: 500px) {
+    .scene-hold {
+        padding-block: 4.5rem 1rem;
+    }
+
+    .scene-copy {
+        width: 46%;
+    }
+
+    .scene-title {
+        font-size: 1.875rem;
+    }
+
+    .scene-body {
+        margin-top: 0.5rem;
+        font-size: 0.9375rem;
+    }
+
+    .scene-queue .scene-title {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+
+    .queue,
+    .steps {
+        margin-top: 0.5rem;
+    }
+
+    .queue .queue-job {
+        aspect-ratio: auto;
+    }
+
+    .queue [role='status'] {
+        margin-top: 0.5rem;
+        font-size: 0.8125rem;
+    }
+}
+
 .steps {
     display: flex;
     flex-wrap: wrap;
@@ -167,6 +205,9 @@
     display: none;
     width: 100%;
     aspect-ratio: 4 / 3;
+    mask:
+        linear-gradient(90deg, transparent, #000 8% 92%, transparent) intersect,
+        linear-gradient(transparent, #000 8% 92%, transparent);
 }
 
 .still span {
@@ -216,7 +257,7 @@
     gap: 1.5rem;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
     .story[data-still] .scene-hold {
         flex-direction: row;
         justify-content: space-between;

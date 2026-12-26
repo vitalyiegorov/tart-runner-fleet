@@ -161,16 +161,20 @@ const drawSolids = (kit: Kit, program: Program, frame: Frame) => {
     }
 };
 
+/** Without a real GPU the printed scenes are the better page. */
+const isSoftware = (gl: WebGL2RenderingContext): boolean => {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return info !== null && /swiftshader|llvmpipe|softpipe|basic render/iu.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
+};
+
 export const createStage = (canvas: HTMLCanvasElement): Stage => {
     const gl = canvas.getContext('webgl2', {
         alpha: false,
         antialias: true,
-        /* Without a real GPU the printed scenes are the better page. */
-        failIfMajorPerformanceCaveat: true,
         powerPreference: 'high-performance'
     });
-    if (gl === null) {
-        throw new Error('WebGL 2 is not available');
+    if (gl === null || isSoftware(gl)) {
+        throw new Error('No GPU for the live picture');
     }
     const kit = createKit(gl);
     const shadow = createShadow(gl);
@@ -204,7 +208,7 @@ export const createStage = (canvas: HTMLCanvasElement): Stage => {
             canvas.height = height;
         },
         draw: frame => {
-            const poses = frame.poses.filter(pose => pose.burn < 1 && pose.width > 0.01);
+            const poses = frame.poses.filter(pose => pose.burn < 1 && pose.width > 0.03);
             const { instances, places, states } = pack(poses);
             const count = Math.min(poses.length, MAX_BOXES);
             const [, second] = frame.machines;

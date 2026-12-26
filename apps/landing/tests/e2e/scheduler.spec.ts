@@ -11,31 +11,35 @@ import type { Job } from '../../src/stage/job';
 const runningAt = (jobs: readonly Job[], now: number) => jobs.filter(job => job.landed <= now && now < job.deleted);
 const sum = (jobs: readonly Job[], read: (job: Job) => number) => jobs.reduce((total, job) => total + read(job), 0);
 
-const expectWithinHost = (jobs: readonly Job[], now: number) => {
+const isWithinHost = (jobs: readonly Job[], now: number) => {
     const running = runningAt(jobs, now);
-    expect(sum(running, job => job.shape.cpu)).toBeLessThanOrEqual(HOST.cpu);
-    expect(sum(running, job => job.shape.memory)).toBeLessThanOrEqual(HOST.memory);
-    expect(running.length).toBeLessThanOrEqual(HOST.slots);
+    return (
+        sum(running, job => job.shape.cpu) <= HOST.cpu &&
+        sum(running, job => job.shape.memory) <= HOST.memory &&
+        running.length <= HOST.slots
+    );
 };
+
+/** Every tenth of a second at which the picture shows more than the host has. */
+const overfullAt = (jobsAt: (now: number) => readonly Job[], until: number) =>
+    Array.from({ length: Math.ceil(until * 10) }, (_, tick) => tick / 10).filter(now => !isWithinHost(jobsAt(now), now));
 
 /** Runs the demonstration for `until` seconds in steps of a tenth. */
 const play = (start: readonly Job[], until: number, isProbeFresh = true) => {
     let jobs = start;
-    for (let now = 0; now <= until; now += 0.1) {
+    const overfull = overfullAt(now => {
         ({ jobs } = schedule(jobs, now, isProbeFresh));
-        expectWithinHost(jobs, now);
-    }
+        return jobs;
+    }, until);
+    expect(overfull).toEqual([]);
     return jobs;
 };
 
 test.describe('the picture never shows what the fleet would refuse', () => {
     test('the scripted scenes stay inside the host', () => {
-        for (let now = 0; now < LOOP_TIME; now += 0.1) {
-            expectWithinHost(loopJobs(now), now);
-        }
-        for (let progress = 0; progress <= 6; progress += 0.01) {
-            expectWithinHost(STORY, storyClock(progress));
-        }
+        expect(overfullAt(loopJobs, LOOP_TIME)).toEqual([]);
+        const steps = Array.from({ length: 601 }, (_, step) => step / 100);
+        expect(steps.filter(progress => !isWithinHost(STORY, storyClock(progress)))).toEqual([]);
     });
 
     test('the queue admits only what fits, in every order of shapes', () => {

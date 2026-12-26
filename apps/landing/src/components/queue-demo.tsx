@@ -50,11 +50,11 @@ export const QueueDemo = () => {
                             key={shape.label}
                             type="button"
                             className="queue-job"
-                            aria-label={`Queue ${shape.label}`}
                             onClick={() => {
                                 playground.add(shape);
                             }}
                         >
+                            <span className="sr-only">Add a job: </span>
                             <span className="font-display text-xl font-bold tracking-tight sm:text-2xl">{shape.name}</span>
                             <span className="text-xs text-fg-muted">{shape.isMac ? 'macOS' : 'Linux'}</span>
                         </button>

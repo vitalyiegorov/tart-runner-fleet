@@ -85,7 +85,7 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
 const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): readonly [Shot, Room] => {
     const from = Math.min(Math.floor(progress), SCENE_COUNT - 1);
     const to = Math.min(from + 1, SCENE_COUNT - 1);
-    const amount = ramp(progress - from, 0.1, 0.74);
+    const amount = ramp(progress - from, 0.22, 0.76);
     const near = SHOTS[SCENES[from] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const far = SHOTS[SCENES[to] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const open = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };

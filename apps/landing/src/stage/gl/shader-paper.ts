@@ -167,7 +167,7 @@ void main() {
         float seam = 0.55 + 0.45 * smoothstep(0.0, 0.035, rim);
         float light = glow * near * tab * seam * (0.86 + 0.28 * fibre) * (1.0 - 0.80 * mark);
         vec3 warm = mix(vec3(1.0, 0.33, 0.07), vec3(1.0, 0.72, 0.36), clamp(near * tab * 0.85, 0.0, 1.0));
-        c += warm * light * mix(0.62, 1.55, uNight) * (vSide > 0.0 ? 1.0 : 1.4);
+        c += warm * light * mix(0.78, 1.55, uNight) * (vSide > 0.0 ? 1.0 : 1.4);
         c = mix(c, c * vec3(1.0, 0.93, 0.80), glow * (1.0 - uNight) * 0.7);
     }
     /* Without fresh evidence nothing is known, and the stock loses its colour. */

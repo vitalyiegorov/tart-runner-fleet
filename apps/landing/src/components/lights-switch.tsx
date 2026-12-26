@@ -7,10 +7,10 @@ export const LightsSwitch = () => (
     <button
         type="button"
         onClick={flipLights}
-        aria-label="Lights: switch between day and night"
+        aria-label="Night: switch between day and night"
         className="group inline-flex h-11 items-center gap-2.5 rounded-full px-2 text-sm font-medium"
     >
-        <span className="hidden sm:inline">Lights</span>
+        <span className="hidden sm:inline">Night</span>
         <span aria-hidden="true" className="lights-track">
             <span className="lights-knob" />
         </span>
