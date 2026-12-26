@@ -13,16 +13,16 @@ const RED = '#f00';
 const GREEN = '#0f0';
 const BLUE = '#00f';
 
-const paper = (width: number, height: number): CanvasRenderingContext2D => {
+const paper = (): CanvasRenderingContext2D => {
     const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = MAT;
+    canvas.height = MAT;
     const pen = canvas.getContext('2d');
     if (pen === null) {
         throw new Error('No 2D canvas for the printed mat');
     }
     pen.fillStyle = '#000';
-    pen.fillRect(0, 0, width, height);
+    pen.fillRect(0, 0, MAT, MAT);
     pen.globalCompositeOperation = 'lighter';
     return pen;
 };
@@ -72,7 +72,7 @@ const drawRulers = (pen: CanvasRenderingContext2D, mono: string) => {
 
 /** Red: chalk. Green and blue: the CPU and memory rulers, lit by the shader where a job stands. The logo is green too: it never dims. */
 const printMat = (): HTMLCanvasElement => {
-    const pen = paper(MAT, MAT);
+    const pen = paper();
     const mono = family('--font-geist-mono');
     pen.strokeStyle = RED;
     drawGrid(pen);

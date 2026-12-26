@@ -81,5 +81,3 @@ export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
     keep: { wide: shot([12.8, -1, 4.2], [35, 26], [-0.1, 0.66]), tall: shot([17.6, -1, 3.4], [21.5, 25], [-0.5, 0.86]) },
     queue: { wide: shot([1.4, 2.3, -1.4], [24.5, 21.5], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72]) }
 };
-
-export const SCENE_COUNT = SCENES.length;

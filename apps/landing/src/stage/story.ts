@@ -45,29 +45,26 @@ const markSteps = (steps: readonly Element[], progress: number) => {
 };
 
 /** Wires the loop to what can start, stop or resize it. */
-const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { wake, refit }: Loop) => {
+const listen = ({ story, canvas, playground, signal }: StoryOptions, { wake, refit }: Loop) => {
     const sizes = new ResizeObserver(refit);
-    const sight = new IntersectionObserver(wake);
     const theme = new MutationObserver(wake);
     const leaveQueue = playground.subscribe(wake);
     sizes.observe(canvas);
     sizes.observe(story);
-    sight.observe(story);
-    sight.observe(closing);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
     /*
-     * A control of a scene that is not on stage would take the focus unseen. Within a scene the page stays put,
-     * and so it does when the window hands the focus back to where it was.
+     * A control whose words have faded out would take the focus unseen, so its scene comes back on stage. Not when
+     * the window hands the focus back to where it was: that reader has scrolled on.
      */
-    let last: Element | null = null;
+    let last: EventTarget | null = null;
     document.addEventListener(
         'focusin',
         ({ target }) => {
-            const scene = target instanceof Element ? target.closest('.scene') : null;
-            if (scene !== last && target instanceof Element && target.matches(':focus-visible')) {
-                scene?.scrollIntoView({ behavior: 'instant' });
+            const copy = target instanceof Element && target.matches(':focus-visible') ? target.closest('.scene-copy') : null;
+            if (target !== last && copy !== null && getComputedStyle(copy).opacity !== '1') {
+                copy.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
             }
-            last = scene;
+            last = target;
         },
         { signal }
     );
@@ -76,7 +73,6 @@ const listen = ({ story, closing, canvas, playground, signal }: StoryOptions, { 
     signal.addEventListener('abort', () => {
         leaveQueue();
         sizes.disconnect();
-        sight.disconnect();
         theme.disconnect();
     });
 };

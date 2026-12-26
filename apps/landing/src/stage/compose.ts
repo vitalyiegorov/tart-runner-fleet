@@ -7,7 +7,7 @@ import { OPEN } from './measure';
 import { fits, measure as usageOf } from './scheduler';
 import { loopJobs, storyJobs } from './script';
 import { LINUX, MACHINE, PARCELS, SHAPES } from './shapes';
-import { SCENES, SCENE_COUNT, SHOTS, storyClock, storyFresh } from './story-clock';
+import { SCENES, SHOTS, storyClock, storyFresh } from './story-clock';
 
 import type { Room, Shot } from './camera';
 import type { Frame, Machine } from './frame';
@@ -88,8 +88,8 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
 const FOLD: Shot = { target: [-1.2, 1.9, 1.2], width: 21.5, height: 17.5, azimuth: Math.PI / 4 + 0.04, elevation: 0.7 };
 
 const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): readonly [Shot, Room] => {
-    const from = Math.min(Math.floor(progress), SCENE_COUNT - 1);
-    const to = Math.min(from + 1, SCENE_COUNT - 1);
+    const from = Math.min(Math.floor(progress), SCENES.length - 1);
+    const to = Math.min(from + 1, SCENES.length - 1);
     /* The view from above stays until the big job has landed where it was waiting. */
     const amount = SCENES[from] === 'turn' ? ramp(progress - from, 0.5, 0.92) : ramp(progress - from, 0.22, 0.76);
     const near = SHOTS[SCENES[from] ?? 'hero'][isTall ? 'tall' : 'wide'];

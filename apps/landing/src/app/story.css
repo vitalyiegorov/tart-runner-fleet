@@ -89,7 +89,7 @@
 }
 
 /* Every caption starts on the same line, so that only the words change. */
-@media (min-width: 900px) and (min-height: 640px) {
+@media (min-width: 900px) and (min-height: 760px) {
     .story:not([data-still]) .scene-hold {
         align-items: flex-start;
         padding-top: 24svh;
@@ -168,7 +168,7 @@
     }
 }
 
-@media (orientation: landscape) and (max-height: 580px), (max-width: 899px) and (orientation: landscape) and (max-height: 640px) {
+@media (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
         padding-block: 5rem 0;
     }

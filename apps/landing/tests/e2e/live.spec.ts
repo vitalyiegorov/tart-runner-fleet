@@ -51,17 +51,30 @@ test('stands where it will stay before the live picture arrives', async ({ page 
     expect(await Promise.all(parts.map(part => part.boundingBox()))).toEqual(before);
 });
 
-test('a short window shows every word below the header', async ({ page }) => {
-    await page.setViewportSize({ width: 640, height: 370 });
+for (const [width, height] of [
+    [1920, 641],
+    [900, 600],
+    [640, 370]
+] as const) {
+    test(`a window of ${width}×${height} shows every word below the header`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await openLive(page);
+        const hidden = await page
+            .locator('.scene [data-copy]')
+            .evaluateAll(
+                copies =>
+                    copies.filter(
+                        copy =>
+                            !(copy instanceof HTMLElement) || copy.offsetTop < 72 || copy.offsetTop + copy.offsetHeight > window.innerHeight
+                    ).length
+            );
+        expect(hidden).toBe(0);
+    });
+}
+
+test('a window that becomes too short for the words gets the prints', async ({ page }) => {
     await openLive(page);
-    const boxes = await page
-        .locator('.scene [data-copy]')
-        .evaluateAll(copies =>
-            copies.map(copy => (copy instanceof HTMLElement ? [copy.offsetTop, copy.offsetTop + copy.offsetHeight] : []))
-        );
-    expect(Math.min(...boxes.flat())).toBeGreaterThanOrEqual(80);
-    expect(Math.max(...boxes.flat())).toBeLessThanOrEqual(370);
-    await page.setViewportSize({ width: 640, height: 300 });
+    await page.setViewportSize({ width: 480, height: 300 });
     await expect(page.locator('.story[data-still]')).toHaveCount(1);
 });
 
@@ -85,6 +98,18 @@ test('the page stays where it is when the window hands the focus back', async ({
     });
     await expect(page.locator('#promises')).toBeInViewport();
     await expect(page.locator('#label button:focus')).not.toBeInViewport();
+});
+
+test('a control never takes the focus unseen', async ({ page }) => {
+    await openLive(page);
+    await page.getByRole('link', { name: 'View on GitHub' }).focus();
+    await page.evaluate(() => {
+        window.scrollTo({ top: 560, behavior: 'instant' });
+    });
+    await expect(page.locator('.scene-hero .scene-copy')).not.toHaveCSS('opacity', '1');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
+    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
 });
 
 test('the live queue runs, and the picture follows the reader to the last section and back', async ({ page }) => {
