@@ -72,6 +72,12 @@ for (const [width, height] of [
     });
 }
 
+test('the page does not move sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLive(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
 test('a window that becomes too short for the words gets the prints', async ({ page }) => {
     await openLive(page);
     await page.setViewportSize({ width: 480, height: 300 });

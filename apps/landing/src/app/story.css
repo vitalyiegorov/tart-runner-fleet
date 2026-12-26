@@ -3,6 +3,8 @@
     position: relative;
     isolation: isolate;
     margin-top: -4.5rem;
+    /* The first still fades out past the edge of the window. */
+    overflow-x: clip;
 }
 
 .story-stage {

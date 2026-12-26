@@ -167,7 +167,8 @@ test.describe('the story', () => {
         await page.locator('#label').getByRole('button', { name: 'Less CPU' }).click();
         const net = page.locator('.cut-out');
         await expect(net).toBeHidden();
-        await page.emulateMedia({ media: 'print' });
+        await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+        await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
         await expect(net.getByText('6×16', { exact: true })).toBeVisible();
         await expect(net.getByText('trf-linux-arm64-6x16')).toHaveCount(2);
         await expect(page.getByRole('main')).toBeHidden();
