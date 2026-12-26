@@ -3,8 +3,6 @@
     position: relative;
     isolation: isolate;
     margin-top: -4.5rem;
-    /* The first still fades out past the edge of the window. */
-    overflow-x: clip;
 }
 
 .story-stage {
@@ -36,6 +34,11 @@
     height: 118lvh;
 }
 
+/* The length over which the words stand still. */
+.scene-track {
+    height: 100%;
+}
+
 .scene-hold {
     position: sticky;
     top: 0;
@@ -43,6 +46,11 @@
     height: 100svh;
     align-items: flex-end;
     padding: 5.5rem 1.25rem 1.75rem;
+    /*
+     * The first still fades out past the edge of the window. Clip it here, never further out: inside a box that
+     * clips, Safari no longer holds a sticky one on its scrolling thread, and it trembles.
+     */
+    overflow-x: clip;
 }
 
 .scene-copy {
@@ -108,24 +116,14 @@
 }
 
 /*
- * The words stand still and trade places, like captions under one picture. Each
- * copy scrolls with its scene, so it is moved against the scroll by the same
- * amount, on the compositor, for as long as it can be seen.
+ * The words stand still and trade places, like captions under one picture. The
+ * browser holds all of them for the length of the story, and only their fading
+ * follows the scroll. Moved against the scroll instead, they shake: Safari may do
+ * that a frame late. Held for less, they enter from below, seen or not, and Safari
+ * paints its lower bar in the colour of the first button or panel to pass it.
  */
 @media (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: view()) {
-        @keyframes hold-in {
-            from {
-                transform: translateY(-60dvh);
-            }
-        }
-
-        @keyframes hold-out {
-            to {
-                transform: translateY(60dvh);
-            }
-        }
-
         @keyframes word-in {
             from {
                 opacity: 0;
@@ -142,30 +140,35 @@
             }
         }
 
-        .story[data-live] .scene {
+        .story:not([data-still]) .scene {
             view-timeline: --scene block;
+            position: static;
         }
 
-        .story[data-live] .scene-copy {
+        .story:not([data-still]) .scene-track {
+            position: absolute;
+            inset: 0;
+            height: auto;
+            pointer-events: none;
+        }
+
+        .story:not([data-still]) .scene-copy {
+            pointer-events: auto;
             animation:
-                hold-in 1ms linear both,
-                hold-out 1ms linear forwards,
                 word-in 1ms linear both,
                 word-out 1ms linear forwards;
             animation-timeline: --scene;
             animation-range:
-                entry 40% entry 100%,
-                exit 0% exit 60%,
                 entry 48% entry 50%,
                 exit 46% exit 48%;
         }
 
-        .story[data-live] .scene-hero .scene-copy {
-            animation-name: none, hold-out, none, word-out;
+        .story:not([data-still]) .scene-hero .scene-copy {
+            animation-name: none, word-out;
         }
 
-        .story[data-live] .scene-queue .scene-copy {
-            animation-name: hold-in, none, word-in, none;
+        .story:not([data-still]) .scene-queue .scene-copy {
+            animation-name: word-in, none;
         }
     }
 }
@@ -358,8 +361,7 @@
     display: none;
 }
 
-.story[data-still] .scene,
-.story[data-still] .scene-hold {
+.story[data-still] :is(.scene, .scene-track, .scene-hold) {
     height: auto;
     position: static;
 }

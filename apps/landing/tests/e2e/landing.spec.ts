@@ -194,6 +194,20 @@ for (const hash of ['label', 'queue', 'promises', 'quick-start']) {
     });
 }
 
+test('what lies beyond the page has the colour of its nearest end', async ({ page }) => {
+    await page.goto('/');
+    const [body, closing] = [page.locator('body'), page.locator('.closing')];
+    const colour = (part: typeof body) => part.evaluate(element => getComputedStyle(element).backgroundColor);
+    const [ground, green] = [await colour(page.locator('main')), await colour(closing)];
+    await expect(body).toHaveCSS('background-color', ground);
+    await closing.evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+    });
+    await expect(body).toHaveCSS('background-color', green);
+    await page.emulateMedia({ media: 'print' });
+    await expect(body).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+});
+
 test('the light switch flips the room and remembers it', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/');

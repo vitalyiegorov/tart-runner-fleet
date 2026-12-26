@@ -73,6 +73,11 @@
         text-rendering: optimizeLegibility;
     }
 
+    /* The body takes the colour of the last section; what comes before it does not. */
+    main {
+        background: var(--bg);
+    }
+
     ::selection {
         background: var(--accent);
         color: var(--accent-on);
@@ -189,8 +194,18 @@
         }
     }
 
+    @keyframes beyond-closing {
+        from,
+        to {
+            background: var(--closing);
+        }
+    }
+
+    /* Safari fills the room under its lower bar, past the end of the page, with the colour of the body. */
     body {
         timeline-scope: --trade, --closing;
+        animation: beyond-closing 1ms linear;
+        animation-timeline: --closing;
     }
 
     .site-header {

@@ -5,7 +5,7 @@ import { hang, spotNow } from './hang';
 import { measureStory, progressAt } from './measure';
 import { canStart } from './playground';
 import { grow } from './shapes';
-import { createStage } from './stage';
+import { createSize, createStage } from './stage';
 import { storyStep } from './story-clock';
 
 import type { Gaze } from './gaze';
@@ -25,12 +25,6 @@ interface Loop {
     readonly refit: () => void;
 }
 
-const MAX_RATIO = 2;
-/** A plain monitor gets a finer picture than it has pixels, as long as the machine keeps up. */
-const FINE_RATIO = 1.5;
-const MIN_RATIO = 1;
-const SLOW_FRAME = 0.024;
-const SLOW_LIMIT = 30;
 const QUEUE_FROM = 5.35;
 
 /** The switch in the header writes it; see `components/motion-switch.tsx`. */
@@ -89,25 +83,6 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
     );
 };
 
-/** Fits the picture to its canvas, and makes it coarser while the machine cannot keep up. */
-const createSize = (canvas: HTMLCanvasElement) => {
-    let ratio = Math.min(Math.max(window.devicePixelRatio, FINE_RATIO), MAX_RATIO);
-    let slow = 0;
-    const fit = () => {
-        canvas.width = Math.round(canvas.clientWidth * ratio);
-        canvas.height = Math.round(canvas.clientHeight * ratio);
-    };
-    const pace = (delta: number) => {
-        slow = delta > SLOW_FRAME ? slow + 1 : Math.max(0, slow - 1);
-        if (slow > SLOW_LIMIT && ratio > MIN_RATIO) {
-            ratio = Math.max(MIN_RATIO, ratio * 0.8);
-            slow = 0;
-            fit();
-        }
-    };
-    return { fit, pace };
-};
-
 export const runStory = (options: StoryOptions) => {
     const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
@@ -139,9 +114,11 @@ export const runStory = (options: StoryOptions) => {
         stage.draw(compose({ ...gaze, seconds, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {
-        const delta = Math.min(Math.max((now - last) / 1000, 0), 0.05);
+        const elapsed = Math.max((now - last) / 1000, 0);
+        const delta = Math.min(elapsed, 0.05);
         last = now;
-        size.pace(delta);
+        /* A page that was out of sight comes back with one long gap. That says nothing about the machine. */
+        size.pace(Math.min(elapsed, 0.25));
         const before = spot;
         spot = spotNow(options);
         if (spot === 'closing' && before !== 'closing') {

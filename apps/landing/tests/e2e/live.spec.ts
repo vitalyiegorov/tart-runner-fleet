@@ -216,3 +216,53 @@ test('a paused picture still follows the controls', async ({ page }) => {
     await page.getByRole('button', { name: 'Pause the animation' }).focus();
     expect(await settled()).not.toBe(before);
 });
+
+test.describe('the words are held by the browser, not moved against the scroll', () => {
+    test('nothing but their fading follows the scroll', async ({ page }) => {
+        await openLive(page);
+        const moved = await page.evaluate(() =>
+            document
+                .getAnimations()
+                .filter(({ timeline }) => timeline instanceof ViewTimeline)
+                .flatMap(({ effect }) => (effect instanceof KeyframeEffect ? effect.getKeyframes() : []))
+                .filter(frame => 'transform' in frame)
+        );
+        expect(moved).toEqual([]);
+    });
+
+    test('nothing clips what is held, or Safari would hold it a frame late', async ({ page }) => {
+        await openLive(page);
+        const clipping = await page.locator('.story :is(canvas, .scene-hold)').evaluateAll(held =>
+            held.flatMap(element => {
+                const around: string[] = [];
+                for (let box = element.parentElement; box !== null; box = box.parentElement) {
+                    if (getComputedStyle(box).overflow !== 'visible') {
+                        around.push(box.className);
+                    }
+                }
+                return around;
+            })
+        );
+        expect(clipping).toEqual([]);
+    });
+
+    /* Safari paints its lower bar in the colour of whatever a sticky box carries past it, seen or not, and keeps it. */
+    test('none of them enters from below', async ({ page }) => {
+        await openLive(page);
+        const topsAt = (selector: string) =>
+            page.evaluate(
+                at =>
+                    new Promise<number[]>(resolve => {
+                        document.querySelector(at)?.scrollIntoView({ behavior: 'instant' });
+                        requestAnimationFrame(() => {
+                            resolve([...document.querySelectorAll('.scene-hold')].map(hold => hold.getBoundingClientRect().top));
+                        });
+                    }),
+                selector
+            );
+        const held = Array.from({ length: await page.locator('.scene').count() }, () => 0);
+        expect(await topsAt('#top')).toEqual(held);
+        expect(await topsAt('#turn')).toEqual(held);
+        expect(await topsAt('#queue')).toEqual(held);
+    });
+});
