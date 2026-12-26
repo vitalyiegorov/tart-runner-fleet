@@ -46,6 +46,11 @@ const Plan = ({ holding, children }: { holding: readonly Shape[]; children?: Rea
                     transform={`translate(${SIDE - 2.6} ${SIDE - 2.6}) scale(${2 / 64})`}
                     className="plan-logo"
                 />
+                <g className="plan-spent">
+                    {boxes.map(({ shape, x, y, depth }) => (
+                        <path key={x} d={`M${x} 0h${shape.cpu}v${SIDE}h${-shape.cpu}zM0 ${y}h${SIDE}v${depth}h${-SIDE}z`} />
+                    ))}
+                </g>
                 {boxes.map(({ shape, x, y, depth }) => (
                     <g key={x}>
                         <rect x={x} y={y} width={shape.cpu} height={depth} className="plan-box" />
@@ -70,6 +75,7 @@ export const QueuePlan = () => {
     const reading = useReading();
     const { holding, draft, usage } = reading;
     const depth = draft.memory / GIB_PER_UNIT;
+    const doesFit = missing(reading, draft) === '';
 
     return (
         <Plan holding={holding}>
@@ -78,8 +84,18 @@ export const QueuePlan = () => {
                 y={SIDE - usage.memory / GIB_PER_UNIT - depth}
                 width={draft.cpu}
                 height={depth}
-                className={missing(reading, draft) === '' ? 'plan-draft plan-fits' : 'plan-draft'}
+                className={doesFit ? 'plan-draft plan-fits' : 'plan-draft'}
             />
+            {doesFit && (
+                <text
+                    x={usage.cpu + draft.cpu / 2}
+                    y={SIDE - usage.memory / GIB_PER_UNIT - depth / 2}
+                    fontSize={Math.min(draft.cpu * 0.2, depth * 0.5, 1.1)}
+                    className="plan-name plan-free"
+                >
+                    {draft.name} fits
+                </text>
+            )}
         </Plan>
     );
 };

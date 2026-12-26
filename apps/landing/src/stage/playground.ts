@@ -34,7 +34,7 @@ export interface Playground {
 export const MAX_WAITING = 4;
 
 /** One job is running, and what is left is exactly the size the reader starts with: their first press runs it. */
-const open = (now: number): readonly Job[] => [running(SHAPES.medium, now - 5, now + 28)];
+const open = (now: number): readonly Job[] => [running(SHAPES.medium, now - 5, now + 18)];
 
 const describe = ({ jobs, usage, verdict }: Round, now: number) => ({
     usage,

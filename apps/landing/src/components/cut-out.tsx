@@ -89,6 +89,8 @@ export const CutOut = () => {
     const size = isNarrow ? Math.min(lid.height * 0.2, lid.width * 0.45) : Math.min(lid.width * 0.3, lid.height * 0.4);
     const labelled = isNarrow ? walls.slice(0, 2) : walls.slice(2);
     const along = (x: number, y: number) => (isNarrow ? `rotate(-90 ${x} ${y})` : undefined);
+    /* Below seven points the second line could not be read, and the walls say the same. */
+    const hasLine = size * 0.2 >= 2.5;
     const mark = Math.min(base.width, base.height) * 0.5;
 
     return (
@@ -104,12 +106,14 @@ export const CutOut = () => {
                 <path d={foldsOf(lid, walls, base)} className="cut-out-fold" />
                 <path d={registerOf(lid)} className="cut-out-panel" />
                 <g transform={along(centre, middle)}>
-                    <text x={centre} y={middle - size * 0.2} fontSize={size} className="cut-out-name">
+                    <text x={centre} y={hasLine ? middle - size * 0.2 : middle} fontSize={size} className="cut-out-name">
                         {draft.name}
                     </text>
-                    <text x={centre} y={middle + size * 0.55} fontSize={size * 0.2} className="cut-out-line">
-                        {draft.cpu} CPU · {draft.memory} GiB
-                    </text>
+                    {hasLine && (
+                        <text x={centre} y={middle + size * 0.55} fontSize={size * 0.2} className="cut-out-line">
+                            {draft.cpu} CPU · {draft.memory} GiB
+                        </text>
+                    )}
                 </g>
                 {labelled.map(({ key, x, y, width, height }) => (
                     <text

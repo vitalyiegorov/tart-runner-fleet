@@ -165,6 +165,12 @@ void main() {
     /* The cut edge of the card, and the crease where two panels meet. */
     printed *= 1.0 - 0.30 * (1.0 - smoothstep(0.012, 0.045, rim)) - 0.10 * (1.0 - smoothstep(0.0, 0.35, rim));
 
+    /* On the walls: the shade under the lid, and the edge of the tab that is glued behind each corner. */
+    if (vFace > 0.5 && vFace < 4.5) {
+        printed *= 1.0 - 0.22 * (1.0 - smoothstep(0.01, 0.10, vPanel.y));
+        if (vFace < 2.5) printed *= 1.0 - 0.13 * (1.0 - smoothstep(0.0, 0.022 + fwidth(edge.x), abs(edge.x - 0.05 - 0.09 * sqrt(vSize.x))));
+    }
+
     float ndl = dot(n, uKey);
     float key = clamp(ndl, 0.0, 1.0);
     key *= key > 0.0 ? lit(vWorld + n * 0.12, 1.0 - key) : 0.0;

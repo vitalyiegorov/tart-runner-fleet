@@ -29,7 +29,7 @@ void main() {
     vec2 at = vAt * uPlace.zw, rim2 = min(at, uPlace.zw - at);
     float rim = min(rim2.x, rim2.y), along = rim2.x < rim2.y ? at.y : at.x;
     float soft = fwidth(at.x) + fwidth(at.y);
-    float line = 1.0 - smoothstep(0.075, 0.075 + soft, rim);
+    float weight = mix(0.11, 0.075, uDash), line = 1.0 - smoothstep(weight, weight + soft, rim);
     line *= mix(1.0, smoothstep(-0.08, 0.08, sin(along * 9.4) + 0.25), uDash);
     /* What of this job sticks out of the free room. That part is what stops it, and there its name is printed. */
     bool isWide = uDash < 0.5 && uPlace.z > uFree.x + 0.1, isDeep = uDash < 0.5 && uPlace.w > uFree.y + 0.1;
@@ -44,7 +44,7 @@ void main() {
             text = texture(uPrint, (vec2(mod(cell, ${LABEL_GRID.columns}.0), floor(cell / ${LABEL_GRID.columns}.0)) + uv) / vec2(${LABEL_GRID.columns}.0, ${LABEL_GRID.rows}.0)).r;
         }
     }
-    float fill = 0.20 * (1.0 - uDash);
+    float fill = 0.32 * (1.0 - uDash);
     if (isWide || isDeep) {
         if (at.x < uFree.x && at.y > uPlace.w - uFree.y) discard;
         fill = 0.16 + 0.16 * smoothstep(0.0, soft * 3.0, sin((at.x + at.y) * 8.0));

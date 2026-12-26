@@ -73,7 +73,7 @@ const drawRulers = (pen: CanvasRenderingContext2D, mono: string) => {
     }
 };
 
-/** Red: chalk. Green and blue: the CPU and memory rulers, lit by the shader where a job stands. */
+/** Red: chalk. Green and blue: the CPU and memory rulers, lit by the shader where a job stands. The logo is green too: it never dims. */
 const printMat = (): HTMLCanvasElement => {
     const pen = paper(MAT, MAT);
     const mono = family('--font-geist-mono');
@@ -82,7 +82,6 @@ const printMat = (): HTMLCanvasElement => {
     drawRulers(pen, mono);
     pen.fillStyle = RED;
     pen.font = `600 40px ${mono}`;
-    pen.textAlign = 'left';
     pen.textAlign = 'right';
     pen.fillText('CPU', place(-EDGE) - 14, place(6.5) + 3);
     pen.save();
@@ -98,6 +97,7 @@ const printMat = (): HTMLCanvasElement => {
     pen.scale((2.3 * UNIT) / 48, (2.3 * UNIT) / 48);
     pen.translate(-32, -32);
     const mark = new Path2D(`${MARK_U} ${MARK_BAR}`);
+    pen.fillStyle = '#ff0';
     pen.clip(mark);
     pen.fillRect(0, 0, 64, 64);
     pen.restore();

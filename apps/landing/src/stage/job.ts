@@ -30,6 +30,8 @@ export interface Pose {
     fold: number;
     glow: number;
     burn: number;
+    /** The room it takes on the two rulers, from the moment it is admitted until it is gone. */
+    takes: readonly [number, number];
 }
 
 /** Later than any clock on this page reaches, and still a number the shaders can carry. */
@@ -75,8 +77,9 @@ export const poseJobs = (jobs: readonly Job[], now: number): Pose[] => {
         const depth = shape.memory / GIB_PER_UNIT;
         const spotX = cpu - HOST.cpu / 2 + width / 2;
         const spotZ = HOST.memory / GIB_PER_UNIT / 2 - memory - depth / 2;
-        cpu += width * claim(job, now);
-        memory += depth * claim(job, now);
+        const share = claim(job, now);
+        cpu += width * share;
+        memory += depth * share;
 
         const since = now - job.landed;
         const call = ramp(since, -FOLD_TIME, -FOLD_TIME + 1);
@@ -99,7 +102,8 @@ export const poseJobs = (jobs: readonly Job[], now: number): Pose[] => {
             sheet: shape,
             fold: clamp((since + 1.75) / 1.35),
             glow: ramp(since, -0.05, 0.5) * (1 - ramp(now, job.ended, job.ended + 0.45)) * flicker(now, index),
-            burn: clamp((now - job.deleted) / BURN_TIME)
+            burn: clamp((now - job.deleted) / BURN_TIME),
+            takes: [width * share, depth * share]
         };
     });
 };

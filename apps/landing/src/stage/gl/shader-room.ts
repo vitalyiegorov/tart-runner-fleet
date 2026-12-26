@@ -36,9 +36,10 @@ out vec4 color;
 
 float panel(vec2 p, vec2 half_, float r) { vec2 q = abs(p) - half_ + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
-/* xy: 1 where a box throws its extent on the ruler. z: that row and column of the mat, which no other job can use. */
-vec3 taken(vec2 at) {
-    vec3 sum = vec3(0.0);
+/* xy: 1 where a box throws its extent on the ruler. z: that row and column of the mat, which no other job can use.
+   w: the same band for the moment it is taken and while it is given back. */
+vec4 taken(vec2 at) {
+    vec4 sum = vec4(0.0);
     for (int i = 0; i < BOXES; i++) {
         vec4 place = uBoxPlace[i], state = uBoxState[i];
         if (state.x < 0.01) break;
@@ -46,7 +47,8 @@ vec3 taken(vec2 at) {
         if (abs(rel.x) > 7.0 || abs(rel.y) > 7.0) continue;
         vec2 inside = smoothstep(0.0, 0.03, state.xy - 0.045 - abs(off)) * state.w * place.w;
         vec2 whole = step(abs(off), state.xy + 0.01) * state.w * place.w;
-        sum += vec3(inside, max(whole.x, whole.y));
+        float band = max(whole.x, whole.y);
+        sum += vec4(inside, band, band * smoothstep(0.55, 1.0, 4.0 * state.z * (1.0 - state.z)));
     }
     return min(sum, 1.0);
 }
@@ -105,24 +107,25 @@ void main() {
         vec3 rubber = mix(vec3(0.0, 0.225, 0.150), vec3(0.0, 0.155, 0.118), uNight * 0.7);
         rubber = mix(vec3(dot(rubber, vec3(0.30, 0.62, 0.08))) * 0.8, rubber, 0.12 + 0.88 * uFresh);
         rubber *= 0.93 + 0.10 * noise(vLocal.xz * 48.0) + 0.05 * fbm(vLocal.xz * 0.8);
-        vec3 use = taken(vLocal.xz);
-        float cpu = art.g * use.x, memory = art.b * use.y, bands = max(cpu, memory);
+        vec4 use = taken(vLocal.xz);
+        float field = 1.0 - smoothstep(6.0, 6.04, max(abs(vLocal.x), abs(vLocal.z)));
+        float cpu = art.g * use.x * (1.0 - field), memory = art.b * use.y, bands = max(cpu, memory);
         vec3 lamp = mix(vec3(0.42, 0.45, 0.44), vec3(0.085, 0.68, 0.45), uFresh);
         vec3 chalk = vec3(0.80, 0.93, 0.87);
         vec3 ambient = mix(vec3(0.62, 0.66, 0.65), vec3(0.095, 0.155, 0.150), uNight);
         float sheen = pow(clamp(dot(reflect(-uKey, n), look), 0.0, 1.0), 18.0) * 0.05;
-        float field = 1.0 - smoothstep(6.0, 6.04, max(abs(vLocal.x), abs(vLocal.z)));
         /* Room that is spoken for falls into shade, so what is left free is the one bright rectangle. */
         float spent = use.z * field;
         rubber *= 1.0 - 0.60 * spent;
         /* The figures turn from chalk to ink at once, so they are never lost between the two. */
         float flip = smoothstep(0.45, 0.55, bands);
-        vec3 paint = mix(rubber, chalk, art.r * (1.0 - flip) * mix(1.0, 0.12 + 0.88 * step(0.93, art.r), spent) * 0.86);
+        vec3 paint = mix(rubber, chalk, art.r * (1.0 - flip) * mix(1.0, 0.12 + 0.88 * art.g, spent) * 0.86);
         vec3 mat_ = paint * (ambient * air.x + sun * key * 1.05) + sheen * sun;
         mat_ += paint * LANTERN * air.y * mix(1.25, 1.15, uNight) + LANTERN * air.y * mix(0.030, 0.010, uNight);
         float glowing = mix(0.80, 0.95, uNight) * (0.55 + 0.45 * uFresh);
         mat_ = mix(mat_, lamp * glowing, bands * (1.0 - art.r));
         mat_ = mix(mat_, vec3(0.0, 0.06, 0.05), flip * art.r);
+        mat_ += vec3(0.02, 0.22, 0.15) * use.w * field;
         mat_ *= 1.0 - 0.45 * smoothstep(-0.10, 0.0, edge);
         c = mix(c, mat_, on);
     } else if (uIsTray < 0.5) {
@@ -153,13 +156,13 @@ void main() {
         vec2 q = abs(vWorld.xz - uSlabs[i].xz) - 7.5 + 2.0;
         float d = max(length(max(q, 0.0)) - 2.0, 0.0);
         far = min(far, d);
-        shade *= 1.0 - uSlabs[i].w * (0.42 * exp(-d * 0.9) + 0.16 * exp(-d * 0.22));
+        shade *= 1.0 - uSlabs[i].w * (0.42 * exp(-d * 0.9) + 0.16 * exp(-d * 0.22) * (1.0 - smoothstep(2.0, 8.0, d)));
     }
     /* No shadow and hardly any lantern light reaches the open table. */
     float key = far < 11.0 ? lit(vWorld + vec3(0, 0.02, 0), 0.2) : 1.0;
     vec2 air = around(vWorld, vec3(0, 1, 0));
     vec3 c = uGround * mix(1.0, shade, mix(0.95, 0.75, uNight)) * mix(1.0, key, mix(0.20, 0.30, uNight));
-    float fade = exp(-dot(vWorld.xz, vWorld.xz) * 0.0035);
+    float fade = exp(-dot(vWorld.xz, vWorld.xz) * 0.007);
     c += LANTERN * air.y * mix(0.045, 0.055, uNight) * fade;
     float grain = (hash(gl_FragCoord.xy) - 0.5) / 255.0;
     color = vec4(encode(c) + grain, 1.0);

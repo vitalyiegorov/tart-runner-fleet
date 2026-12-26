@@ -58,12 +58,12 @@ const lift = (jobs: readonly Job[], now: number, gone: number): readonly Pose[] 
 };
 
 const guest = (shape: Job['shape'], from: number): Job => ({ shape, queued: from - 5, landed: from, ended: 1e6, deleted: 1e6 });
-const GUESTS: readonly Job[] = [guest(SHAPES.large, 0), guest(SHAPES.small, 0), guest(SHAPES.medium, 0)];
+const GUESTS: readonly Job[] = [guest(SHAPES.large, 0)];
 
 const guestPoses = (show: number, x: number, seconds: number): readonly Pose[] =>
     show <= 0 ? [] : poseJobs(GUESTS, 100 + seconds).map(entry => Object.assign(entry, { x: entry.x + x }));
 
-const parcel = (name: string): Sheet => ({ name, label: 'kept', stock: 'kraft' });
+const parcel = (name: string): Sheet => ({ name, label: '', stock: 'kraft' });
 const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 const LINUX: Sheet = { name: 'your Linux box', label: '', stock: 'none' };
 
@@ -72,22 +72,23 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
     drawer <= 0
         ? []
         : [
-              { sheet: parcel('npm'), left: -2.65, height: 1.5 },
-              { sheet: parcel('cache'), left: 0, height: 2.1 },
-              { sheet: parcel('files'), left: 2.65, height: 1.2 }
+              { sheet: parcel('npm'), left: -2.75, height: 2 },
+              { sheet: parcel('cache'), left: 0, height: 2.8 },
+              { sheet: parcel('files'), left: 2.75, height: 1.7 }
           ].map(({ sheet, left, height }) => ({
               x: x + left,
               y: -0.8,
               z: TRAY_REST + 0.6 + drawer * TRAY_REACH,
               turn: 0,
               tilt: 0,
-              width: 2.4,
+              width: 2.6,
               height: height * ramp(drawer, 0.6, 1),
-              depth: 3,
+              depth: 4.2,
               sheet,
               fold: 1,
               glow: 0,
-              burn: 0
+              burn: 0,
+              takes: [0, 0]
           }));
 
 /** The first sheet folds up close, before the camera steps back to show what it covers. */
@@ -96,7 +97,8 @@ const FOLD: Shot = { target: [-1.2, 1.9, 1.2], width: 21.5, height: 17.5, azimut
 const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): readonly [Shot, Room] => {
     const from = Math.min(Math.floor(progress), SCENE_COUNT - 1);
     const to = Math.min(from + 1, SCENE_COUNT - 1);
-    const amount = ramp(progress - from, 0.22, 0.76);
+    /* The view from above stays until the big job has landed where it was waiting. */
+    const amount = SCENES[from] === 'turn' ? ramp(progress - from, 0.5, 0.92) : ramp(progress - from, 0.22, 0.76);
     const near = SHOTS[SCENES[from] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const far = SHOTS[SCENES[to] ?? 'hero'][isTall ? 'tall' : 'wide'];
     const open = { x: 0, y: 0, halfWidth: 1, halfHeight: 1 };
@@ -119,26 +121,30 @@ const clearView = (poses: readonly Pose[], fromAbove: number): readonly Pose[] =
 export const compose = (moment: Moment): Frame => {
     const { progress, seconds, night, pointer, measure } = moment;
     const [shot, room] = shotAt(progress, measure.isTall, measure.rooms);
-    const show = ramp(progress, 4.3, 4.85) * (1 - ramp(progress, 5.1, 5.4));
+    const show = ramp(progress, 4.25, 4.72) * (1 - ramp(progress, 5.24, 5.46));
     const secondX = mix(FAR, SECOND, show);
     const machines: readonly Machine[] = [
         { origin: [0, 0, 0], graphite: 0, show: 1, name: MACHINE },
         ...(show > 0 ? [{ origin: [secondX, 0, 0] as const, graphite: 1, show, name: LINUX }] : [])
     ];
-    const drawer = ramp(progress, 4.72, 5) * (1 - ramp(progress, 5.04, 5.28));
+    const drawer = ramp(progress, 4.6, 4.86) * (1 - ramp(progress, 5.2, 5.38));
     const queueMix = ramp(progress, 5.4, 5.6);
     const clock = storyClock(progress);
     const poses = [
         ...lift(loopJobs(seconds + HERO_START), seconds + HERO_START, ramp(progress, 0.08, 0.7)),
-        ...clearView(pose(storyJobs(moment.own), clock), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.14, 3.28))),
+        ...clearView(pose(storyJobs(moment.own), clock), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.52, 3.6))),
         ...guestPoses(show, secondX, seconds),
         ...parcelPoses(drawer, secondX),
         ...lift(moment.queue, seconds, 1 - ramp(progress, 5.4, 5.9))
     ];
     const isPlaying = progress > QUEUE_MARKS;
     const wish = isPlaying
-        ? { shape: moment.own, show: ramp(progress, QUEUE_MARKS, 5.97) }
-        : { shape: SHAPES.giant, show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.3, 3.36)) };
+        ? { shape: moment.own, show: ramp(progress, QUEUE_MARKS, 5.97), held: 1 }
+        : {
+              shape: SHAPES.giant,
+              show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.33, 3.36)),
+              held: ramp(progress, 3.3, 3.36) * (1 - ramp(progress, 3.5, 3.6))
+          };
     return {
         view: aim(
             { ...shot, azimuth: shot.azimuth + pointer[0] * 0.09, elevation: shot.elevation - pointer[1] * 0.05 },

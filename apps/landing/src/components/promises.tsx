@@ -45,9 +45,9 @@ export const Promises = () => (
                     Every promise has a number.
                 </h2>
                 <p className="sheet-body max-w-xl text-lg leading-relaxed text-pretty text-fg-muted">
-                    Each rule is a public decision record, with the reasoning behind it. Read them, or read{' '}
+                    Each rule is a public decision record, with the reasoning behind it. Open one here, or{' '}
                     <a href={repoFile('docs/adr')} className="link-line text-fg">
-                        all of them
+                        browse them all
                     </a>
                     .
                 </p>

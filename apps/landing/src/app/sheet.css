@@ -172,23 +172,6 @@
     color: #f3f8f5;
 }
 
-.trade-ruler {
-    display: grid;
-    margin-bottom: clamp(3.5rem, 2.5rem + 3vw, 5rem);
-    grid-template-columns: repeat(12, 1fr);
-    background: #52d6b3;
-    color: #0a2320;
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    line-height: 2rem;
-    text-align: center;
-}
-
-.trade-ruler li + li {
-    border-left: 1.5px solid rgb(10 35 32 / 0.35);
-}
-
 .trade-table {
     width: 100%;
     table-layout: fixed;
@@ -219,12 +202,16 @@
     font-weight: 600;
 }
 
+.trade-table tbody th {
+    font-size: 1.125rem;
+    font-weight: 500;
+}
+
 .trade-table tbody td:last-child {
     font-size: 1.25rem;
     font-weight: 600;
 }
 
-/* The columns start on the ruler's marks. */
 .trade-table th:first-child {
     width: 25%;
 }
@@ -457,7 +444,12 @@
         margin: 1.5rem 0 -3vw -4vw;
     }
 
+    .closing-title {
+        margin-block-start: 1.25rem;
+    }
+
     .closing-machine[data-live] {
+        mask: linear-gradient(#000 calc(100% - 3.5rem), transparent);
         width: 100%;
         margin: 4.5rem 0 0;
         aspect-ratio: 1;

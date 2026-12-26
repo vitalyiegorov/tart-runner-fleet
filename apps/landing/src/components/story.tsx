@@ -88,8 +88,8 @@ export const Story = () => (
         </Scene>
         <Scene name="turn" title="Big jobs get their turn.">
             <p className="scene-body">
-                A job starts only when its CPUs and its memory both fit in the room that is left. Small ones fill the gaps, until a big one
-                has waited long enough. Then nothing overtakes it.
+                Every core and every gigabyte is given out once, so a job starts only when both still fit. Small ones fill the gaps, until a
+                big one has waited long enough. Then nothing overtakes it.
             </p>
         </Scene>
         <Scene name="signal" title="No signal is not a yes.">

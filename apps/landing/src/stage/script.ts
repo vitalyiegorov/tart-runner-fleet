@@ -42,13 +42,13 @@ export const loopJobs = (now: number): readonly Job[] => {
  * wait below runs backwards when the reader does.
  */
 const STORY: readonly Job[] = [
-    job(SHAPES.small, [25, 31]),
-    job(SHAPES.medium, [25.8, 33.4]),
-    job(SHAPES.small, [26.6, 32.2]),
-    job(SHAPES.giant, [38, 43.5], { queued: 26, deleted: 49 }),
-    job(SHAPES.small, [39.5, 60]),
-    job(SHAPES.small, [52, 58], { queued: 42 }),
-    job(SHAPES.medium, [53.2, 58.5], { queued: 50 })
+    /* The last to come is the first to go, so no box has to move up while the big job waits. */
+    job(SHAPES.small, [25, 33.4]),
+    job(SHAPES.medium, [25.8, 32.2]),
+    job(SHAPES.small, [26.6, 31]),
+    job(SHAPES.giant, [40.6, 43.5], { queued: 26, deleted: 49 }),
+    job(SHAPES.small, [42.6, 60]),
+    job(SHAPES.medium, [53.2, 58.5], { queued: 42 })
 ];
 
 /** The story opens with the size the reader has set, and goes on with the rest. */

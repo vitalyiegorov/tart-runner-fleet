@@ -21,9 +21,11 @@ const CLOCK: readonly (readonly [number, number])[] = [
     [2.3, 22.9],
     [2.5, 24.2],
     [3, 29.5],
-    [3.08, 30.6],
-    [3.4, 38.6],
-    [3.62, 40],
+    [3.04, 30.6],
+    [3.17, 35.6],
+    [3.36, 38.2],
+    [3.5, 41],
+    [3.62, 42],
     [4, 45],
     [4.4, 48.8],
     [4.72, 53.6],
@@ -75,7 +77,7 @@ export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
     /* From above, with the rulers square to the page: this scene is about the sums. */
     turn: { wide: shot([1, 0, -1.7], [21.5, 20.6], [-ISO, 1.32]), tall: shot([1, 0, -1.7], [21, 20], [-ISO, 1.32]) },
     signal: { wide: shot([0, 2, 0], [21, 17], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [21.6, 20], [-0.06, 0.52]) },
-    keep: { wide: shot([12.4, -1, 3.6], [34.5, 24], [-0.1, 0.62]), tall: shot([10.6, -1, 1.6], [31, 30], [0.32, 0.84]) },
+    keep: { wide: shot([12.8, -1, 4.2], [35, 24.5], [-0.1, 0.66]), tall: shot([17.6, -1, 3.4], [21.5, 25], [-0.5, 0.86]) },
     queue: { wide: shot([1.4, 2.9, -1.4], [24.5, 19], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72]) }
 };
 

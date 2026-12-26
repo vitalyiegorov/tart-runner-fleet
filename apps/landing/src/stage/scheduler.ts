@@ -5,7 +5,7 @@ import type { Job } from './job';
 import type { Shape } from './shapes';
 
 /** After this long at the head of the queue a job may not be overtaken any more. */
-export const PATIENCE = 9;
+export const PATIENCE = 7;
 
 /** A sheet drifts into the queue for this long before it is considered. */
 const SETTLE = 0.9;
@@ -41,7 +41,7 @@ const fits = (usage: Usage, shape: Shape): boolean =>
 const release = (job: Job, now: number): Job => ({ ...job, deleted: now });
 
 /** Longer for bigger shapes, so the demo shows a mix of short and long runs. */
-const runTime = (shape: Shape): number => 6 + shape.cpu * 0.9;
+const runTime = (shape: Shape): number => 4 + shape.cpu * 0.65;
 
 /** A job that has been running for a while when the reader arrives. */
 export const running = (shape: Shape, landed: number, ended: number): Job => ({

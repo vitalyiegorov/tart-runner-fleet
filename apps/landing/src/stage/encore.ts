@@ -19,24 +19,25 @@ export interface Encore {
     readonly isTall: boolean;
 }
 
-const ROUND = 16;
+const ROUND = 14;
 const MACHINE: Sheet = { name: 'your machine', label: '', stock: 'none' };
 /* The two colours of the closing section, `--closing` in globals.css, in linear light. */
 const DAY: Vec3 = [0.0844, 0.6724, 0.4508];
 const NIGHT: Vec3 = [0, 0.0843, 0.0497];
 
 const WIDE: Shot = { target: [0, 1.1, 0], width: 20.5, height: 18.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72 };
-const TALL: Shot = { ...WIDE, target: [0, 1, 0], width: 21.5, height: 19.5 };
+const TALL: Shot = { ...WIDE, target: [0, 0.9, 0], width: 21.5, height: 21 };
 
-const posesAt = (own: Shape, seconds: number): readonly Pose[] => {
+const posesAt = ({ own, seconds, isTall }: Encore): readonly Pose[] => {
+    const fall = isTall ? 0.6 : 0.78;
     const round = Math.floor(seconds / ROUND);
     const jobs = [round - 1, round].map((turn): Job => {
         const start = turn * ROUND;
-        return { shape: own, queued: start, landed: start + 3.6, ended: start + ROUND - 3, deleted: start + ROUND - 2.6 };
+        return { shape: own, queued: start, landed: start + 2.7, ended: start + 7, deleted: start + 7.4 };
     });
     const live = jobs.filter(job => job.queued >= 0 && isLive(job, seconds));
     /* The sheet comes in lower than in the story, under the header. */
-    return live.flatMap(job => poseJobs([job], seconds).map(entry => Object.assign(entry, { y: entry.y * 0.78 })));
+    return live.flatMap(job => poseJobs([job], seconds).map(entry => Object.assign(entry, { y: entry.y * fall })));
 };
 
 const viewOf = ({ aspect, isTall, pointer }: Encore): View => {
@@ -47,7 +48,7 @@ const viewOf = ({ aspect, isTall, pointer }: Encore): View => {
 
 export const composeEncore = (encore: Encore): Frame => ({
     view: viewOf(encore),
-    poses: posesAt(encore.own, encore.seconds),
+    poses: posesAt(encore),
     machines: [{ origin: [0, 0, 0], graphite: 0, show: 1, name: MACHINE }],
     marks: [],
     drawer: 0,

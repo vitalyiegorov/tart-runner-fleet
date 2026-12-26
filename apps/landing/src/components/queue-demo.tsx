@@ -57,6 +57,11 @@ export const QueueDemo = () => {
                 <p className="queue-gauges">
                     <b>{usage.cpu}</b> of {HOST.cpu} CPUs, <b>{usage.memory}</b> of {HOST.memory} GiB, <b>{usage.slots}</b> of {HOST.slots}{' '}
                     jobs
+                    {waiting > 0 && (
+                        <>
+                            , <b>{waiting}</b> waiting
+                        </>
+                    )}
                 </p>
             </div>
         </div>
