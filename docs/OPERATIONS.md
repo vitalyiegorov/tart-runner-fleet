@@ -523,7 +523,7 @@ declaration that was true until someone rebuilt the image.
 
 | `code` | Meaning | Action |
 | --- | --- | --- |
-| `bootstrap:guest_capability_missing` | The image answered, and it does not provide something a scale set requires. | Rebuild the base through the seal step of [`BASE_IMAGE.md`](BASE_IMAGE.md) or [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), or stop advertising the label. The guest names the missing capability on the helper's standard error inside the guest; the scale set's own `requiresCapabilities` names the candidate set. |
+| `bootstrap:guest_capability_missing` | The image answered, and it does not provide something a scale set requires. | Rebuild the base with `fleet image build`, whose image has no Android SDK ([`BASE_IMAGE.md`](BASE_IMAGE.md)), or the seal step of [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), or stop advertising the label. The guest names the missing capability on the helper's standard error inside the guest; the scale set's own `requiresCapabilities` names the candidate set. |
 | `bootstrap:guest_capability_unverifiable` | The image could not answer: the manifest is absent, unparsable, empty, or a schema this release does not read. | Re-seal the image with a manifest. An image that cannot answer is failed closed on purpose — treating silence as consent would catch nothing. |
 
 ### macOS VM quota exhaustion (`host_quota`)
@@ -533,7 +533,9 @@ sometimes fails to release a slot after a clean `tart stop`
 (cirruslabs/tart#1217, #967). The tart adapter reports this as error kind
 `host_quota` ("exceeds the system limit") and fails closed instead of
 retrying. Operator response: verify no macOS VM is actually running
-(`tart list`), then reboot the host — a reboot is the only known way to
+(`tart list`, and `pgrep -fl "tart run (building|checking)-"` for the VM of a
+`fleet image build`, which `tart list` does not show: wait for that build, or run it
+again if it was killed), then reboot the host — a reboot is the only known way to
 clear a leaked quota slot. Do not raise `maxActive` or retry admission
 until the reboot completes.
 
@@ -1548,11 +1550,13 @@ python3 -c 'import json;print(json.load(open("/tmp/img/Users/admin/actions-runne
 diskutil unmount /tmp/img && hdiutil detach diskN
 ```
 
-**When it fires, the remedy is a rebuild, and only a rebuild.** Refresh the runner
-payload per [`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md) or
-[`docs/BASE_IMAGE.md`](BASE_IMAGE.md), update `runner_version=` in the image's
-`$HOME/.ci-base-manifest`, then update `baseImageRunnerVersion` in that node's
-configuration to what was actually sealed. There is no runtime fix and no
+**When it fires, the remedy is a rebuild, and only a rebuild.** On macOS follow
+[`docs/BASE_IMAGE.md`](BASE_IMAGE.md#update-the-runner-in-the-image): it builds an image
+under a new name and changes three lines of the configuration, and says what to do on a
+node that needs the Android SDK. On Linux refresh the
+runner payload per [`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), update
+`runner_version=` in the image's `$HOME/.ci-base-manifest`, then update
+`baseImageRunnerVersion` in that node's configuration to what was actually sealed. There is no runtime fix and no
 restart that helps.
 
 **Raising the floor is an operator action, not an automatic one.** When a new

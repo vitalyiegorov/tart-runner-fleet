@@ -26,6 +26,11 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec]
+      # The operator's TART_HOME decides where a build works, by design. The command
+      # accepts only an absolute path and real directories in it (ADR 0109).
+      - path: internal/imagebuild/
+        linters: [gosec]
+        text: G703
       - path: _test\.go
         linters: [errcheck]
       - path: internal/cli/

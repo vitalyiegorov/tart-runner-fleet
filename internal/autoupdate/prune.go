@@ -68,7 +68,7 @@ func PrunableReleases(names []string, running, current string, retain int, refer
 		if name == "" {
 			continue
 		}
-		if _, err := compareVersions(name, running); err != nil {
+		if _, err := CompareVersions(name, running); err != nil {
 			continue
 		}
 		versions = append(versions, name)
@@ -79,12 +79,12 @@ func PrunableReleases(names []string, running, current string, retain int, refer
 			newest = name
 			continue
 		}
-		if later, err := compareVersions(name, newest); err == nil && later > 0 {
+		if later, err := CompareVersions(name, newest); err == nil && later > 0 {
 			newest = name
 		}
 	}
 	for _, name := range versions {
-		if order, err := compareVersions(name, running); err == nil && order < 0 {
+		if order, err := CompareVersions(name, running); err == nil && order < 0 {
 			older = append(older, name)
 		}
 	}
@@ -126,7 +126,7 @@ func PrunableReleases(names []string, running, current string, retain int, refer
 
 func sortVersionsNewestFirst(names []string) {
 	sort.Slice(names, func(i, j int) bool {
-		order, err := compareVersions(names[i], names[j])
+		order, err := CompareVersions(names[i], names[j])
 		if err != nil {
 			return names[i] > names[j]
 		}

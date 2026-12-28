@@ -71,7 +71,7 @@ func (c Controller) Apply(ctx context.Context, candidate Generation) error {
 	if current.Mode != candidate.Mode {
 		return ErrModeChange
 	}
-	order, err := compareVersions(current.Version, candidate.Version)
+	order, err := CompareVersions(current.Version, candidate.Version)
 	configOnly := current.Version == candidate.Version && current.ReleaseDir == candidate.ReleaseDir &&
 		current.Endpoint == candidate.Endpoint
 	if err != nil || order > 0 || (order == 0 && !configOnly) {
@@ -95,7 +95,9 @@ func (c Controller) Apply(ctx context.Context, candidate Generation) error {
 	return nil
 }
 
-func compareVersions(left, right string) (int, error) {
+// CompareVersions orders two dotted versions, returning the usual -1/0/+1. A leading
+// `v` and a pre-release or build suffix do not count.
+func CompareVersions(left, right string) (int, error) {
 	parse := func(value string) ([]int, error) {
 		core := strings.TrimPrefix(strings.SplitN(strings.SplitN(value, "+", 2)[0], "-", 2)[0], "v")
 		parts := strings.Split(core, ".")

@@ -123,7 +123,7 @@ func LatestProductionRelease(ctx context.Context, root, repository string, comma
 		"--pattern", archiveName, "--pattern", "SHA256SUMS", "--dir", download); err != nil {
 		return Release{}, fmt.Errorf("download release: %w", err)
 	}
-	if err := verifyNamedChecksum(filepath.Join(download, "SHA256SUMS"), download, archiveName); err != nil {
+	if err := VerifyNamedChecksum(filepath.Join(download, "SHA256SUMS"), download, archiveName); err != nil {
 		return Release{}, err
 	}
 	staging, err := os.MkdirTemp(filepath.Join(root, "releases"), ".generation-*")
@@ -180,7 +180,9 @@ func verifyReleaseIdentity(dir, version string) error {
 	return nil
 }
 
-func verifyNamedChecksum(sumPath, directory, name string) error {
+// VerifyNamedChecksum checks one file in directory against its line in a
+// SHA256SUMS manifest. A file the manifest does not list fails.
+func VerifyNamedChecksum(sumPath, directory, name string) error {
 	file, err := os.Open(sumPath) // #nosec G304 -- caller-owned download directory.
 	if err != nil {
 		return err

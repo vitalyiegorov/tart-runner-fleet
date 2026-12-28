@@ -77,7 +77,7 @@
   "assignedTimeoutSeconds": 900,
   "macosBurst": {
     "enabled": true,
-    "baseVm": "macos-tartelet-base",
+    "baseVm": "macos-runner-base",
     "vmPrefix": "gha-macos",
     "builder": {
       "id": "macos-6x12",
