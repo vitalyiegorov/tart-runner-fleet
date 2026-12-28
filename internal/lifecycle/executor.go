@@ -520,7 +520,14 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 			// Aborting on contrary evidence is always safe: if the instance is
 			// genuinely reclaimable, the next inventory observation re-plans
 			// the drain.
-			switch instance.DrainPhase {
+			phase := instance.DrainPhase
+			if phase == operations.DrainPhaseGuestUnresponsive && e.Guest == nil {
+				// A release that still probed this guest planned the reclaim, and this
+				// node no longer can (ADR 0111). The VM's power is what it can still
+				// check, by the rule below.
+				phase = operations.DrainPhaseStoppedRecovery
+			}
+			switch phase {
 			case operations.DrainPhaseStoppedRecovery:
 				if e.VM == nil {
 					return e.fail(ctx, instance, StageGuard)
@@ -615,9 +622,6 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 				// held. The stop climbs ADR 0039's ladder like every other decided
 				// drain, so the vector comes back on a bound the fleet owns rather than
 				// on GitHub's.
-				if e.Guest == nil {
-					return e.fail(ctx, instance, StageGuard)
-				}
 				switch e.Guest.Probe(ctx, instance.ID) {
 				case domain.GuestLivenessAlive:
 					return e.abort(ctx, operation, instance, AbortEvidenceGuestAnswered)

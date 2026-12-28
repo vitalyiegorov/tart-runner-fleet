@@ -756,6 +756,7 @@ func TestANodeThatCannotProbeStillGetsADeadGuestBack(t *testing.T) {
 func TestASaturatedButAliveGuestIsNeverReclaimed(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
+	cfg.GuestDeathReleaseTicks = simGuestDeathRelease
 	trace := simTrace{Seed: 20_260_817, Ticks: 200, Config: cfg.Name, Events: []simEvent{
 		{Tick: 2, Kind: eventArrive, Repo: "a/repo", Profile: "builder", Event: "push"},
 		// A long, legitimate suite on a guest too busy to answer a probe: the exact

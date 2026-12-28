@@ -1183,7 +1183,7 @@ grep 'instance drain aborted by fresh evidence' fleet-authority.stderr.log
 
 | `evidence=` | phase | meaning |
 |---|---|---|
-| `vm_running` | `stopped_recovery` | the VM reads powered on |
+| `vm_running` | `stopped_recovery`, or `guest_unresponsive` on a node without a probe | the VM reads powered on |
 | `runner_registered` | `inactive_recovery` | the runner is still registered on GitHub |
 | `runner_busy` | `stalled_assignment`, `lingering_runner`, `event` | a job is executing on **this instance's runner** |
 | `guest_answered` | `guest_unresponsive` | the guest answered a fresh liveness probe |

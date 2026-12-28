@@ -43,6 +43,9 @@ VM's configuration, and the interface counters of
 [ADR 0080](0080-a-guest-reports-the-bytes-its-job-moved.md). The `tart exec` calls that remain happen
 only while a guest is made: waiting for its boot, checking its cache route, starting its runner.
 
+A Tart node updated by hand can still hold a reclaim that the probe had started. The VM's power settles
+it, as for every stopped VM: a VM that is off is removed, and one that runs goes back to its job.
+
 `guestLivenessRefusals` and its two companions stay valid on every node, and have no effect on a Tart
 node. A configuration that states `-1` there needs no change.
 
