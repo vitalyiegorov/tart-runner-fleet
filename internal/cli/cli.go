@@ -26,6 +26,7 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/provision"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/scalesetaudit"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/setup"
 )
 
 const (
@@ -75,6 +76,7 @@ type dependencies struct {
 	openRetire  func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error)
 	writeConfig func(string, config.Config) error
 	buildImage  func(context.Context, imagebuild.Request, io.Writer) error
+	setup       func(io.Writer, autoupdate.Command, string) (setup.Setup, error)
 	command     autoupdate.Command
 	version     string
 }
@@ -147,8 +149,11 @@ func defaultDependencies() dependencies {
 		},
 		writeConfig: atomicWriteConfig,
 		buildImage:  buildImage,
-		command:     execCommand{},
-		version:     defaultVersion,
+		setup: func(out io.Writer, command autoupdate.Command, version string) (setup.Setup, error) {
+			return setup.ForThisHost(os.Stdin, out, command, version)
+		},
+		command: execCommand{},
+		version: defaultVersion,
 	}
 }
 
@@ -188,6 +193,8 @@ func executeWith(ctx context.Context, args []string, stdout, stderr io.Writer, d
 		return runConfig(args[1:], stdout, stderr, deps)
 	case "image":
 		return runImage(ctx, args[1:], stdout, stderr, deps)
+	case "setup", "uninstall":
+		return runSetup(ctx, args, stdout, stderr, deps)
 	case "scale-sets":
 		return runScaleSets(ctx, args[1:], stdout, stderr, deps)
 	case "update":
@@ -1584,6 +1591,14 @@ READ-ONLY COMMANDS (observe/shadow safe)
     beside it, which is what --endpoint reaches; without it they are reported as
     unjudged.
   fleet version | api-version
+
+ONE MAC, FROM NOTHING
+  fleet setup
+    Make this Mac run the jobs of one GitHub organization or repository. It asks
+    three things, builds what is missing and starts the service. Safe to run again
+    after an interruption; it never changes an existing installation (ADR 0110).
+  fleet uninstall
+    Remove everything fleet setup created. Refused while a job is running.
 
 MACOS IMAGE
   fleet image build [--name NAME] [--runner-version X.Y.Z --runner-sha256 SHA256]

@@ -4,6 +4,46 @@ This guide installs one immutable release, configures GitHub's runner control
 plane, and makes the selected controller generation survive login and reboot.
 It never installs from a mutable source checkout.
 
+## One command
+
+For one Mac that serves one GitHub organization or repository, run this in Terminal on
+that Mac, logged in as the user who will stay logged in:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vitalyiegorov/tart-runner-fleet/main/install.sh | sh
+```
+
+It needs an Apple silicon Mac with 8 cores, 16 GB of memory and 130 GB of free disk space,
+macOS 15 or 26, and [Tart](https://tart.run/) (`brew install cirruslabs/cli/tart`). It
+downloads the latest release, checks it against its published checksums, and starts
+`fleet setup`, which:
+
+1. asks which organization or repository to serve;
+2. opens GitHub to create and install an App of your own
+   ([what it may do](docs/SECURITY.md#the-app-that-fleet-setup-creates));
+3. shows what this Mac will do, and starts nothing until you type `start`;
+4. builds the macOS image, which is a 65 GB download and needs nobody;
+5. registers the runners, starts the service, turns on automatic updates, runs
+   `fleet doctor` and prints a first workflow.
+
+You edit no file. If it is interrupted, run it again and it goes on. If a fleet is already
+installed on the account, it changes nothing. To remove everything it created:
+
+```sh
+"$HOME/Library/Application Support/tart-runner-fleet/current/fleet" uninstall
+```
+
+The service runs only while you are logged in, so turn on automatic login and keep the Mac
+from sleeping. The App must be able to see every repository whose jobs the Mac should run,
+and at most 20. Setup reads that list once: a repository you let the App see later must also be
+added to `targets` and to the scope's `targets` in `state/fleet.json`, and the service
+restarted.
+
+The rest of this guide is the same installation by hand, for a node with several scopes,
+Linux guests, or an earlier controller to replace.
+
+---
+
 Installing on a Linux node instead? Under ADR 0034 each machine is its own
 independent fleet, and the Linux node has its own layout, service manager, and
 bring-up sequence: [`INSTALL-linux.md`](INSTALL-linux.md).

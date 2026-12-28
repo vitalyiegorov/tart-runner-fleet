@@ -639,7 +639,7 @@ func TestTheHostIsCheckedBeforeAnythingIsDownloaded(t *testing.T) {
 	newer := readyHost()
 	newer.TartVersion = tartAnswer("2.40.0")
 	newer.FreeBytes = func() (uint64, error) { return neededBytes, nil }
-	if missing := newer.missing(context.Background()); len(missing) != 0 {
+	if missing := newer.Missing(context.Background()); len(missing) != 0 {
 		t.Errorf("a ready host was refused: %q", missing)
 	}
 }
@@ -775,7 +775,10 @@ func TestFreeBytesCountsWhatTheBuildAlreadyHolds(t *testing.T) {
 	if _, err := freeBytes(home, strings.Repeat("a", 5000)); err == nil {
 		t.Fatal("an unreadable download counted as absent")
 	}
-	if _, err := freeBytes(filepath.Join(home, "absent"), held); err == nil {
+	if _, err := freeBytes(filepath.Join(home, "no Tart home yet"), held); err != nil {
+		t.Fatalf("a Tart that has not run yet: %v", err)
+	}
+	if _, err := freeBytes(filepath.Join(home, "absent", "home"), held); err == nil {
 		t.Fatal("an absent volume was measured")
 	}
 }

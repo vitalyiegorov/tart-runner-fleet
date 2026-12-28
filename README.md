@@ -90,6 +90,16 @@ flowchart LR
 
 ## Quickstart
 
+One Mac for one GitHub organization or repository, in Terminal on that Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vitalyiegorov/tart-runner-fleet/main/install.sh | sh
+```
+
+It creates the GitHub App, the configuration, the macOS image and the service, and asks
+before anything runs. [`INSTALL.md`](INSTALL.md#one-command) says what it needs and does.
+Everything below is the same by hand, for larger setups.
+
 Prerequisites: Apple-silicon macOS with Tart at `/opt/homebrew/bin/tart`; an
 authenticated `gh`; a GitHub App installed on every served repo/org; immutable
 Linux and macOS Tart bases containing `$HOME/actions-runner/run.sh` and the

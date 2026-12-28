@@ -25,6 +25,8 @@ GitHub, shell, and SQL passthroughs do not exist.
 | `image build` | Build the macOS base image from pinned downloads and check it in a clone; an operator command that asks the daemon nothing ([`BASE_IMAGE.md`](BASE_IMAGE.md), ADR 0109) |
 | `scale-sets provision --config PATH` | Plan drift-free scoped runner scale sets; explicit guards are required to apply and persist IDs |
 | `scale-sets audit --config PATH` | Read the scale sets GitHub holds for each configured scope and classify each as bound or parked; a parked set holding work is printed as evidence, and exits 5 only with `--strict` |
+| `setup` | Make this Mac the one node of a GitHub organization or repository: App, configuration, image, runners and service. It asks at the terminal, continues after an interruption, and leaves an existing installation alone ([`INSTALL.md`](../INSTALL.md), ADR 0110) |
+| `uninstall` | Remove everything `setup` created. It refuses while one of its VMs may be running a job |
 | `update adopt` | Adopt one already-running exact generation and install its reboot-safe automatic updater |
 | `update apply-latest` | Idempotently verify and apply the latest forward-only normal production release while idle |
 | `cache-gate --listen ADDR --upstream URL` | Serve the write gate in front of a node's LAN Actions cache: pull-request saves are refused, cache calls go to the cache server and every other results call to GitHub (ADR 0078). `--identity-key PATH` proves the gate to a node that pinned its public key. `--metrics-listen 127.0.0.1:PORT` serves its byte counters on loopback (ADR 0080). `--npm-cache DIR` adds the read-only `/npm/` route, a read-through cache of `--npm-upstream` (npmjs by default) kept in that directory (ADR 0093). A long-running service, not an operator command |
@@ -39,7 +41,9 @@ A single path validates executable configuration for the local host. On macOS,
 when macOS guests and `macosBurst.sharedDirectoryPath` are configured, the path
 must exist and be a directory accessible to lookup by the validating user. Run
 this command on the owning Mac as the daemon user. The daemon repeats this check
-before opening state in every mode, including observe. Lookup failures name the
+before opening state in every mode, including observe. The same check covers
+`github.app.privateKeyFile`, which must be a file, and `linuxSerialLogDirectory`,
+which the daemon creates if it is absent. Lookup failures name the
 field and path and exit `1`; the validator never creates or repairs directories.
 With macOS guests enabled, the host's own macOS major must also be one this
 fleet has validated to keep guest memory intact (below 27; [ADR

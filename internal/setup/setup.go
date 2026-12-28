@@ -1,0 +1,544 @@
+// Package setup makes a Mac with no fleet into one that serves a GitHub
+// organization or repository, and takes it away again (ADR 0110).
+//
+// It only connects what other packages do. Its own state is one record of what it
+// created: without that record an installation is somebody else's, and neither
+// command changes it.
+package setup
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/autoupdate"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/credentials"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/executor"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/hostpaths"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/provision"
+)
+
+const (
+	repositoryName  = "vitalyiegorov/tart-runner-fleet"
+	recordFile      = "setup.json"
+	keyFile         = "github-app.pem"
+	maxRepositories = 20
+	// The two words an operator types. Turning on authority is an explicit step
+	// (AGENTS.md), and so is removing a node.
+	startWord  = "start"
+	removeWord = "remove"
+)
+
+// scopePattern is an organization, or an owner and a repository, as GitHub allows
+// them to be named.
+var scopePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9._-]{1,100})?$`)
+
+// record is what setup created. It holds no secret.
+type record struct {
+	// Scope is `organization` or `owner/repository`, and Organization says which.
+	Scope               string `json:"scope"`
+	Organization        bool   `json:"organization"`
+	OwnedByOrganization bool   `json:"ownedByOrganization"`
+	// Node names this installation in GitHub: its App and its scale sets.
+	Node     string `json:"node"`
+	ClientID string `json:"clientId"`
+	Slug     string `json:"slug"`
+	URL      string `json:"url"`
+	// BuiltImage says that the base image is setup's to delete.
+	BuiltImage bool `json:"builtImage"`
+}
+
+// Remover lists and deletes the scale sets of a scope.
+type Remover interface {
+	List(context.Context, string) ([]githubscaleset.ScaleSetSummary, error)
+	Delete(context.Context, int) error
+}
+
+// Setup is one Mac and everything setup may touch on it.
+type Setup struct {
+	Layout     hostpaths.Layout
+	ReleaseDir string
+	Version    string
+	In         *bufio.Reader
+	Out        io.Writer
+	// Web and API are GitHub's two addresses.
+	Web, API string
+	HTTP     *http.Client
+	Command  autoupdate.Command
+	Machine  func(context.Context) (Machine, error)
+	// Missing lists what the operator must fix first. A Mac that still needs the
+	// base image needs more.
+	Missing    func(ctx context.Context, buildsImage bool) []string
+	VMs        func(context.Context) ([]executor.Instance, error)
+	BuildImage func(context.Context, string) error
+	Provision  func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error)
+	Remover    func(githubscaleset.GitHubAppAdminConfig) (Remover, error)
+	// HealthAddress is the daemon's fixed port. An answer on it is a controller.
+	HealthAddress string
+	Poll          time.Duration
+	// ReadyAttempts, Poll apart, is how long a new daemon may take to be healthy.
+	ReadyAttempts int
+	// WriteConfig and Doctor are the operator interface's own.
+	WriteConfig func(string, config.Config) error
+	Doctor      func(context.Context)
+}
+
+func (s Setup) say(format string, args ...any) { _, _ = fmt.Fprintf(s.Out, format, args...) }
+
+func (s Setup) state(name string) string { return filepath.Join(s.Layout.StateDir, name) }
+
+// Run installs the node. Every step finds what an interrupted run left, so the
+// same command continues it.
+func (s Setup) Run(ctx context.Context) error {
+	r, err := s.read()
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		for _, path := range []string{s.Layout.ConfigPath, s.state("fleet.db"), filepath.Join(s.Layout.UnitsDir, autoupdate.CanonicalPlist)} {
+			if exists(path) {
+				s.say("A fleet is already installed on this account (%s). Nothing was changed.\n", path)
+				return nil
+			}
+		}
+	} else if exists(s.state(autoupdate.InstalledGenerationFile)) {
+		s.say("This Mac already runs jobs for %s. Nothing was changed.\n", r.Scope)
+		return nil
+	}
+	machine, shapes, image, err := s.check(ctx, r)
+	if err != nil {
+		return err
+	}
+	lock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+
+	if r == nil {
+		if r, err = s.createApp(ctx); err != nil {
+			return err
+		}
+	}
+	key, err := s.key(ctx)
+	if err != nil {
+		return err
+	}
+	defer key.Destroy()
+	installation, err := s.awaitInstallation(ctx, *r, key)
+	if err != nil {
+		return err
+	}
+	repositories, err := s.repositories(ctx, *r, installation, key)
+	if err != nil {
+		return err
+	}
+	cfg, err := nodeConfig(shapes, *r, installation, repositories, s.state(keyFile))
+	if err != nil {
+		return fmt.Errorf("the configuration for this Mac: %w", err)
+	}
+	s.describe(*r, machine, shapes, repositories)
+	if err := s.confirm(startWord, "nothing runs yet; run setup again to go on"); err != nil {
+		return err
+	}
+	if !image {
+		s.say("\nThat was the last question. The macOS image comes first: a 65 GB download, then about ten minutes.\n")
+		r.BuiltImage = true
+		if err := s.write(*r); err != nil {
+			return err
+		}
+		if err := s.BuildImage(ctx, imageName); err != nil {
+			return err
+		}
+	}
+	if err := s.provision(ctx, cfg); err != nil {
+		return err
+	}
+	host, err := s.host()
+	if err != nil {
+		return err
+	}
+	s.say("\nStarting the service.\n")
+	if err := host.Install(ctx, autoupdate.Generation{Version: s.Version, Mode: "authority", ReleaseDir: s.ReleaseDir,
+		ConfigPath: s.Layout.ConfigPath, Endpoint: s.Layout.Endpoint()}); err != nil {
+		return fmt.Errorf("the service did not become healthy: %w\nIts log: %s", err, s.state("fleet-authority.stderr.log"))
+	}
+	s.finish(repositories)
+	s.Doctor(ctx)
+	return nil
+}
+
+// check proves that this Mac can be a node before anything is created.
+func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error) {
+	var missing []string
+	machine, err := s.Machine(ctx)
+	if err != nil {
+		return machine, size{}, false, fmt.Errorf("this Mac cannot be measured: %w", err)
+	}
+	shapes, err := fit(machine)
+	if err != nil {
+		missing = append(missing, err.Error())
+	}
+	vms, vmsErr := s.VMs(ctx)
+	image := false
+	for _, vm := range vms {
+		image = image || vm.Name == imageName
+	}
+	missing = append(missing, s.Missing(ctx, !image)...)
+	if vmsErr != nil && len(missing) == 0 {
+		missing = append(missing, "Tart cannot list its VMs: "+vmsErr.Error())
+	}
+	if s.ReleaseDir != filepath.Join(s.Layout.Root, "releases", s.Version) {
+		missing = append(missing, "run setup from an installed release, which install.sh does; this one is "+s.ReleaseDir)
+	}
+	// Only an interrupted setup has a record and a daemon of its own.
+	if r == nil {
+		if connection, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", s.HealthAddress); err == nil {
+			_ = connection.Close()
+			missing = append(missing, "another fleet, perhaps of another account, answers on "+s.HealthAddress+"; one Mac runs one")
+		}
+	}
+	if len(missing) > 0 {
+		return machine, shapes, image, errors.New("this Mac is not ready:\n  - " + strings.Join(missing, "\n  - "))
+	}
+	return machine, shapes, image, nil
+}
+
+// createApp asks whom to serve and creates the GitHub App for it.
+func (s Setup) createApp(ctx context.Context) (*record, error) {
+	s.say("Which GitHub organization or repository should this Mac run jobs for?\nName an organization, or one repository as owner/name: ")
+	scope, err := s.answer()
+	if err != nil {
+		return nil, err
+	}
+	scope = strings.Trim(strings.TrimPrefix(scope, "https://github.com/"), "/")
+	if !scopePattern.MatchString(scope) {
+		return nil, fmt.Errorf("%q names no organization or repository", scope)
+	}
+	owner, _, repository := strings.Cut(scope, "/")
+	organization, err := s.organization(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if !repository && !organization {
+		return nil, fmt.Errorf("%s is a personal account, and GitHub gives those no shared runners; name one repository, like %s/app", owner, owner)
+	}
+	r := record{Scope: scope, Organization: !repository, OwnedByOrganization: organization}
+	// GitHub allows 34 characters, and App names are unique across GitHub.
+	r.Node = strings.TrimSuffix(fmt.Sprintf("unyoke-%.20s", strings.ToLower(owner)), "-") + "-" + random(3)
+	app, err := s.register(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	r.ClientID, r.Slug, r.URL = app.ClientID, app.Slug, app.URL
+	// The key goes first: a record without its key could not be continued.
+	if err := errors.Join(writePrivate(s.state(keyFile), []byte(app.Key+"\n")), s.write(r)); err != nil {
+		return nil, fmt.Errorf("the App was created but could not be saved; delete it at %s: %w", app.URL, err)
+	}
+	return &r, nil
+}
+
+// describe says what the operator is about to turn on.
+func (s Setup) describe(r record, machine Machine, shapes size, repositories []repository) {
+	s.say("\nThis Mac (%d cores, %d GB) will run GitHub Actions jobs for:\n", machine.CPU, machine.MemoryGB)
+	public := false
+	for _, repository := range repositories {
+		note := ""
+		if !repository.Private {
+			note, public = "  (public)", true
+		}
+		s.say("  %s%s\n", repository.FullName, note)
+	}
+	if public {
+		s.say("Anyone can open a pull request on a public repository, and its code would run here. In the\n" +
+			"repository's Actions settings, require approval for all outside contributors.\n")
+		if r.Organization {
+			s.say("GitHub also keeps an organization's runners away from public repositories until its Default\n" +
+				"runner group (Settings > Actions > Runner groups) allows them.\n")
+		}
+	}
+	s.say("Each job gets a new macOS VM, deleted after it:\n")
+	for _, shape := range []shape{shapes.builder, shapes.compact} {
+		s.say("  %-14s %d cores, %d GB, up to %d at once\n", shape.label, shape.cpu, shape.memoryGB, shape.n)
+	}
+	s.say("From then on the service registers runners at GitHub and creates and deletes its own VMs, without\n" +
+		"asking, whenever you are logged in.\n")
+}
+
+// provision creates the scale sets, or finds the ones an interrupted run created,
+// and writes the configuration with their IDs.
+func (s Setup) provision(ctx context.Context, cfg config.Config) error {
+	s.say("\nRegistering this Mac's runners at GitHub.\n")
+	result, err := provision.Run(ctx, provision.Request{Config: cfg, Apply: true, Version: s.Version, Open: s.Provision,
+		LoadKey: func(ctx context.Context, _, _, _ string) (*githubscaleset.PrivateKeySecret, error) { return s.key(ctx) }})
+	if err != nil {
+		return fmt.Errorf("register runners: %w", err)
+	}
+	return s.WriteConfig(s.Layout.ConfigPath, result.Config)
+}
+
+// finish gives the operator a first workflow.
+func (s Setup) finish(repositories []repository) {
+	s.say(`
+This Mac is ready. Put this in .github/workflows/mac.yml of %s:
+
+name: Mac
+on: pull_request
+jobs:
+  hello:
+    # Code from a fork never runs on your Mac.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, %s]
+    steps:
+      - run: sw_vers && xcodebuild -version
+
+The service starts when you log in, so turn on automatic login, and keep the Mac from sleeping
+(System Settings > Energy). It installs new releases by itself.
+  Status:    "%[3]s/current/fleet" doctor
+  Uninstall: "%[3]s/current/fleet" uninstall
+
+`, repositories[0].FullName, builderLabel, s.Layout.Root)
+}
+
+// Remove takes away everything Run created.
+func (s Setup) Remove(ctx context.Context) error {
+	r, err := s.read()
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		return errors.New("`fleet setup` did not install a fleet on this account; nothing was changed")
+	}
+	lock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if _, err := s.leftovers(ctx, *r); err != nil {
+		return err
+	}
+	s.say("This stops the service, deletes its runners at GitHub, and deletes its VMs and %s.\n", s.Layout.Root)
+	if err := s.confirm(removeWord, "nothing was changed"); err != nil {
+		return err
+	}
+	host, err := s.host()
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(host.Remove(ctx), s.awaitStop(ctx)); err != nil {
+		return err
+	}
+	// The service is gone, so what is here now is all there will be.
+	vms, err := s.leftovers(ctx, *r)
+	if err != nil {
+		return err
+	}
+	if err := s.leaveGitHub(ctx, *r); err != nil {
+		return fmt.Errorf("the service is stopped, but GitHub still knows this Mac; run uninstall again: %w", err)
+	}
+	for _, name := range vms {
+		if _, err := s.Command.Run(ctx, "tart", "delete", name); err != nil {
+			return fmt.Errorf("delete the VM %s: %w", name, err)
+		}
+	}
+	if err := os.RemoveAll(s.Layout.Root); err != nil {
+		return err
+	}
+	s.browse(ctx, "This Mac is clean. GitHub lets only you delete the App itself, under Advanced", s.appSettings(*r))
+	return nil
+}
+
+func (s Setup) appSettings(r record) string {
+	owner, _, _ := strings.Cut(r.Scope, "/")
+	if r.OwnedByOrganization {
+		return s.Web + "/organizations/" + owner + "/settings/apps/" + r.Slug + "/advanced"
+	}
+	return s.Web + "/settings/apps/" + r.Slug + "/advanced"
+}
+
+// leftovers names the VMs setup or its service created. One that runs, or whose
+// state is not known, may be doing a job, so it stops the removal.
+func (s Setup) leftovers(ctx context.Context, r record) ([]string, error) {
+	vms, err := s.VMs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the VMs: %w", err)
+	}
+	var names []string
+	for _, vm := range vms {
+		if !strings.HasPrefix(vm.Name, "trf-"+builderLabel+"-") && !strings.HasPrefix(vm.Name, "trf-"+compactLabel+"-") &&
+			(vm.Name != imageName || !r.BuiltImage) {
+			continue
+		}
+		if vm.Power != domain.InstancePowerStopped {
+			return nil, fmt.Errorf("the VM %s may still be running a job; run uninstall again when it has ended", vm.Name)
+		}
+		names = append(names, vm.Name)
+	}
+	return names, nil
+}
+
+// awaitStop waits for the daemon to let go of its authority, which the kernel
+// takes from a process that ended (ADR 0106).
+func (s Setup) awaitStop(ctx context.Context) error {
+	path := s.state("fleet.db.authority.lock")
+	if !exists(path) {
+		return nil
+	}
+	for attempt := 0; ; attempt++ {
+		lock, err := filelock.TryAcquire(path)
+		if err == nil {
+			return lock.Close()
+		}
+		if !errors.Is(err, filelock.ErrHeld) || attempt >= s.ReadyAttempts {
+			return fmt.Errorf("the service did not stop: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(s.Poll):
+		}
+	}
+}
+
+// leaveGitHub deletes this node's scale sets and uninstalls its App.
+func (s Setup) leaveGitHub(ctx context.Context, r record) error {
+	key, err := s.key(ctx)
+	if err != nil {
+		return err
+	}
+	defer key.Destroy()
+	installation, err := s.installation(ctx, r, key)
+	if err != nil {
+		return err
+	}
+	if installation == 0 {
+		s.say("The App is no longer installed on %s. If its Actions settings still list runners named %s, delete them there.\n", r.Scope, r.Node)
+		return nil
+	}
+	remover, err := s.Remover(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: "https://github.com/" + r.Scope, ClientID: r.ClientID,
+		InstallationID: installation, PrivateKey: key, System: "tart-runner-fleet", Version: s.Version, Subsystem: "setup"})
+	if err != nil {
+		return err
+	}
+	sets, err := remover.List(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, set := range sets {
+		if !strings.HasPrefix(set.Name, r.Node+"-") {
+			continue
+		}
+		if err := remover.Delete(ctx, set.ID); err != nil {
+			return err
+		}
+	}
+	token, err := key.AppJWT(r.ClientID, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = s.call(ctx, http.MethodDelete, fmt.Sprintf("/app/installations/%d", installation), token, nil)
+	return err
+}
+
+func (s Setup) host() (*autoupdate.LocalHost, error) {
+	return autoupdate.NewLocalHost(autoupdate.LocalHostConfig{RootDir: s.Layout.Root, StateDir: s.Layout.StateDir,
+		LaunchAgentsDir: s.Layout.UnitsDir, Domain: s.Layout.ServiceDomain, Repository: repositoryName,
+		ReadyAttempts: s.ReadyAttempts, ReadyDelay: s.Poll}, s.Command)
+}
+
+func (s Setup) lock() (*filelock.Lock, error) {
+	if err := os.MkdirAll(s.Layout.StateDir, 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := filelock.TryAcquire(s.state("setup.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("another setup is running: %w", err)
+	}
+	return lock, nil
+}
+
+func (s Setup) key(ctx context.Context) (*githubscaleset.PrivateKeySecret, error) {
+	secret, err := credentials.PrivateKeyFile{}.Load(ctx, s.state(keyFile))
+	if err != nil {
+		return nil, err
+	}
+	defer secret.Destroy()
+	return githubscaleset.NewPrivateKeySecret(secret.Reveal()), nil
+}
+
+// answer reads one line. An operator who left is not an operator who agreed.
+func (s Setup) answer() (string, error) {
+	line, err := s.In.ReadString('\n')
+	if err != nil {
+		return "", fmt.Errorf("no answer: %w", err)
+	}
+	return strings.TrimSpace(line), nil
+}
+
+func (s Setup) confirm(word, otherwise string) error {
+	s.say("\nType %s to go on: ", word)
+	line, err := s.answer()
+	if err != nil || line != word {
+		return errors.Join(errors.New(otherwise), err)
+	}
+	return nil
+}
+
+// read returns nil when setup created nothing here.
+func (s Setup) read() (*record, error) {
+	body, err := os.ReadFile(s.state(recordFile)) // #nosec G304 -- fixed name in this node's own state.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var r record
+	if err == nil {
+		err = json.Unmarshal(body, &r)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s cannot be read: %w", s.state(recordFile), err)
+	}
+	return &r, nil
+}
+
+func (s Setup) write(r record) error {
+	body, _ := json.Marshal(r) // strings and booleans always encode
+	return writePrivate(s.state(recordFile), body)
+}
+
+// writePrivate replaces a file in one step. Nobody else can read it at any moment.
+func writePrivate(path string, body []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".setup-*") // created with mode 0600
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(body)
+	err = errors.Join(err, file.Sync(), file.Close())
+	if err == nil {
+		err = os.Rename(file.Name(), path)
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(file.Name()))
+	}
+	return nil
+}
+
+// exists counts a path that cannot be read as present: absence must be proven.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
+}

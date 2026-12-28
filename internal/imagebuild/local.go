@@ -60,7 +60,11 @@ func tartVersion(ctx context.Context) (string, error) {
 // download already takes, up to its full size: clones count their shared blocks again.
 func freeBytes(directory string, downloads ...string) (uint64, error) {
 	var volume syscall.Statfs_t
-	if err := syscall.Statfs(directory, &volume); err != nil {
+	err := syscall.Statfs(directory, &volume)
+	if errors.Is(err, fs.ErrNotExist) { // Tart has not run on this account yet
+		err = syscall.Statfs(filepath.Dir(directory), &volume)
+	}
+	if err != nil {
 		return 0, err
 	}
 	var stored uint64

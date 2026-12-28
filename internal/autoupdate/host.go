@@ -100,6 +100,40 @@ func (h *LocalHost) Adopt(ctx context.Context, candidate Generation) error {
 	return h.Commit(ctx, candidate)
 }
 
+// Install boots the first generation of a node that has none and adopts it. The
+// caller has established that no other controller is installed (ADR 0110).
+func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
+	if err := h.Validate(ctx, candidate); err != nil {
+		return err
+	}
+	prepared, err := h.renderService(ctx, candidate)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(h.launchAgentsDir, 0o700); err != nil {
+		return err
+	}
+	if err := h.boot(ctx, prepared, candidate.Mode); err != nil {
+		return err
+	}
+	return h.Adopt(ctx, candidate)
+}
+
+// Remove stops the updater and then the authority daemon, and deletes their
+// LaunchAgents. A service that is not loaded is already stopped, so launchd's
+// answer proves nothing; the caller waits for the authority lock instead.
+func (h *LocalHost) Remove(ctx context.Context) error {
+	for _, service := range []string{".updater-handoff", ".updater", ".authority"} {
+		_, _ = h.command.Run(ctx, "launchctl", "bootout", h.domain+"/com.vitalyiegorov.tart-runner-fleet"+service)
+	}
+	for _, plist := range []string{UpdaterHandoffPlist, UpdaterPlist, CanonicalPlist} {
+		if err := os.Remove(filepath.Join(h.launchAgentsDir, plist)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // normalizeHostConfig applies every validation a release transaction needs
 // regardless of which supervisor it drives, so each constructor is left with
 // only its own domain gate and the two cannot drift apart.
@@ -283,33 +317,9 @@ func (h *LocalHost) Prepare(ctx context.Context, current, candidate Generation) 
 	if err := h.ensureQuiescent(ctx, current); err != nil {
 		return err
 	}
-	templateName := "com.vitalyiegorov.tart-runner-fleet." + candidate.Mode + ".plist"
-	if candidate.Mode == "observe" {
-		templateName = CanonicalPlist
-	}
-	template, err := os.ReadFile(filepath.Join(candidate.ReleaseDir, templateName)) // #nosec G304 -- mode is enumerated.
+	prepared, err := h.renderService(ctx, candidate)
 	if err != nil {
 		return err
-	}
-	if strings.Count(string(template), defaultConfigTemplateArgument) != 1 {
-		return ErrInvalidGeneration
-	}
-	rendered := strings.Replace(string(template), defaultConfigTemplateArgument, "--config="+xmlEscape(candidate.ConfigPath), 1)
-	rendered = strings.ReplaceAll(rendered, "__RELEASE_DIR__", candidate.ReleaseDir)
-	rendered = strings.ReplaceAll(rendered, "__STATE_DIR__", h.stateDir)
-	if strings.Contains(rendered, "__") {
-		return ErrInvalidGeneration
-	}
-	generationDir := filepath.Join(h.rootDir, "launchd", candidate.Version)
-	if err := os.MkdirAll(generationDir, 0o700); err != nil {
-		return err
-	}
-	prepared := filepath.Join(generationDir, candidate.Mode+".plist")
-	if err := atomicWrite(prepared, []byte(rendered), 0o600); err != nil {
-		return err
-	}
-	if _, err := h.command.Run(ctx, "plutil", "-lint", prepared); err != nil {
-		return fmt.Errorf("lint launchd generation: %w", err)
 	}
 	canonical := filepath.Join(h.launchAgentsDir, CanonicalPlist)
 	oldPlist, err := os.ReadFile(canonical) // #nosec G304 -- fixed launch agent path.
@@ -330,12 +340,51 @@ func (h *LocalHost) Prepare(ctx context.Context, current, candidate Generation) 
 	return atomicWrite(filepath.Join(h.stateDir, UpdateJournalFile), journal, 0o600)
 }
 
+// renderService writes the LaunchAgent that boots candidate beside the releases
+// and proves launchd can read it. Nothing is loaded.
+func (h *LocalHost) renderService(ctx context.Context, candidate Generation) (string, error) {
+	templateName := "com.vitalyiegorov.tart-runner-fleet." + candidate.Mode + ".plist"
+	if candidate.Mode == "observe" {
+		templateName = CanonicalPlist
+	}
+	template, err := os.ReadFile(filepath.Join(candidate.ReleaseDir, templateName)) // #nosec G304 -- mode is enumerated.
+	if err != nil {
+		return "", err
+	}
+	if strings.Count(string(template), defaultConfigTemplateArgument) != 1 {
+		return "", ErrInvalidGeneration
+	}
+	rendered := strings.Replace(string(template), defaultConfigTemplateArgument, "--config="+xmlEscape(candidate.ConfigPath), 1)
+	rendered = strings.ReplaceAll(rendered, "__RELEASE_DIR__", candidate.ReleaseDir)
+	rendered = strings.ReplaceAll(rendered, "__STATE_DIR__", h.stateDir)
+	if strings.Contains(rendered, "__") {
+		return "", ErrInvalidGeneration
+	}
+	generationDir := filepath.Join(h.rootDir, "launchd", candidate.Version)
+	if err := os.MkdirAll(generationDir, 0o700); err != nil {
+		return "", err
+	}
+	prepared := filepath.Join(generationDir, candidate.Mode+".plist")
+	if err := atomicWrite(prepared, []byte(rendered), 0o600); err != nil {
+		return "", err
+	}
+	if _, err := h.command.Run(ctx, "plutil", "-lint", prepared); err != nil {
+		return "", fmt.Errorf("lint launchd generation: %w", err)
+	}
+	return prepared, nil
+}
+
 func (h *LocalHost) Activate(ctx context.Context, candidate Generation) error {
 	journal, err := h.readJournal()
 	if err != nil || journal.Candidate != candidate {
 		return ErrInvalidGeneration
 	}
-	body, err := os.ReadFile(journal.PreparedPlist) // #nosec G304 -- journal written by Prepare.
+	return h.boot(ctx, journal.PreparedPlist, candidate.Mode)
+}
+
+// boot makes a rendered LaunchAgent the one that starts at login and starts it.
+func (h *LocalHost) boot(ctx context.Context, prepared, mode string) error {
+	body, err := os.ReadFile(prepared) // #nosec G304 -- written by renderService.
 	if err != nil {
 		return err
 	}
@@ -343,7 +392,7 @@ func (h *LocalHost) Activate(ctx context.Context, candidate Generation) error {
 	if err := atomicWrite(canonical, body, 0o600); err != nil {
 		return err
 	}
-	label := serviceLabel(candidate.Mode)
+	label := serviceLabel(mode)
 	_, _ = h.command.Run(ctx, "launchctl", "bootout", h.domain+"/"+label)
 	if err := h.bootstrapService(ctx, canonical); err != nil {
 		return err

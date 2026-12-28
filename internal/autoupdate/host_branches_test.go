@@ -72,6 +72,65 @@ func TestLocalHostConstructionAndCurrentFailClosed(t *testing.T) {
 	}
 }
 
+func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
+	host, command, _, candidate, canonical := hostFixture(t)
+	command.launchPrint = "missing"
+	command.fail = map[string]error{"launchctl print": errors.New("not loaded")}
+	if err := os.RemoveAll(host.launchAgentsDir); err != nil {
+		t.Fatal(err)
+	}
+	command.current = ""
+	if err := host.Install(context.Background(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(canonical); err != nil || !namesPlistArgument(string(body), candidate.ReleaseDir+"/fleet") {
+		t.Fatalf("canonical plist %q, %v", body, err)
+	}
+	if installed, err := host.Current(context.Background()); err != nil || installed != candidate {
+		t.Fatalf("installed %+v, %v", installed, err)
+	}
+	command.calls = nil
+	if err := host.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(host.launchAgentsDir); err != nil || len(left) != 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	// The updater goes first, so that it cannot start what is being stopped.
+	if len(command.calls) != 3 || !strings.HasSuffix(command.calls[1], ".updater") || !strings.HasSuffix(command.calls[2], ".authority") {
+		t.Fatalf("calls = %q", command.calls)
+	}
+	if err := os.MkdirAll(filepath.Join(canonical, "in the way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Remove(context.Background()); err == nil {
+		t.Fatal("a LaunchAgent that is still there was reported removed")
+	}
+}
+
+func TestInstallStopsAtTheFirstFailure(t *testing.T) {
+	for _, needle := range []string{"config validate", "plutil", "bootstrap", "status --require-healthy"} {
+		host, command, _, candidate, _ := hostFixture(t)
+		command.fail = map[string]error{needle: errors.New("refused by " + needle)}
+		if err := host.Install(context.Background(), candidate); err == nil || !strings.Contains(err.Error(), needle) {
+			t.Errorf("%s: %v", needle, err)
+		}
+		if _, err := os.Stat(filepath.Join(host.launchAgentsDir, UpdaterPlist)); err == nil {
+			t.Errorf("%s: the updater was installed", needle)
+		}
+	}
+	host, _, _, candidate, _ := hostFixture(t)
+	if err := os.RemoveAll(host.launchAgentsDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(host.launchAgentsDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Install(context.Background(), candidate); err == nil {
+		t.Error("a file in place of the LaunchAgents directory was accepted")
+	}
+}
+
 func TestAdoptRequiresMatchingHealthyBootAndNoTransaction(t *testing.T) {
 	host, _, current, _, canonical := hostFixture(t)
 	if err := os.WriteFile(canonical, []byte("<string>"+current.ReleaseDir+"/fleet</string><string>--mode=authority</string>"), 0o600); err != nil {

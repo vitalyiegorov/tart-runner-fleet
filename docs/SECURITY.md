@@ -19,6 +19,29 @@
 - Require fresh GitHub, Tart, and host observations before destructive actions.
 - Run as an unprivileged launchd agent with state/config permissions set to 0700.
 
+## The App that `fleet setup` creates
+
+`fleet setup` registers a private GitHub App of your own through GitHub's App manifest
+flow ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md)). It asks for these permissions
+and no others; a test compares this table with the manifest.
+
+| Permission | Access | Asked for | Why |
+|---|---|---|---|
+| `metadata` | read | both | GitHub gives it to every App. It names the repositories the App may see. |
+| `actions` | read | both | Reads queued and running jobs, so that the node starts the right VMs. |
+| `organization_self_hosted_runners` | write | organization | Registers this Mac's runners in the organization, and removes them. |
+| `administration` | write | repository | Registers runners in one repository. GitHub has no narrower permission for that: it also covers the repository's settings. Prefer an organization where you have one. |
+
+- The key goes from GitHub straight to setup, which answers on a loopback port that is open
+  only while it waits. Nobody sees or copies it. It is stored in `state/github-app.pem`
+  with mode `0600`, because launchd cannot answer a Keychain prompt.
+- The answer counts only with the random `state` value setup sent. The one-time code, the
+  key and every token stay out of the output, the arguments of other programs, the
+  configuration and the database; a test searches all of them.
+- The App has no webhook, and setup ignores the client secret that GitHub also returns.
+- `fleet uninstall` uninstalls the App and deletes the key. Only you can delete the App
+  itself; the command opens the page for it.
+
 ## The LAN Actions cache
 
 - A node's LAN Actions cache (ADR 0078) verifies every runtime token against

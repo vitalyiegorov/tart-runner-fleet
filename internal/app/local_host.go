@@ -28,33 +28,53 @@ func ValidateLocalHost(cfg config.Config, goos string, stat func(string) (fs.Fil
 	if goos != "darwin" || !cfg.MacOS.Enabled {
 		return nil
 	}
-	if err := validateLocalShare(cfg.MacOS.SharedDirectoryPath, stat); err != nil {
-		return err
+	for _, local := range []struct {
+		field, path      string
+		directory, given bool
+	}{
+		{field: "macosBurst.sharedDirectoryPath", path: cfg.MacOS.SharedDirectoryPath, directory: true, given: true},
+		{field: "github.app.privateKeyFile", path: cfg.GitHub.App.PrivateKeyFile, given: true},
+		// The daemon creates this one, so only what is in its way is an error.
+		{field: "linuxSerialLogDirectory", path: cfg.Linux.SerialLogDirectory, directory: true},
+	} {
+		if err := validateLocalPath(local.field, local.path, local.directory, local.given, stat); err != nil {
+			return err
+		}
 	}
 	return validateGuestHostOS(productVersion)
 }
 
-func validateLocalShare(path string, stat func(string) (fs.FileInfo, error)) error {
+// validateLocalPath requires a directory or a file at a configured path. One that
+// is not given may be absent, because the daemon creates it.
+func validateLocalPath(field, path string, directory, given bool, stat func(string) (fs.FileInfo, error)) error {
 	if path == "" {
 		return nil
+	}
+	kind := "file"
+	if directory {
+		kind = "directory"
 	}
 	info, err := stat(path)
 	reason := ""
 	switch {
+	case errors.Is(err, fs.ErrNotExist) && !given:
+		return nil
 	case errors.Is(err, fs.ErrNotExist):
-		reason = "does not exist; create the directory for the daemon user or correct the path"
+		reason = "does not exist; create the " + kind + " for the daemon user or correct the path"
 	case errors.Is(err, fs.ErrPermission):
-		reason = "permission denied; allow the daemon user to look up the directory"
+		reason = "permission denied; allow the daemon user to look up the " + kind
 	case err != nil:
-		reason = "cannot inspect directory; check the path as the daemon user"
-	case !info.IsDir():
+		reason = "cannot inspect " + kind + "; check the path as the daemon user"
+	case directory && !info.IsDir():
 		reason = "not a directory; select a host directory"
+	case !directory && !info.Mode().IsRegular():
+		reason = "not a file; select a host file"
 	default:
 		return nil
 	}
 	// Bound operator-controlled text and omit raw filesystem errors, which may
 	// contain unrelated paths or implementation details.
-	return fmt.Errorf("macosBurst.sharedDirectoryPath %.256q: %s", path, reason)
+	return fmt.Errorf("%s %.256q: %s", field, path, reason)
 }
 
 // validateGuestHostOS refuses macOS guests on a host whose macOS major is not

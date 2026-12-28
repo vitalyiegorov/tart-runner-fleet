@@ -132,7 +132,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		return err
 	}
 	cached := b.image.cachePath(b.home())
-	missing := b.Host.missing(ctx)
+	missing := b.Host.Missing(ctx)
 	if err := autoupdate.VerifyNamedChecksum(filepath.Join(b.ReleaseDir, "SHA256SUMS"), b.ReleaseDir, helperAsset); err != nil {
 		missing = append(missing, fmt.Sprintf("run fleet from an installed release (INSTALL.md); %s in %s: %v",
 			helperAsset, b.ReleaseDir, err))
