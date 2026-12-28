@@ -756,7 +756,7 @@ func TestSetupRefusesAnAnswerItCannotServe(t *testing.T) {
 
 func TestTheAppIsCreatedOnlyByGitHubsAnswer(t *testing.T) {
 	for conversion, want := range map[string]string{
-		`{"slug":"x"}`: "incompletely", `[`: "could not be read",
+		`{"slug":"x"}`: "incompletely; if ", `[`: "/organizations/acme/settings/apps lists an App named unyoke-acme-",
 		`{"slug":"x","client_id":"c","pem":"p","html_url":"https://github.com/apps/x","owner":{"login":"mallory"}}`: `belongs to "mallory", not to acme; delete it at https://github.com/apps/x`,
 	} {
 		w := newWorld(t, "acme")

@@ -96,6 +96,9 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 		if err == nil && (app.ClientID == "" || app.Slug == "" || app.Key == "") {
 			err = errors.New("GitHub described the new App incompletely")
 		}
+		if err != nil {
+			err = fmt.Errorf("%w; if %s lists an App named %s, delete it there and run setup again", err, s.apps(r), r.Node)
+		}
 		// GitHub installs a private App only on the account that owns it. Another
 		// account is a wrong login, or somebody who sent their own App here.
 		if err == nil && !strings.EqualFold(app.Owner.Login, owner) {

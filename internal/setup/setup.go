@@ -174,7 +174,8 @@ func (s Setup) Run(ctx context.Context) error {
 		return err
 	}
 	if !built {
-		s.say("\nThat was the last question. The macOS image comes first: a 65 GB download, then about ten minutes.\n")
+		s.say("\nThat was the last question. The macOS image comes first: a 65 GB download, then about ten minutes.\n" +
+			"Keep this Mac from sleeping until then. If it stops, run setup again to go on.\n")
 		if err := s.write(*r); err != nil {
 			return err
 		}
