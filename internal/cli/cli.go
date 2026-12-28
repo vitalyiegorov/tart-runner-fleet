@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1214,6 +1216,14 @@ func readyDetail(status adminapi.Status) string {
 			cause += ": " + observation.Detail
 		}
 		counts[cause]++
+	}
+	// An observation that stopped being renewed keeps its last answer, "fresh". Its
+	// age is what gives it away.
+	if slices.Contains(status.Ready.Reasons, "critical_observation_expired") && len(status.Observations) > 0 {
+		oldest := slices.MaxFunc(status.Observations, func(a, b adminapi.Observation) int {
+			return cmp.Compare(a.AgeSeconds, b.AgeSeconds)
+		})
+		counts[oldest.Name+" last renewed "+formatAge(oldest.AgeSeconds)+" ago"]++
 	}
 	if len(counts) == 0 {
 		return reasons

@@ -23,6 +23,8 @@ func TestStatusAndDoctorSayWhyANodeIsNotReady(t *testing.T) {
 		return adminapi.Observation{Name: name, Freshness: "unavailable", Detail: "session_create_failed cause=dns"}
 	}
 	const symptoms = " (critical_observation_unavailable,successful_tick_missing)"
+	hung := notReady(adminapi.Observation{Name: "github-7", Freshness: "fresh", AgeSeconds: 180})
+	hung.Data.Ready.Reasons = []string{"critical_observation_expired"}
 	for name, test := range map[string]struct {
 		status adminapi.StatusEnvelope
 		want   string
@@ -33,6 +35,7 @@ func TestStatusAndDoctorSayWhyANodeIsNotReady(t *testing.T) {
 		"network outage": {notReady(session("github-1"), session("github-2"),
 			adminapi.Observation{Name: "github-rest-home", Freshness: "unavailable"}),
 			"2 x GitHub session unavailable: session_create_failed cause=dns; GitHub queue unavailable" + symptoms},
+		"a loop that hangs": {hung, "github-7 last renewed 3m0s ago (critical_observation_expired)"},
 		"no observation failed": {notReady(), "critical_observation_unavailable,successful_tick_missing"},
 	} {
 		t.Run(name, func(t *testing.T) {
