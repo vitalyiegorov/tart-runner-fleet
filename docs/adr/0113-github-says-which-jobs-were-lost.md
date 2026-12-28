@@ -50,8 +50,8 @@ A job that GitHub cancelled after 24 hours without a runner is listed as `never_
 The report takes about a quarter of a second for each run with a failed job. It stops when the
 installation's requests for the hour are nearly used up, because the fleet needs them to read its queue.
 
-A job that GitHub does not list, or has not ended yet, is counted as unchecked. The report never takes a
-missing answer for a clean one.
+A job that GitHub does not list or has not ended yet, or whose runner this node never learned, is counted
+as unchecked. The report never takes a missing answer for a clean one.
 
 A network outage counts against the fleet, although the network may be the customer's. So does a
 cancelled job whose cleanup steps outlast GitHub's time limit; none was seen. The report links each run,

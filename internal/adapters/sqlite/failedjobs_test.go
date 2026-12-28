@@ -28,6 +28,8 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{"passed", "trf-c", completed, "succeeded", time.Minute, at},
 		{"still running", "trf-d", operations.DemandJobStarted, "", time.Minute, at},
 		{"never reported", "trf-e", operations.DemandJobStarted, "", time.Minute, at.Add(-48 * time.Hour)},
+		{"given to this node, then silence", "", operations.DemandJobAssigned, "", time.Minute, at.Add(-2 * time.Second)},
+		{"given to this node", "", operations.DemandJobAssigned, "", time.Minute, at},
 		{"retired in the queue", "", operations.DemandJobAvailable, "", 48 * time.Hour, at.Add(-time.Second)},
 		{"cancelled in the queue", "", completed, "canceled", time.Hour, at},
 		{"too old", "trf-old", completed, "failed", time.Minute, at.Add(-48 * time.Hour)},
@@ -38,6 +40,9 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 			demandRank(row.status), row.name, row.ended.Add(-row.waited).UnixNano(), row.runner, row.result, row.ended.UnixNano()); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := store.db.Exec(`UPDATE runner_demands SET expired_at=updated_at WHERE display_name='given to this node, then silence'`); err != nil {
+		t.Fatal(err)
 	}
 	for runner, phase := range map[string]int{"trf-a": operations.DrainPhaseStoppedRecovery, "trf-b": operations.DrainPhaseEvent,
 		"trf-d": 0, "trf-e": 0} {
@@ -58,6 +63,7 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{Name: "runner row gone", Result: "failed", InstanceID: "trf-gone", EndedAt: at.Add(time.Second)},
 		{Name: "never reported", Result: "unknown", InstanceID: "trf-e", EndedAt: at},
 		{Name: "retired in the queue", Result: "unknown", EndedAt: at.Add(-time.Second)},
+		{Name: "given to this node, then silence", Result: "unknown", EndedAt: at.Add(-2 * time.Second)},
 	}
 	if err != nil || len(jobs) != len(want) {
 		t.Fatalf("FailedJobs() = %+v, %v; want %d jobs", jobs, err, len(want))

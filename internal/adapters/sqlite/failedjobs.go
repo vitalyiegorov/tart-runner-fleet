@@ -10,7 +10,8 @@ import (
 
 // FailedJobs is every job that stopped at or after since and is not known to have
 // passed, newest first, at most limit rows. GitHub's last word on a job can get
-// lost, so a job whose runner is gone counts without one.
+// lost, so a job whose runner is gone counts without one, and so does a job that
+// was given to this node and expired before any runner was named.
 func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]operations.FailedJob, error) {
 	if limit <= 0 {
 		return nil, operations.ErrInvalid
@@ -20,11 +21,12 @@ func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]o
 			MAX(d.updated_at,COALESCE(i.updated_at,0)) AS ended
 		FROM runner_demands d LEFT JOIN instances i ON i.id=d.runner_name
 		WHERE ended>=? AND d.result<>'succeeded' AND CASE
-			WHEN d.runner_name='' THEN d.queue_time>0 AND d.updated_at-COALESCE(NULLIF(d.first_queue_time,0),d.queue_time)>=?
+			WHEN d.runner_name='' THEN (d.status_rank=? AND d.expired_at>0)
+				OR (d.queue_time>0 AND d.updated_at-COALESCE(NULLIF(d.first_queue_time,0),d.queue_time)>=?)
 			WHEN d.status_rank=? THEN COALESCE(i.state,?) IN (?,?)
 			ELSE d.status_rank=? END
-		ORDER BY ended DESC LIMIT ?`, since.UTC().UnixNano(), int64(operations.QueuedJobLimit),
-		demandRank(operations.DemandJobStarted), operations.StateDeleted, operations.StateDeleted, operations.StateFailed,
+		ORDER BY ended DESC LIMIT ?`, since.UTC().UnixNano(), demandRank(operations.DemandJobAssigned),
+		int64(operations.QueuedJobLimit), demandRank(operations.DemandJobStarted), operations.StateDeleted, operations.StateDeleted, operations.StateFailed,
 		demandRank(operations.DemandJobCompleted), limit)
 	if err != nil {
 		return nil, fmt.Errorf("query failed jobs: %w", err)

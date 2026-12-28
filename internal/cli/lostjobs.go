@@ -26,7 +26,8 @@ type lostJobs struct {
 	Since     time.Time `json:"since"`
 	Truncated bool      `json:"truncated"`
 	// Unchecked counts the failed jobs that GitHub no longer has or has not ended yet,
-	// and those whose repository is not in the configuration any more.
+	// those whose runner this node never learned, and those whose repository is not
+	// in the configuration any more.
 	Unchecked int       `json:"unchecked"`
 	Jobs      []lostJob `json:"jobs"`
 }
@@ -118,9 +119,11 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 			lost[run] = names
 		}
-		if gone, checked := lost[run][job.Instance]; !checked {
+		gone, checked := lost[run][job.Instance]
+		switch {
+		case !checked, !gone && job.Instance == "" && job.Result == "unknown":
 			report.Unchecked++
-		} else if gone {
+		case gone:
 			entry := lostJob{FailedJob: job, Cause: job.Drain, FleetCaused: job.Drain != "occupancy_budget"}
 			if job.Instance == "" {
 				entry.Cause = "never_started"
@@ -148,7 +151,7 @@ func renderLostJobs(output io.Writer, report lostJobs) {
 		fmt.Fprintf(output, "truncated: only the newest %d failed jobs were checked\n", adminapi.MaxFailedJobs)
 	}
 	if report.Unchecked > 0 {
-		fmt.Fprintf(output, "%d failed jobs could not be checked: GitHub no longer has them or has not ended them yet, or their repository left the configuration\n", report.Unchecked)
+		fmt.Fprintf(output, "%d failed jobs could not be checked: GitHub no longer has them, has not ended them yet or never named their runner, or their repository left the configuration\n", report.Unchecked)
 	}
 	caused := 0
 	for _, job := range report.Jobs {
