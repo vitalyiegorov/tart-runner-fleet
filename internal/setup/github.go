@@ -267,7 +267,8 @@ func (s Setup) repositories(ctx context.Context, r record, place installation, k
 	// For one repository the App may administer what it sees, and "all" includes every
 	// repository that is created later.
 	if !r.organization() && (place.Selection != "selected" || slices.ContainsFunc(all, func(found repository) bool { return !strings.EqualFold(found.FullName, r.Scope) })) {
-		return nil, fmt.Errorf("the App can change more repositories than %s; choose \"Only select repositories\" and only that one: %s", r.Scope, settings)
+		return nil, fmt.Errorf("the App can change more repositories than %s; choose \"Only select repositories\" and only that one: %s\nIf the name is wrong, start over with:\n  %s",
+			r.Scope, settings, s.uninstall())
 	}
 	all = slices.DeleteFunc(all, func(found repository) bool { return found.Archived })
 	if len(all) == 0 {

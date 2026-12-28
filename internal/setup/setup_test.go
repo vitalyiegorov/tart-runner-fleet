@@ -502,6 +502,21 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	}
 }
 
+// GitHub cannot offer a repository that was mistyped, and gives no runner token for it.
+func TestUninstallUndoesARepositoryNamedByMistake(t *testing.T) {
+	w := newWorld(t, "ada/ap")
+	w.repositories = []repository{{FullName: "ada/app"}}
+	mustFail(t, w.setup.Run(context.Background()), "more repositories than ada/ap", "uninstall")
+	w.setErr = errors.New("no runner token for ada/ap")
+	w.answers(removeWord)
+	if err := w.setup.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left := w.tree(); !w.uninstalled || len(left) != 0 {
+		t.Errorf("App uninstalled: %v, left behind: %v", w.uninstalled, left)
+	}
+}
+
 func TestNoSecretLeavesTheKeyFile(t *testing.T) {
 	w := newWorld(t, "acme", startWord)
 	w.install()

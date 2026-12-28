@@ -60,6 +60,7 @@ type record struct {
 	ClientID string `json:"clientId"`
 	Slug     string `json:"slug"`
 	// Building says that setup has started an image build, so what builds leave is its own.
+	// Scale sets come only after it.
 	Building bool `json:"building"`
 }
 
@@ -554,8 +555,10 @@ func (s Setup) idle(ctx context.Context, r record, key *githubscaleset.PrivateKe
 		return presence{}, err
 	}
 	place, err := s.installation(ctx, r, key)
-	if err != nil || place.ID == 0 {
-		return presence{vms: vms}, err
+	// Before the image build there is no scale set, and GitHub shows none of a repository
+	// that was named by mistake.
+	if err != nil || place.ID == 0 || !r.Building {
+		return presence{vms: vms, installation: place.ID}, err
 	}
 	client, err := s.Retirer(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: "https://github.com/" + r.Scope, ClientID: r.ClientID,
 		InstallationID: place.ID, PrivateKey: key, System: "tart-runner-fleet", Version: s.Version, Subsystem: "setup"})
@@ -565,7 +568,7 @@ func (s Setup) idle(ctx context.Context, r record, key *githubscaleset.PrivateKe
 	found := presence{vms: vms, installation: place.ID, client: client}
 	sets, err := client.List(ctx, "")
 	if err != nil {
-		return presence{}, err
+		return presence{}, fmt.Errorf("list the runners of %s (if it is gone, uninstall the App at GitHub first): %w", r.Scope, err)
 	}
 	for _, set := range sets {
 		if set.Name != r.scaleSet(builderLabel) && set.Name != r.scaleSet(compactLabel) {
