@@ -38,7 +38,8 @@ A Mac takes work again on the first poll after its network is back.
 The official client takes a whole HTTP client, not a dialer, and changes the retry rules of the one it
 is given: its request for an admin token retries a 401 and a 403. The session therefore gets its own,
 so an expired session token is still renewed at once. Creating, finding and removing a runner share the
-other one, and now retry a 401 or 403 within their deadline before they report it.
+other one, and now retry a 401 or 403 for seven seconds before they report it. The library's own waits
+would use up their deadline of 15 seconds, and the refusal would read as a timeout.
 
 A virtual machine asks its host's resolver, so a job may still fail to find a host that the Mac
 remembers as missing. [`OPERATIONS.md`](../OPERATIONS.md) has the command that clears it.
