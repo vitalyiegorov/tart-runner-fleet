@@ -604,9 +604,9 @@ func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 		"a file": func(t *testing.T, w world) { w.write(t, home, "") },
 		"a link": func(_ *testing.T, w world) { _ = os.Symlink(w.path("tart"), w.path(home)) },
 		"VMs that link back": func(_ *testing.T, w world) {
-			_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
+			_ = os.MkdirAll(w.path(home, "inputs"), 0o700)
 			_ = os.Remove(w.path("tart/vms"))
-			_ = os.Symlink(w.path(home, "vms"), w.path("tart/vms"))
+			_ = os.Symlink(w.path(home, "inputs"), w.path("tart/vms"))
 		},
 		"linked VMs": func(_ *testing.T, w world) {
 			_ = os.Mkdir(w.path(home), 0o700)

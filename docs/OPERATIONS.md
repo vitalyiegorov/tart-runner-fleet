@@ -1550,12 +1550,12 @@ python3 -c 'import json;print(json.load(open("/tmp/img/Users/admin/actions-runne
 diskutil unmount /tmp/img && hdiutil detach diskN
 ```
 
-**When it fires, the remedy is a rebuild, and only a rebuild.** On macOS run
-`fleet image build` with a new `--name` and the newer runner
-([`docs/BASE_IMAGE.md`](BASE_IMAGE.md)). On Linux refresh the runner payload per
-[`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md) and update `runner_version=` in the
-image's `$HOME/.ci-base-manifest`. Then update `baseImageRunnerVersion` in that node's
-configuration to what was actually sealed. There is no runtime fix and no
+**When it fires, the remedy is a rebuild, and only a rebuild.** On macOS follow
+[`docs/BASE_IMAGE.md`](BASE_IMAGE.md#update-the-runner-in-the-image): it builds an image
+under a new name and changes three lines of the configuration. On Linux refresh the
+runner payload per [`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), update
+`runner_version=` in the image's `$HOME/.ci-base-manifest`, then update
+`baseImageRunnerVersion` in that node's configuration to what was actually sealed. There is no runtime fix and no
 restart that helps.
 
 **Raising the floor is an operator action, not an automatic one.** When a new

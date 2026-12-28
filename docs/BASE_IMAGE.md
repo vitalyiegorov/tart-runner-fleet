@@ -61,9 +61,18 @@ Run the same command again. An unfinished build never has the final name, and th
 run deletes what it left behind. The 65 GB download is kept until a build succeeds. If
 the download itself was interrupted, it may have to start again.
 
-The full output is in `~/.tart/image-build/build.log`. To give up instead, delete the
-`image-build` directory. Do the same if space is short after a fleet update: the new
-release may need another image, and the old download only takes room.
+The full output is in `~/.tart/image-build/build.log`.
+
+To give up instead, make sure that nothing of a build still runs, then delete the
+`image-build` directory. This must print nothing:
+
+```sh
+pgrep -fl "fleet image build|tart run (building|checking)-"
+```
+
+If only a VM is left, run the build again: it stops the VM first. Delete the directory
+also if space is short after a fleet update. The new release may need another image, and
+the old download only takes room.
 
 The command never changes or deletes a VM outside that directory. If the name is taken,
 it stops and says so.
@@ -86,8 +95,12 @@ fleet image build --name macos-runner-base-2 \
   --runner-version X.Y.Z --runner-sha256 <64 hex digits>
 ```
 
-Put the three printed lines into the configuration, restart the daemon, and delete the
-old image once jobs pass on the new one.
+Put the three printed lines into the configuration and check it with
+`fleet config validate <file>`. It refuses an image that lacks something a scale set
+requires. This one has no Android SDK, so a node whose macOS jobs need
+`android-build-sdk` must keep the image it has.
+
+Then restart the daemon, and delete the old image once jobs pass on the new one.
 
 ## The macOS capability vocabulary
 

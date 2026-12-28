@@ -106,19 +106,19 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if exists(destination) {
 		return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name.\nIf no build is running, %s can be deleted", request.Name, b.home())
 	}
-	// The build deletes the VMs in its own directory, so that must not be a link to
-	// others, and it renames one out of it, which works only within a volume.
-	vms := filepath.Dir(destination)
-	if err := errors.Join(os.MkdirAll(vms, 0o700), os.MkdirAll(b.vm(""), 0o700)); err != nil {
-		return err
-	}
-	for _, own := range []string{b.home(), b.vm("")} {
-		var target, stat syscall.Stat_t
-		if err := errors.Join(syscall.Stat(vms, &target), syscall.Lstat(own, &stat)); err != nil {
+	// The build deletes the VMs in its own directory, so none of these may be a link to
+	// another. It renames one out of it, which works only within a volume.
+	var volume syscall.Stat_t
+	for index, directory := range []string{filepath.Dir(destination), b.home(), b.vm("")} {
+		var stat syscall.Stat_t
+		if err := errors.Join(os.MkdirAll(directory, 0o700), syscall.Lstat(directory, &stat)); err != nil {
 			return err
 		}
-		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != target.Dev || stat.Ino == target.Ino {
-			return fmt.Errorf("%s must be a directory of its own on the same volume as %s, not a link", own, vms)
+		if index == 0 {
+			volume = stat
+		}
+		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != volume.Dev {
+			return fmt.Errorf("%s must be a directory on the same volume as %s, not a link", directory, b.TartHome)
 		}
 	}
 	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
