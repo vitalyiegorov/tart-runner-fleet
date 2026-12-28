@@ -521,12 +521,7 @@ type dependencies struct {
 	bootstrap       func(config.Config) lifecycle.Bootstrapper
 	// gateFetch is how this node reaches its cache gate; nil is Go's own client.
 	gateFetch cachegate.Fetch
-	// guestProbe is the fresh re-verification a guest-liveness drain performs at
-	// the moment it acts. It is the same probe the inventory runs each tick; the
-	// drain holds its own so a standing kill order re-derives its premise from
-	// ground truth rather than trusting the observation that planned it.
-	guestProbe func(config.Config) app.GuestProbe
-	guestExec  func(config.Config) executor.CommandRunner
+	guestExec func(config.Config) executor.CommandRunner
 	// hostTraffic is the Tart node's host-side counter reader (ADR 0080).
 	hostTraffic func(config.Config) lifecycle.HostCounters
 	now         func() time.Time
@@ -645,7 +640,6 @@ func newDependencies(goos string) dependencies {
 		newReaper:   node.newReaper,
 		readiness:   node.readiness,
 		bootstrap:   node.bootstrap,
-		guestProbe:  node.guestProbe,
 		guestExec:   node.guestExec,
 		hostTraffic: node.hostTraffic,
 		now:         time.Now,
@@ -666,11 +660,8 @@ func newDependencies(goos string) dependencies {
 // tracker probes nothing, so no instance can ever be declared dead by a node
 // that is not measuring.
 func guestLivenessTracker(node platform, cfg config.Config, now func() time.Time) *app.GuestLivenessTracker {
-	if !cfg.GuestLiveness.Enabled() || node.guestProbe == nil {
-		return nil
-	}
-	probe := node.guestProbe(cfg)
-	if probe == nil {
+	probe := guestProbe(node.guestExec, cfg)
+	if !cfg.GuestLiveness.Enabled() || probe == nil {
 		return nil
 	}
 	return &app.GuestLivenessTracker{Probe: probe, Now: now,
@@ -1120,7 +1111,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 						domain.PlatformLinux: d.linuxImage(cfg), domain.PlatformMacOS: cfg.MacOS.BaseVM}, DiskGiB: diskGiB,
 					Capabilities: profileCapabilities(cfg)},
 				lifecycle.OperationDrain: lifecycle.DrainExecutor{State: store, VM: vm, Control: control,
-					ConfirmationMaxAge: deletionConfirmationMaxAge, Guest: d.guestProbe(cfg), Now: d.now,
+					ConfirmationMaxAge: deletionConfirmationMaxAge, Guest: guestProbe(d.guestExec, cfg), Now: d.now,
 					OnAbort: reporter.reportDrainAbort, OnStop: reporter.reportGuestStop, Traffic: traffic, Refusal: d.runnerRefusalReader(cfg, store, refusals)},
 			},
 			Retry: operations.RetryPolicy{Maximum: provisionRetryMaximum, MaxAttempts: lifecycleRetryMaxAttempts},
@@ -1497,6 +1488,21 @@ func (p execReadiness) Wait(ctx context.Context, instance operations.Instance) e
 		case <-after(retryInterval):
 		}
 	}
+}
+
+// guestProbe is the probe of a node that may run commands in its guests, and nil
+// on any other: a node without an execution technology, and a Tart node, where a
+// few hundred such commands crash the guest (ADR 0111, issue #478). The inventory
+// asks on every tick, and a guest-liveness drain asks once more before it acts.
+func guestProbe(guestExec func(config.Config) executor.CommandRunner, cfg config.Config) app.GuestProbe {
+	if guestExec == nil {
+		return nil
+	}
+	runner := guestExec(cfg)
+	if runner == nil {
+		return nil
+	}
+	return execGuestProbe{Runner: runner, Timeout: cfg.GuestLiveness.ProbeTimeout}
 }
 
 // execGuestProbe asks a running guest to execute a trivial command, and

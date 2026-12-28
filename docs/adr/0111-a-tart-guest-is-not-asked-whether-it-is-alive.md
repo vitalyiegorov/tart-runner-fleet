@@ -36,11 +36,12 @@ two apart, and a guest too busy to answer in time has no banner either.
 
 ## Decision
 
-**A Tart node wires no guest probe.** Nothing the fleet runs on a tick talks to a running Tart guest.
-What it reads there comes from the host: `tart list`, the VM's configuration, and the interface
-counters of [ADR 0080](0080-a-guest-reports-the-bytes-its-job-moved.md). The `tart exec` calls that
-remain happen only while a guest is made: waiting for its boot, checking its cache route, starting
-its runner.
+**A Tart node wires no guest probe.** A node states once whether it may run commands in a guest that
+has a job, and the probe, the traffic sample and the refusal log all follow it. Nothing the fleet runs
+on a tick talks to a running Tart guest. What it reads there comes from the host: `tart list`, the
+VM's configuration, and the interface counters of
+[ADR 0080](0080-a-guest-reports-the-bytes-its-job-moved.md). The `tart exec` calls that remain happen
+only while a guest is made: waiting for its boot, checking its cache route, starting its runner.
 
 `guestLivenessRefusals` and its two companions stay valid on every node, and have no effect on a Tart
 node. A configuration that states `-1` there needs no change.

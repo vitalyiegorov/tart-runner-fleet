@@ -731,7 +731,6 @@ func TestADeadGuestNobodyProbesIsCaughtByTheReleaseBound(t *testing.T) {
 func TestANodeThatCannotProbeStillGetsADeadGuestBack(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
-	cfg.Scheduler.GuestLiveness = domain.GuestLivenessPolicy{}
 	cfg.GuestDeathReleaseTicks = 0
 	trace := silentGuestTrace(cfg)
 	trace.Ticks = 240
