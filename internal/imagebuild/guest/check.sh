@@ -11,13 +11,17 @@ test ! -e "$HOME/actions-runner/.runner"
 test ! -e "$HOME/actions-runner/.credentials"
 "$HOME/actions-runner/externals/node24/bin/node" --version
 
-# With no job configuration on standard input the helper checks the image's
-# capabilities, then stops with status 1. Any other status means it could not run
-# or the image does not carry what it declares.
+# The helper refuses a capability the image does not declare with a status of its own,
+# which proves that it got as far as comparing them. With the real list it goes on to
+# the job configuration, finds none on standard input, and stops with status 1.
 echo "-- runner bootstrap helper"
-status=0
-/usr/local/libexec/tart-runner-fleet-bootstrap "$CAPABILITY_FLAG=$CAPABILITIES" </dev/null 2>/dev/null || status=$?
-test "$status" = 1
+helper_status() {
+  status=0
+  /usr/local/libexec/tart-runner-fleet-bootstrap "$CAPABILITY_FLAG=$1" </dev/null 2>/dev/null || status=$?
+  echo "$status"
+}
+test "$(helper_status not-in-this-image)" = "$CAPABILITY_MISSING"
+test "$(helper_status "$CAPABILITIES")" = 1
 echo "accepts $CAPABILITIES"
 
 echo "-- Node, Java, CocoaPods, ccache"

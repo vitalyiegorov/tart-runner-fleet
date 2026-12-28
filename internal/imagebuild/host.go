@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/autoupdate"
 )
 
 const (
@@ -44,7 +45,7 @@ func (h Host) missing(ctx context.Context, imagePresent bool) []string {
 	}
 	if version, err := h.TartVersion(ctx); err != nil {
 		missing = append(missing, "Tart is not installed or does not start; install it from https://tart.run: "+err.Error())
-	} else if !atLeast(version, minimumTartVersion) {
+	} else if order, err := autoupdate.CompareVersions(version, minimumTartVersion); err != nil || order < 0 {
 		missing = append(missing, fmt.Sprintf("Tart %s or later is required; this Mac has %q", minimumTartVersion, version))
 	}
 	need := uint64(freeWithDownload)
@@ -58,23 +59,4 @@ func (h Host) missing(ctx context.Context, imagePresent bool) []string {
 			need/gigabyte, free/gigabyte))
 	}
 	return missing
-}
-
-// atLeast compares dotted numeric versions. Anything else is not at least anything.
-func atLeast(version, minimum string) bool {
-	have, want := strings.Split(version, "."), strings.Split(minimum, ".")
-	if len(have) != len(want) {
-		return false
-	}
-	for index := range want {
-		left, leftErr := strconv.Atoi(have[index])
-		right, rightErr := strconv.Atoi(want[index])
-		if leftErr != nil || rightErr != nil {
-			return false
-		}
-		if left != right {
-			return left > right
-		}
-	}
-	return true
 }

@@ -92,7 +92,7 @@ func fetch(ctx context.Context, client *http.Client, download Download, director
 		return fmt.Errorf("download %s: %s", download.URL, response.Status)
 	}
 	partial := destination + ".partial"
-	file, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- fixed name in the private state directory.
+	file, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- fixed name in the build's own directory.
 	if err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func fetch(ctx context.Context, client *http.Client, download Download, director
 }
 
 func fileSHA256(path string) (string, error) {
-	file, err := os.Open(path) // #nosec G304 -- path inside the private state directory or Tart's cache.
+	file, err := os.Open(path) // #nosec G304 -- path inside the build's own directory or Tart's cache.
 	if err != nil {
 		return "", err
 	}
@@ -121,16 +121,22 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// fileLayers are the parts of an image that Tart stores as they are.
+var fileLayers = map[string]string{
+	"application/vnd.cirruslabs.tart.config.v1": "config.json",
+	"application/vnd.cirruslabs.tart.nvram.v1":  "nvram.bin",
+}
+
 const (
 	diskLayerType         = "application/vnd.cirruslabs.tart.disk.v2"
 	layerSizeAnnotation   = "org.cirruslabs.tart.uncompressed-size"
 	layerDigestAnnotation = "org.cirruslabs.tart.uncompressed-content-digest"
 )
 
-// verifyImage proves that the disk Tart pulled is the pinned one. Tart checks no
+// verifyImage proves that the image Tart pulled is the pinned one. Tart checks no
 // digest of a freshly downloaded layer, so this follows the chain itself: the pinned
-// digest covers the manifest, and the manifest states the SHA-256 of every
-// consecutive piece of the uncompressed disk.
+// digest covers the manifest, and the manifest states the SHA-256 of the VM's
+// configuration, its NVRAM and every consecutive piece of the uncompressed disk.
 func verifyImage(ctx context.Context, directory, digest string) error {
 	body, err := os.ReadFile(filepath.Join(directory, "manifest.json")) // #nosec G304 -- Tart's own cache.
 	if err != nil {
@@ -142,6 +148,7 @@ func verifyImage(ctx context.Context, directory, digest string) error {
 	var manifest struct {
 		Layers []struct {
 			MediaType   string            `json:"mediaType"`
+			Digest      string            `json:"digest"`
 			Annotations map[string]string `json:"annotations"`
 		} `json:"layers"`
 	}
@@ -161,6 +168,11 @@ func verifyImage(ctx context.Context, directory, digest string) error {
 		failed = make(chan error, len(manifest.Layers))
 	)
 	for _, layer := range manifest.Layers {
+		if name, ok := fileLayers[layer.MediaType]; ok {
+			if sum, err := fileSHA256(filepath.Join(directory, name)); err != nil || "sha256:"+sum != layer.Digest {
+				failed <- fmt.Errorf("image %s: %w", name, errors.Join(err, ErrChecksum))
+			}
+		}
 		if layer.MediaType != diskLayerType {
 			continue
 		}

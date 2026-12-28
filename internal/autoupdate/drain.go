@@ -244,7 +244,7 @@ func PendingCandidate(rootDir, running string, readDir func(string) ([]string, e
 			newest = name
 			continue
 		}
-		if later, err := compareVersions(name, newest); err == nil && later > 0 {
+		if later, err := CompareVersions(name, newest); err == nil && later > 0 {
 			newest = name
 		}
 	}
@@ -287,7 +287,7 @@ func newerReleases(rootDir, running string, readDir func(string) ([]string, erro
 		if name == running {
 			continue
 		}
-		if order, err := compareVersions(name, running); err == nil && order > 0 {
+		if order, err := CompareVersions(name, running); err == nil && order > 0 {
 			newer = append(newer, name)
 		}
 	}

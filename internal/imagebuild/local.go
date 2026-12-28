@@ -19,7 +19,7 @@ import (
 
 // ForThisHost is a build with the pinned inputs, this machine's Tart and the guest
 // helper of the release this executable belongs to.
-func ForThisHost(stateDir string, out io.Writer) (Builder, error) {
+func ForThisHost(out io.Writer) (Builder, error) {
 	executable, err := os.Executable()
 	if err == nil {
 		executable, err = filepath.EvalSymlinks(executable)
@@ -35,15 +35,13 @@ func ForThisHost(stateDir string, out io.Writer) (Builder, error) {
 			TartVersion:  tartVersion,
 			FreeBytes:    func() (uint64, error) { return freeBytes(home) },
 		},
-		Tart: "tart", TartHome: home, StateDir: stateDir, ReleaseDir: filepath.Dir(executable),
-		Client: http.DefaultClient, Out: out,
+		Tart: "tart", TartHome: home, ReleaseDir: filepath.Dir(executable),
+		Client: &http.Client{Timeout: 30 * time.Minute}, Out: out,
 		image: defaultImage, ccache: ccacheDownload,
 		settle: 3 * time.Minute, bootTimeout: 10 * time.Minute, haltTimeout: 5 * time.Minute, poll: 2 * time.Second,
 	}, nil
 }
 
-// tartVersion asks in the one way that costs nothing: every other command except pull
-// and clone first deletes Tart's partial downloads.
 func tartVersion(ctx context.Context) (string, error) {
 	output, err := exec.CommandContext(ctx, "tart", "--version").Output()
 	return strings.TrimSpace(string(output)), err

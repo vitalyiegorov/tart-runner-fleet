@@ -68,8 +68,11 @@ func testManifest() string {
 		return map[string]any{"mediaType": diskLayerType, "annotations": map[string]string{
 			layerSizeAnnotation: strconv.Itoa(len(piece)), layerDigestAnnotation: "sha256:" + sum(piece)}}
 	}
+	file := func(kind string) map[string]any {
+		return map[string]any{"mediaType": "application/vnd.cirruslabs.tart." + kind + ".v1", "digest": "sha256:" + sum(kind)}
+	}
 	body, _ := json.Marshal(map[string]any{"layers": []any{
-		map[string]any{"mediaType": "application/vnd.cirruslabs.tart.config.v1"}, layer(testDisk[:11]), layer(testDisk[11:])}})
+		file("config"), layer(testDisk[:11]), layer(testDisk[11:]), file("nvram")}})
 	return string(body)
 }
 
@@ -80,8 +83,11 @@ func testRequest() Request {
 	return Request{Name: testImageName, RunnerVersion: "2.0.0", RunnerSHA256: sum("runner")}
 }
 
-// world is one Mac: its Tart home, its fleet state and its release directory.
+// world is one Mac: its Tart home and its release directory.
 type world struct{ root string }
+
+// home is the build's own Tart home.
+const home = "tart/image-build"
 
 func newWorld(root string) world { return world{root: root} }
 
@@ -93,7 +99,7 @@ func (w world) path(parts ...string) string {
 func arrange(t *testing.T, mode string, failAt int) world {
 	t.Helper()
 	w := newWorld(t.TempDir())
-	for _, directory := range []string{"release", "tart/vms", "state"} {
+	for _, directory := range []string{"release", "tart/vms"} {
 		if err := os.MkdirAll(w.path(directory), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +159,7 @@ func readyHost() Host {
 }
 
 func (w world) builder() Builder {
-	return Builder{Host: readyHost(), Tart: w.path("bin"), TartHome: w.path("tart"), StateDir: w.path("state"),
+	return Builder{Host: readyHost(), Tart: w.path("bin"), TartHome: w.path("tart"),
 		ReleaseDir: w.path("release"), Out: io.Discard, image: testImage,
 		Client:      &http.Client{Transport: transport{"actions-runner-osx-arm64-2.0.0.tar.gz": "runner", "ccache.tar.gz": "ccache"}},
 		ccache:      Download{URL: "https://example.test/ccache.tar.gz", SHA256: sum("ccache")},
@@ -170,8 +176,8 @@ func (w world) assertBuilt(t *testing.T) {
 	if got := w.read("tart/vms/" + testImageName + "/disk"); got != "image+provisioned+halted" {
 		t.Fatalf("image content: %q", got)
 	}
-	if got := w.names("state"); !slices.Equal(got, []string{"build.lock", testImageName + ".log"}) {
-		t.Fatalf("state after the build: %q", got)
+	if got := w.names(home); !slices.Equal(got, []string{"build.lock", "build.log"}) {
+		t.Fatalf("the build kept %q", got)
 	}
 }
 
@@ -222,30 +228,14 @@ func TestBuildMakesACheckedImageAndRemovesWhatItNeeded(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	w.assertBuilt(t)
-	if exists(testImage.cachePath(w.path("tart"))) {
-		t.Error("the build kept its own 90 GB download")
-	}
 	for _, call := range w.calls() {
-		if !strings.HasSuffix(call, " prune=off") {
-			t.Errorf("Tart may delete other images during %q", call)
+		if !strings.HasSuffix(call, " prune=off home=image-build") {
+			t.Errorf("Tart may touch the operator's images during %q", call)
 		}
 	}
-	log := w.read("state/" + testImageName + ".log")
+	log := w.read(home + "/build.log")
 	if !strings.Contains(out.String(), "check output") || !strings.Contains(log, "check output") {
 		t.Error("the check's output reached neither the operator nor the log")
-	}
-}
-
-func TestBuildKeepsAnImageItDidNotDownload(t *testing.T) {
-	t.Parallel()
-	w := arrange(t, "fail", 0)
-	pullImage(w)
-	if err := w.builder().Build(context.Background(), testRequest()); err != nil {
-		t.Fatal(err)
-	}
-	w.assertBuilt(t)
-	if !exists(testImage.cachePath(w.path("tart"))) {
-		t.Error("the build deleted an image the operator already had")
 	}
 }
 
@@ -279,8 +269,8 @@ func TestBuildSurvivesEveryInterruption(t *testing.T) {
 				} else if err == nil {
 					t.Fatal("the build reported success without an image")
 				}
-				if mode == "fail" && err != nil && len(w.names("tart/vms")) != 0 {
-					t.Fatalf("a failed build left VMs: %q", w.names("tart/vms"))
+				if mode == "fail" && err != nil && len(w.names(home+"/vms")) != 0 {
+					t.Fatalf("a failed build left VMs: %q", w.names(home+"/vms"))
 				}
 				w.failAt(t, "fail", 0)
 				if err != nil {
@@ -296,9 +286,6 @@ func TestBuildSurvivesEveryInterruption(t *testing.T) {
 					}
 				}
 				w.assertBuilt(t)
-				if err != nil && exists(testImage.cachePath(w.path("tart"))) {
-					t.Error("the second run forgot that the download was its own")
-				}
 			})
 		}
 	}
@@ -311,7 +298,7 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 		"ccache": func(b *Builder, _ *Request) { b.ccache.SHA256 = sum("another ccache") },
 		"image": func(b *Builder, _ *Request) {
 			pullImage(world{root: filepath.Dir(b.TartHome)})
-			_ = os.WriteFile(filepath.Join(b.image.cachePath(b.TartHome), "manifest.json"), []byte("another manifest"), 0o600)
+			_ = os.WriteFile(filepath.Join(b.image.cachePath(b.home()), "manifest.json"), []byte("another manifest"), 0o600)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -323,8 +310,11 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 			if !errors.Is(err, ErrChecksum) {
 				t.Fatalf("got %v", err)
 			}
-			if got := w.names("tart/vms"); len(got) != 0 {
+			if got := w.names(home + "/vms"); len(got) != 0 {
 				t.Fatalf("the build went on to make %q", got)
+			}
+			if name == "image" && exists(testImage.cachePath(w.path(home))) {
+				t.Fatal("the damaged download was kept, so no later run can succeed")
 			}
 		})
 	}
@@ -343,22 +333,23 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 
 func TestVerifyImageReadsTheWholeDisk(t *testing.T) {
 	t.Parallel()
-	for name, disk := range map[string]string{
-		"changed first piece": "First piece, second piece", "changed last piece": "first piece, second piecE",
-		"short": testDisk[:12], "long": testDisk + "!", "missing": "",
+	for name, change := range map[string][2]string{
+		"changed first piece": {"disk.img", "First piece, second piece"}, "changed last piece": {"disk.img", "first piece, second piecE"},
+		"short": {"disk.img", testDisk[:12]}, "long": {"disk.img", testDisk + "!"}, "missing": {"disk.img", ""},
+		"changed configuration": {"config.json", "Config"}, "no NVRAM": {"nvram.bin", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := arrange(t, "fail", 0)
 			pullImage(w)
-			directory := testImage.cachePath(w.path("tart"))
-			path := filepath.Join(directory, "disk.img")
+			directory := testImage.cachePath(w.path(home))
+			path := filepath.Join(directory, change[0])
 			_ = os.Remove(path)
-			if disk != "" {
-				_ = os.WriteFile(path, []byte(disk), 0o600)
+			if change[1] != "" {
+				_ = os.WriteFile(path, []byte(change[1]), 0o600)
 			}
 			if err := verifyImage(context.Background(), directory, testImage.Digest); err == nil {
-				t.Fatal("a wrong disk passed")
+				t.Fatal("a wrong image passed")
 			}
 		})
 	}
@@ -366,7 +357,7 @@ func TestVerifyImageReadsTheWholeDisk(t *testing.T) {
 	cancel()
 	w := arrange(t, "fail", 0)
 	pullImage(w)
-	if err := verifyImage(cancelled, testImage.cachePath(w.path("tart")), testImage.Digest); !errors.Is(err, context.Canceled) {
+	if err := verifyImage(cancelled, testImage.cachePath(w.path(home)), testImage.Digest); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled verification passed: %v", err)
 	}
 	for _, body := range []string{"not json", `{"layers":[]}`, `{"layers":[{"mediaType":"` + diskLayerType + `"}]}`} {
@@ -382,28 +373,65 @@ func TestVerifyImageReadsTheWholeDisk(t *testing.T) {
 	}
 }
 
+// TestBuildLeavesVMsItDidNotMakeAlone has the operator's own VMs present before the
+// build, and one that takes the image's name while the build runs.
 func TestBuildLeavesVMsItDidNotMakeAlone(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{testImageName, testImageName + buildSuffix, testImageName + checkSuffix} {
-		t.Run(name, func(t *testing.T) {
+	own := func(t *testing.T, w world, name string) {
+		_ = os.Mkdir(w.path("tart/vms", name), 0o700)
+		w.write(t, "tart/vms/"+name+"/disk", "someone else's")
+	}
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("late %t", late), func(t *testing.T) {
 			t.Parallel()
 			w := arrange(t, "fail", 0)
-			_ = os.Mkdir(w.path("tart/vms", name), 0o700)
-			w.write(t, "tart/vms/"+name+"/disk", "someone else's")
-			if err := w.builder().Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), name) {
+			for _, name := range []string{building, checking} {
+				own(t, w, name)
+			}
+			builder := w.builder()
+			if late {
+				builder.Host.FreeBytes = func() (uint64, error) { own(t, w, testImageName); return 500 * gigabyte, nil }
+			} else {
+				own(t, w, testImageName)
+			}
+			if err := builder.Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), testImageName) {
 				t.Fatalf("got %v", err)
 			}
-			if got := w.read("tart/vms/" + name + "/disk"); got != "someone else's" {
-				t.Fatalf("the VM was changed: %q", got)
+			for _, name := range []string{testImageName, building, checking} {
+				if got := w.read("tart/vms/" + name + "/disk"); got != "someone else's" {
+					t.Fatalf("%s was changed: %q", name, got)
+				}
 			}
 		})
 	}
 }
 
+// TestSpaceIsMeasuredAfterTheLeftoversAreGone: an interrupted build may have filled
+// the disk with what the next one deletes.
+func TestSpaceIsMeasuredAfterTheLeftoversAreGone(t *testing.T) {
+	t.Parallel()
+	w := arrange(t, "fail", 0)
+	_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
+	builder := w.builder()
+	builder.Host.FreeBytes = func() (uint64, error) {
+		if exists(w.path(home, "vms", building)) {
+			return 0, nil
+		}
+		return 500 * gigabyte, nil
+	}
+	if err := builder.Build(context.Background(), testRequest()); err != nil {
+		t.Fatal(err)
+	}
+	w.assertBuilt(t)
+}
+
 func TestOnlyOneBuildRunsAtATime(t *testing.T) {
 	t.Parallel()
 	w := arrange(t, "fail", 0)
-	lock, err := filelock.TryAcquire(w.path("state", "build.lock"))
+	if err := os.Mkdir(w.path(home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filelock.TryAcquire(w.path(home, "build.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +454,7 @@ func TestACancelledBuildCleansUp(t *testing.T) {
 	if err := w.builder().Build(ctx, testRequest()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
-	if got := w.names("tart/vms"); len(got) != 0 {
+	if got := w.names(home + "/vms"); len(got) != 0 {
 		t.Fatalf("left behind: %q", got)
 	}
 }
@@ -439,7 +467,7 @@ func TestAGuestThatNeverAnswersFailsTheBuild(t *testing.T) {
 	if err := builder.Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), "did not answer") {
 		t.Fatalf("got %v", err)
 	}
-	if got := w.names("tart/vms"); len(got) != 0 {
+	if got := w.names(home + "/vms"); len(got) != 0 {
 		t.Fatalf("left behind: %q", got)
 	}
 }
@@ -515,8 +543,8 @@ func TestTheHostIsCheckedBeforeAnythingIsDownloaded(t *testing.T) {
 					t.Errorf("%q does not say %q", err, want)
 				}
 			}
-			if w.read("calls") != "" || len(w.names("state")) != 0 {
-				t.Error("the build changed this host first")
+			if w.read("calls") != "" || len(w.names(home+"/inputs")) != 0 {
+				t.Error("the build went ahead")
 			}
 		})
 	}
@@ -540,7 +568,6 @@ func TestRequestNamesAUsableImageAndRunner(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*Request){
 		"path as name":    func(r *Request) { r.Name = "../base" },
-		"name too long":   func(r *Request) { r.Name = strings.Repeat("a", 125) },
 		"version as path": func(r *Request) { r.RunnerVersion = "2.0.0/../.." },
 		"short checksum":  func(r *Request) { r.RunnerSHA256 = "abc" },
 	} {
@@ -556,14 +583,15 @@ func TestRequestNamesAUsableImageAndRunner(t *testing.T) {
 	}
 }
 
-func TestTheStateDirectoryMustBeUsable(t *testing.T) {
+func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 	t.Parallel()
 	for name, spoil := range map[string]func(*testing.T, world){
-		"state is a file": func(t *testing.T, w world) { _ = os.Remove(w.path("state")); w.write(t, "state", "") },
-		"record is a directory": func(_ *testing.T, w world) {
-			_ = os.Mkdir(w.path("state", testImageName+".unfinished"), 0o700)
+		"a file":             func(t *testing.T, w world) { w.write(t, home, "") },
+		"log is a directory": func(_ *testing.T, w world) { _ = os.MkdirAll(w.path(home, "build.log"), 0o700) },
+		"undeletable leftover": func(t *testing.T, w world) {
+			_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
+			w.failAt(t, "fail", 2)
 		},
-		"log is a directory": func(_ *testing.T, w world) { _ = os.Mkdir(w.path("state", testImageName+".log"), 0o700) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -572,8 +600,8 @@ func TestTheStateDirectoryMustBeUsable(t *testing.T) {
 			if err := w.builder().Build(context.Background(), testRequest()); err == nil {
 				t.Fatal("the build went on")
 			}
-			if got := w.names("tart/vms"); len(got) != 0 {
-				t.Fatalf("the build made %q", got)
+			if strings.Contains(w.read("calls"), "pull") {
+				t.Fatal("the build went on to download")
 			}
 		})
 	}
@@ -581,7 +609,7 @@ func TestTheStateDirectoryMustBeUsable(t *testing.T) {
 
 func TestDefaultInputsArePinned(t *testing.T) {
 	t.Parallel()
-	builder, err := ForThisHost(t.TempDir(), io.Discard)
+	builder, err := ForThisHost(io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,10 +637,12 @@ func TestFreeBytesMeasuresTheNearestExistingDirectory(t *testing.T) {
 
 // pullImage puts the test image into Tart's cache, as `tart pull` does.
 func pullImage(w world) {
-	directory := testImage.cachePath(w.path("tart"))
+	directory := testImage.cachePath(w.path(home))
 	_ = os.MkdirAll(directory, 0o700)
 	_ = os.WriteFile(filepath.Join(directory, "manifest.json"), []byte(testManifest()), 0o600)
 	_ = os.WriteFile(filepath.Join(directory, "disk.img"), []byte(testDisk), 0o600)
+	_ = os.WriteFile(filepath.Join(directory, "config.json"), []byte("config"), 0o600)
+	_ = os.WriteFile(filepath.Join(directory, "nvram.bin"), []byte("nvram"), 0o600)
 }
 
 // fakeTart is the part of `tart` a build uses. A VM is a directory with a `disk`
@@ -621,7 +651,7 @@ func pullImage(w world) {
 func fakeTart(root string, args []string) int {
 	w := newWorld(root)
 	mode, failAt, _ := strings.Cut(w.read("fault"), " ")
-	vm := func(name string) string { return w.path("tart/vms", name) }
+	vm := func(name string) string { return w.path(home, "vms", name) }
 	fail := func(text string) int { fmt.Fprintln(os.Stderr, text); return 1 }
 	probe := args[0] == "exec" && args[len(args)-1] == "true"
 	if probe && mode == "mute" {
@@ -641,7 +671,7 @@ func fakeTart(root string, args []string) int {
 		if os.Getenv("TART_NO_AUTO_PRUNE") != "" {
 			prune = "off"
 		}
-		fmt.Fprintf(calls, "%s %s prune=%s\n", verb, args[1], prune)
+		fmt.Fprintf(calls, "%s %s prune=%s home=%s\n", verb, args[1], prune, filepath.Base(os.Getenv("TART_HOME")))
 		reached = strconv.Itoa(len(w.calls())) == failAt
 	}
 	if reached {
@@ -676,7 +706,7 @@ func fakeTart(root string, args []string) int {
 	}
 	switch args[0] {
 	case "pull":
-		if !exists(testImage.cachePath(w.path("tart"))) {
+		if !exists(testImage.cachePath(w.path(home))) {
 			pullImage(w)
 		}
 	case "clone":
@@ -685,9 +715,9 @@ func fakeTart(root string, args []string) int {
 			if running(args[1]) {
 				return fail("source is running")
 			}
-			disk = w.read("tart/vms/" + args[1] + "/disk")
+			disk = w.read(home + "/vms/" + args[1] + "/disk")
 		}
-		if err := os.Mkdir(vm(args[2]), 0o700); err != nil {
+		if err := os.MkdirAll(vm(args[2]), 0o700); err != nil {
 			return fail(err.Error())
 		}
 		_ = os.WriteFile(filepath.Join(vm(args[2]), "disk"), []byte(disk), 0o600)
@@ -738,19 +768,10 @@ func fakeTart(root string, args []string) int {
 			time.Sleep(2 * time.Millisecond)
 		}
 	case "delete":
-		if args[1] == testImage.reference() {
-			_ = os.RemoveAll(testImage.cachePath(w.path("tart")))
-			break
-		}
 		if running(args[1]) {
 			return fail("still running")
 		}
 		_ = os.RemoveAll(vm(args[1]))
-	case "rename":
-		_ = os.Remove(filepath.Join(vm(args[1]), "lock"))
-		if err := os.Rename(vm(args[1]), vm(args[2])); err != nil {
-			return fail(err.Error())
-		}
 	default:
 		return fail("unexpected tart " + args[0])
 	}

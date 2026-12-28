@@ -1,8 +1,8 @@
 // Package imagebuild makes one macOS base image for a node's runners (ADR 0109).
 //
-// The base gets its name last. Until every check has passed, the work happens in
-// VMs whose names say so, and a file beside them records that this command made
-// them, so the next run may delete them.
+// All work happens in a Tart home of its own inside the operator's. Everything there
+// is the build's to delete, no other Tart command sees it, and the finished base leaves
+// it in one rename, after every check has passed.
 package imagebuild
 
 import (
@@ -38,13 +38,11 @@ const (
 	// HelperAsset is the guest helper a macOS release carries beside `fleet`.
 	HelperAsset = "tart-runner-fleet-bootstrap-darwin-arm64"
 
-	buildSuffix = "-building"
-	checkSuffix = "-checking"
+	building = "building"
+	checking = "checking"
 
-	// recordDownloaded in the record of an unfinished build says that the build itself
-	// downloaded the image, so it may delete it.
-	recordDownloaded = "downloaded"
-
+	pullTimeout      = 24 * time.Hour
+	tartTimeout      = 10 * time.Minute
 	provisionTimeout = 45 * time.Minute
 	checkTimeout     = 20 * time.Minute
 	cleanupTimeout   = 2 * time.Minute
@@ -70,7 +68,7 @@ type Request struct {
 
 func (r Request) validate() error {
 	switch {
-	case domain.ValidateInstanceName(r.Name) != nil || domain.ValidateInstanceName(r.Name+checkSuffix) != nil:
+	case domain.ValidateInstanceName(r.Name) != nil:
 		return fmt.Errorf("%w: %q is not a usable VM name", ErrInvalid, r.Name)
 	case !runnerVersionGrammar.MatchString(r.RunnerVersion):
 		return fmt.Errorf("%w: runner version %q is not like %s", ErrInvalid, r.RunnerVersion, DefaultRunnerVersion)
@@ -83,11 +81,8 @@ func (r Request) validate() error {
 // Builder holds this host's side of a build.
 type Builder struct {
 	Host Host
-	// Tart is the executable, TartHome the directory it keeps VMs and images in.
+	// Tart is the executable, TartHome the directory the finished image goes to.
 	Tart, TartHome string
-	// StateDir keeps the lock, the record of an unfinished build, the downloads and
-	// the logs.
-	StateDir string
 	// ReleaseDir is the verified fleet release the guest helper comes from.
 	ReleaseDir string
 	Client     *http.Client
@@ -105,11 +100,25 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if err := request.validate(); err != nil {
 		return err
 	}
-	runner := runnerDownload(request.RunnerVersion, request.RunnerSHA256)
-	building, checking := request.Name+buildSuffix, request.Name+checkSuffix
-
-	cached := exists(b.image.cachePath(b.TartHome))
-	missing := b.Host.missing(ctx, cached)
+	destination := filepath.Join(b.TartHome, "vms", request.Name)
+	if exists(destination) {
+		return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name", request.Name)
+	}
+	inputs := filepath.Join(b.home(), "inputs")
+	if err := os.MkdirAll(inputs, 0o700); err != nil {
+		return err
+	}
+	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
+	if err != nil {
+		return fmt.Errorf("another image build is running: %w", err)
+	}
+	defer func() { _ = lock.Close() }()
+	// What an interrupted build left takes the space the next one needs.
+	if err := b.discard(ctx); err != nil {
+		return err
+	}
+	image := b.image.cachePath(b.home())
+	missing := b.Host.missing(ctx, exists(image))
 	if err := autoupdate.VerifyNamedChecksum(filepath.Join(b.ReleaseDir, "SHA256SUMS"), b.ReleaseDir, HelperAsset); err != nil {
 		missing = append(missing, fmt.Sprintf("run fleet from an installed release (INSTALL.md); %s in %s: %v",
 			HelperAsset, b.ReleaseDir, err))
@@ -117,31 +126,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if len(missing) > 0 {
 		return errors.New("this host is not ready to build an image:\n  - " + strings.Join(missing, "\n  - "))
 	}
-	inputs := filepath.Join(b.StateDir, "inputs")
-	if err := os.MkdirAll(inputs, 0o700); err != nil {
-		return err
-	}
-	lock, err := filelock.TryAcquire(filepath.Join(b.StateDir, "build.lock"))
-	if err != nil {
-		return fmt.Errorf("another image build is running: %w", err)
-	}
-	defer func() { _ = lock.Close() }()
-
-	record := filepath.Join(b.StateDir, request.Name+".unfinished")
-	if b.vmExists(request.Name) {
-		body, err := os.ReadFile(record) // #nosec G304 -- validated name in the private state directory.
-		if err != nil {
-			return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name", request.Name)
-		}
-		// The name is given last, so an earlier run was stopped after it finished.
-		b.finish(ctx, request.Name, record, string(body) == recordDownloaded)
-		return nil
-	}
-	downloaded, err := b.resume(ctx, record, cached, building, checking)
-	if err != nil {
-		return err
-	}
-	log, err := os.OpenFile(filepath.Join(b.StateDir, request.Name+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- validated name in the private state directory.
+	log, err := os.OpenFile(filepath.Join(b.home(), "build.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- fixed name in the build's own directory.
 	if err != nil {
 		return err
 	}
@@ -150,11 +135,12 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	defer func() {
 		if err != nil {
 			err = errors.Join(fmt.Errorf("%w\nNothing was named %s. Run the same command to try again. Log: %s", err, request.Name, log.Name()),
-				b.discard(ctx, building, checking))
+				b.discard(ctx))
 		}
 	}()
 
 	b.step("Downloading the runner and tools")
+	runner := runnerDownload(request.RunnerVersion, request.RunnerSHA256)
 	for _, download := range []Download{runner, b.ccache} {
 		if err := fetch(ctx, b.Client, download, inputs); err != nil {
 			return err
@@ -165,19 +151,22 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	}
 
 	b.step("Downloading macOS and Xcode from " + b.image.Repository + " (65 GB the first time)")
-	if err := b.tart(ctx, "pull", b.image.reference()); err != nil {
+	if err := b.tart(ctx, pullTimeout, "pull", b.image.reference()); err != nil {
 		return err
 	}
-	b.step("Verifying the downloaded disk")
-	if err := verifyImage(ctx, b.image.cachePath(b.TartHome), b.image.Digest); err != nil {
-		return fmt.Errorf("%w\nThe downloaded image is damaged. Remove it with: tart delete %s", err, b.image.reference())
+	b.step("Verifying the download")
+	if err := verifyImage(ctx, image, b.image.Digest); err != nil {
+		if errors.Is(err, ErrChecksum) {
+			err = errors.Join(err, os.RemoveAll(image))
+		}
+		return err
 	}
 
-	b.step("Installing into " + building)
-	if err := b.tart(ctx, "clone", b.image.reference(), building); err != nil {
+	b.step("Installing into a VM")
+	if err := b.tart(ctx, tartTimeout, "clone", b.image.reference(), building); err != nil {
 		return err
 	}
-	if err := b.tart(ctx, "set", building, "--cpu", "4", "--memory", "8192"); err != nil {
+	if err := b.tart(ctx, tartTimeout, "set", building, "--cpu", "4", "--memory", "8192", "--random-mac"); err != nil {
 		return err
 	}
 	guest, err := b.boot(ctx, building, log, "--dir=inputs:"+inputs+":ro")
@@ -205,7 +194,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	// A job runs in a clone, so the check does too. It also keeps the image as it
 	// was sealed.
 	b.step("Checking a clone of the image")
-	if err := b.tart(ctx, "clone", building, checking); err != nil {
+	if err := b.tart(ctx, tartTimeout, "clone", building, checking); err != nil {
 		return err
 	}
 	clone, err := b.boot(ctx, checking, log)
@@ -217,76 +206,52 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		"PATH=" + guestbootstrap.RunnerToolchainPath("darwin"), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8",
 		"SIMULATOR=" + b.image.Simulator, "RUNNER_VERSION=" + request.RunnerVersion,
 		"CAPABILITY_FLAG=" + guestbootstrap.CapabilityFlag, "CAPABILITIES=" + strings.Join(Capabilities, ","),
+		"CAPABILITY_MISSING=" + strconv.Itoa(guestbootstrap.ExitCapabilityMissing),
 	}, "/bin/bash", "-c", checkScript); err != nil {
 		return fmt.Errorf("the image failed its check: %w", err)
 	}
 	clone.kill()
-	if err := b.tart(ctx, "delete", checking); err != nil {
+	if err := b.tart(ctx, tartTimeout, "delete", checking); err != nil {
 		return err
 	}
 
-	if err := b.tart(ctx, "rename", building, request.Name); err != nil {
+	// `tart rename` would replace a VM that took the name in the meantime. This fails.
+	if err := errors.Join(os.MkdirAll(filepath.Dir(destination), 0o700), os.Rename(b.vm(building), destination)); err != nil {
 		return err
 	}
-	b.finish(ctx, request.Name, record, downloaded)
+	b.step("Built " + request.Name)
+	for _, part := range []string{"cache", "inputs", "tmp", "vms"} {
+		if err := os.RemoveAll(filepath.Join(b.home(), part)); err != nil {
+			_, _ = fmt.Fprintf(b.Out, "could not free the space the build used: %v\n", err)
+		}
+	}
 	return nil
 }
 
-// finish gives back the disk space only the build needed. The image is complete by
-// then, so nothing here can fail the build.
-func (b Builder) finish(ctx context.Context, name, record string, downloaded bool) {
-	b.step("Built " + name)
-	if downloaded && exists(b.image.cachePath(b.TartHome)) {
-		if err := b.tart(ctx, "delete", b.image.reference()); err != nil {
-			_, _ = fmt.Fprintf(b.Out, "could not remove the download: %v\nRemove it with: tart delete %s\n", err, b.image.reference())
-		}
-	}
-	_ = os.RemoveAll(filepath.Join(b.StateDir, "inputs"))
-	_ = os.Remove(record)
-}
-
-// resume deletes what an interrupted build of the same name left behind, then
-// records that a build is under way. It reports whether the image download is this
-// build's own, across interruptions, and so this build's to delete.
-func (b Builder) resume(ctx context.Context, record string, cached bool, vms ...string) (downloaded bool, err error) {
-	switch body, err := os.ReadFile(record); { // #nosec G304 -- validated name in the private state directory.
-	case err == nil:
-		return string(body) == recordDownloaded, b.discard(ctx, vms...)
-	case !errors.Is(err, fs.ErrNotExist):
-		return false, err
-	}
-	for _, name := range vms {
-		if b.vmExists(name) {
-			return false, fmt.Errorf("a VM named %s exists and this command did not make it; rename or delete it first", name)
-		}
-	}
-	body := "cached"
-	if !cached {
-		body = recordDownloaded
-	}
-	return !cached, os.WriteFile(record, []byte(body), 0o600)
-}
-
-// discard deletes this build's own VMs. It outlives a cancelled build, because an
+// discard deletes the build's VMs. It outlives a cancelled build, because an
 // interrupted build must not leave 50 GB behind.
-func (b Builder) discard(ctx context.Context, vms ...string) error {
+func (b Builder) discard(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	var failed error
-	for _, name := range vms {
-		if !b.vmExists(name) {
+	for _, name := range []string{building, checking} {
+		if !exists(b.vm(name)) {
 			continue
 		}
 		// It fails for a VM that is not running, which is the usual case.
 		_ = b.quiet(ctx, "stop", name)
-		if err := b.tart(ctx, "delete", name); err != nil {
-			failed = errors.Join(failed, fmt.Errorf("could not delete %s: %w", name, err))
+		if err := b.tart(ctx, cleanupTimeout, "delete", name); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("could not delete %s: %w", b.vm(name), err))
 		}
 	}
 	return failed
 }
 
-func (b Builder) vmExists(name string) bool { return exists(filepath.Join(b.TartHome, "vms", name)) }
+// home is the build's own Tart home. It lies inside the operator's, so that the
+// finished image can leave it by a rename.
+func (b Builder) home() string { return filepath.Join(b.TartHome, "image-build") }
+
+func (b Builder) vm(name string) string { return filepath.Join(b.home(), "vms", name) }
 
 // exists counts a path that cannot be read as present: absence must be proven.
 func exists(path string) bool {
@@ -298,13 +263,15 @@ func (b Builder) step(text string) { _, _ = fmt.Fprintf(b.Out, "\n==> %s\n", tex
 
 func (b Builder) command(ctx context.Context, args ...string) *exec.Cmd {
 	command := exec.CommandContext(ctx, b.Tart, args...) // #nosec G204 G702 -- fixed verbs, validated names, no shell.
-	// Tart would otherwise make room by deleting images it was not asked about.
-	command.Env = append(os.Environ(), "TART_NO_AUTO_PRUNE=1", "TART_HOME="+b.TartHome)
+	// Tart would otherwise make room by deleting the image it is about to clone.
+	command.Env = append(os.Environ(), "TART_NO_AUTO_PRUNE=1", "TART_HOME="+b.home())
 	command.WaitDelay = 5 * time.Second
 	return command
 }
 
-func (b Builder) tart(ctx context.Context, args ...string) error {
+func (b Builder) tart(ctx context.Context, timeout time.Duration, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	command := b.command(ctx, args...)
 	command.Stdout, command.Stderr = b.Out, b.Out
 	if err := command.Run(); err != nil {
@@ -319,9 +286,7 @@ func (b Builder) quiet(ctx context.Context, args ...string) error {
 
 // script runs one guest script with its settings in the environment.
 func (b Builder) script(ctx context.Context, timeout time.Duration, vm string, environment []string, shell ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	return b.tart(ctx, append(append([]string{"exec", vm, "/usr/bin/env"}, environment...), shell...)...)
+	return b.tart(ctx, timeout, append(append([]string{"exec", vm, "/usr/bin/env"}, environment...), shell...)...)
 }
 
 // guest is a running VM. Its `tart run` process lives exactly as long as it does.
@@ -393,5 +358,5 @@ func copyFile(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(destination, body, 0o600) // #nosec G703 -- a fixed name in the private state directory.
+	return os.WriteFile(destination, body, 0o600) // #nosec G703 -- a fixed name in the build's own directory.
 }

@@ -190,12 +190,12 @@ func TestUpdatesAreStrictlyForwardOnly(t *testing.T) {
 		{left: "v2.1", right: "v2.0.9", want: 1},
 		{left: "v1.2.3-a", right: "v1.2.3+b", want: 0},
 	} {
-		got, err := compareVersions(test.left, test.right)
+		got, err := CompareVersions(test.left, test.right)
 		if err != nil || got != test.want {
 			t.Fatalf("compare %s %s = %d, %v", test.left, test.right, got, err)
 		}
 	}
-	if _, err := compareVersions("bad", "v1"); !errors.Is(err, ErrInvalidGeneration) {
+	if _, err := CompareVersions("bad", "v1"); !errors.Is(err, ErrInvalidGeneration) {
 		t.Fatalf("invalid current version error=%v", err)
 	}
 }

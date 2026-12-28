@@ -6,17 +6,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 
-	"github.com/vitalyiegorov/tart-runner-fleet/internal/hostpaths"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/imagebuild"
 )
 
 const imageUsage = "usage: fleet image build [--name NAME] [--runner-version X.Y.Z --runner-sha256 SHA256]"
 
 // runImage builds a macOS base image (ADR 0109). It reads no fleet state and asks
-// the daemon nothing: it makes VMs under names the fleet does not own.
+// the daemon nothing: it works in a Tart home of its own.
 func runImage(ctx context.Context, args []string, stdout, stderr io.Writer, deps dependencies) int {
 	if len(args) == 0 || args[0] != "build" {
 		fmt.Fprintln(stderr, imageUsage)
@@ -55,7 +53,7 @@ Name it in the node's configuration, under macosBurst:
 
 // buildImage is the production wiring of the build.
 func buildImage(ctx context.Context, request imagebuild.Request, out io.Writer) error {
-	builder, err := imagebuild.ForThisHost(filepath.Join(hostpaths.Default().Root, "image-build"), out)
+	builder, err := imagebuild.ForThisHost(out)
 	if err != nil {
 		return err
 	}
