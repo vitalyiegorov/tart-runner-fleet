@@ -9,6 +9,7 @@ package setup
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,15 +60,23 @@ type record struct {
 	Node     string `json:"node"`
 	ClientID string `json:"clientId"`
 	Slug     string `json:"slug"`
-	// BuiltImage says that the base image is setup's to delete.
-	BuiltImage bool `json:"builtImage"`
+	// Building says that setup has started an image build, so what builds leave is its own.
+	Building bool `json:"building"`
 }
 
 // scaleSet names one of this node's scale sets.
 func (r record) scaleSet(label string) string { return r.Node + "-" + label }
 
-// guestName is what the daemon calls the VMs of the two shapes.
-var guestName = regexp.MustCompile("^trf-(" + builderLabel + "|" + compactLabel + ")-[0-9a-f]{16}$")
+// own gives a name on this Mac the random end of the node's own name, so that a VM of
+// that name can only be this node's.
+func (r record) own(name string) string {
+	return name + "-" + r.Node[strings.LastIndex(r.Node, "-")+1:]
+}
+
+// owns says whether a VM is this node's image or one of the daemon's guests.
+func (r record) owns(vm string) bool {
+	return vm == r.own(imageName) || strings.HasPrefix(vm, "trf-"+r.own(builderLabel)+"-") || strings.HasPrefix(vm, "trf-"+r.own(compactLabel)+"-")
+}
 
 // Setup is one Mac and everything setup may touch on it.
 type Setup struct {
@@ -148,7 +157,8 @@ func (s Setup) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := nodeConfig(shapes, *r, installation, repositories, s.state(keyFile))
+	base := cmp.Or(image, r.own(imageName))
+	cfg, err := nodeConfig(shapes, *r, installation, repositories, base, s.state(keyFile))
 	if err != nil {
 		return fmt.Errorf("the configuration for this Mac: %w", err)
 	}
@@ -156,14 +166,13 @@ func (s Setup) Run(ctx context.Context) error {
 	if err := s.confirm(ctx, startWord, "setup is not finished; run it again to go on, or undo it with:\n  "+s.uninstall()); err != nil {
 		return err
 	}
-	if !image {
+	if image == "" {
 		s.say("\nThat was the last question. The macOS image comes first: a 65 GB download, then about ten minutes.\n")
-		if err := s.BuildImage(ctx, imageName); err != nil {
+		r.Building = true
+		if err := s.write(*r); err != nil {
 			return err
 		}
-		// Only now is the image of this name setup's own.
-		r.BuiltImage = true
-		if err := s.write(*r); err != nil {
+		if err := s.BuildImage(ctx, base); err != nil {
 			return err
 		}
 	}
@@ -218,24 +227,32 @@ func (s Setup) fleet() string {
 	return ""
 }
 
-// check proves that this Mac can be a node before anything is created.
-func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error) {
+// check proves that this Mac can be a node before anything is created. It names the
+// image to use, or none when setup must build it.
+func (s Setup) check(ctx context.Context, r *record) (Machine, size, string, error) {
 	var missing []string
 	machine, err := s.Machine(ctx)
 	if err != nil {
-		return machine, size{}, false, fmt.Errorf("this Mac cannot be measured: %w", err)
+		return machine, size{}, "", fmt.Errorf("this Mac cannot be measured: %w", err)
 	}
 	shapes, err := fit(machine)
 	if err != nil {
 		missing = append(missing, err.Error())
 	}
 	vms, vmsErr := s.VMs(ctx)
-	image := false
+	image := ""
 	for _, vm := range vms {
-		image = image || vm.Name == imageName
+		ours := r != nil && r.owns(vm.Name)
+		switch {
+		case strings.HasPrefix(vm.Name, "trf-") && !ours:
+			missing = append(missing, "the VM "+vm.Name+" belongs to another fleet, and the service starts no job beside it; delete it with `tart delete`")
+		case vm.Name == imageName && image == "" || ours && vm.Name == r.own(imageName):
+			image = vm.Name
+		}
 	}
-	missing = append(missing, s.Missing(ctx, !image)...)
-	if image && machine.FreeGB < shapes.freeDiskGB {
+	// An interrupted build holds space that only the next one can free and count.
+	missing = append(missing, s.Missing(ctx, image == "" && (r == nil || !r.Building))...)
+	if image != "" && machine.FreeGB < shapes.freeDiskGB {
 		missing = append(missing, fmt.Sprintf("%d GB of free disk space is required to start a VM; this Mac has %d GB", shapes.freeDiskGB, machine.FreeGB))
 	}
 	if vmsErr != nil && len(missing) == 0 {
@@ -288,7 +305,7 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 	}
 	r.ClientID, r.Slug = app.ClientID, app.Slug
 	// The key goes first: a record without its key could not be continued.
-	err = writePrivate(s.state(keyFile), []byte(app.Key+"\n"))
+	err = autoupdate.AtomicWrite(s.state(keyFile), []byte(app.Key+"\n"), 0o600)
 	if err == nil {
 		err = s.write(r)
 	}
@@ -299,7 +316,7 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 }
 
 // describe says what the operator is about to turn on.
-func (s Setup) describe(r record, machine Machine, shapes size, repositories []repository, image bool) {
+func (s Setup) describe(r record, machine Machine, shapes size, repositories []repository, image string) {
 	s.say("\nThis Mac (%d cores, %d GB) will run GitHub Actions jobs for:\n", machine.CPU, machine.MemoryGB)
 	public := false
 	for _, repository := range repositories {
@@ -322,7 +339,7 @@ func (s Setup) describe(r record, machine Machine, shapes size, repositories []r
 	for _, shape := range []shape{shapes.builder, shapes.compact} {
 		s.say("  %-14s %d cores, %d GB, up to %d at once\n", shape.label, shape.cpu, shape.memoryGB, shape.n)
 	}
-	if image {
+	if image == imageName {
 		s.say("They start from %s, a VM that is already on this Mac.\n", imageName)
 	}
 	s.say("From then on the service registers runners at GitHub and creates and deletes its own VMs, without\n" +
@@ -342,7 +359,7 @@ func (s Setup) provision(ctx context.Context, cfg config.Config) error {
 	if err := config.Encode(&body, result.Config); err != nil {
 		return err
 	}
-	return writePrivate(s.Layout.ConfigPath, body.Bytes())
+	return autoupdate.AtomicWrite(s.Layout.ConfigPath, body.Bytes(), 0o600)
 }
 
 // finish gives the operator a first workflow.
@@ -427,8 +444,10 @@ func (s Setup) Remove(ctx context.Context) error {
 			return fmt.Errorf("delete the VM %s: %w", name, err)
 		}
 	}
-	if err := s.CleanBuild(ctx); err != nil {
-		return fmt.Errorf("what the image build left: %w", err)
+	if r.Building {
+		if err := s.CleanBuild(ctx); err != nil {
+			return fmt.Errorf("what the image build left: %w", err)
+		}
 	}
 	if err := os.RemoveAll(s.Layout.Root); err != nil {
 		return fmt.Errorf("everything else is gone; delete %s yourself: %w", s.Layout.Root, err)
@@ -454,7 +473,7 @@ func (s Setup) leftovers(ctx context.Context, r record) ([]string, error) {
 	}
 	var names []string
 	for _, vm := range vms {
-		if !guestName.MatchString(vm.Name) && (vm.Name != imageName || !r.BuiltImage) {
+		if !r.owns(vm.Name) {
 			continue
 		}
 		if vm.Power != domain.InstancePowerStopped {
@@ -637,24 +656,7 @@ func (s Setup) read() (*record, error) {
 
 func (s Setup) write(r record) error {
 	body, _ := json.Marshal(r) // strings and booleans always encode
-	return writePrivate(s.state(recordFile), body)
-}
-
-// writePrivate replaces a file in one step. Nobody else can read it at any moment.
-func writePrivate(path string, body []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".setup-*") // created with mode 0600
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(body)
-	err = errors.Join(err, file.Sync(), file.Close())
-	if err == nil {
-		err = os.Rename(file.Name(), path)
-	}
-	if err != nil {
-		return errors.Join(err, os.Remove(file.Name()))
-	}
-	return nil
+	return autoupdate.AtomicWrite(s.state(recordFile), body, 0o600)
 }
 
 // exists counts a path that cannot be read as present: absence must be proven.

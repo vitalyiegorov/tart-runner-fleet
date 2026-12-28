@@ -75,7 +75,7 @@ func TestLocalHostConstructionAndCurrentFailClosed(t *testing.T) {
 func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	host, command, _, candidate, canonical := hostFixture(t)
 	command.launchPrint = "missing"
-	command.fail = map[string]error{"launchctl print": errors.New("not loaded")}
+	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
 	if err := os.RemoveAll(host.launchAgentsDir); err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +97,12 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 		t.Fatalf("left %v, %v", left, err)
 	}
 	// The updater goes first, so that it cannot start what is being stopped.
-	if len(command.calls) != 6 || !strings.HasSuffix(command.calls[2], ".updater") || !strings.HasSuffix(command.calls[4], ".authority") {
+	if len(command.calls) != 7 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[5], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
+	}
+	command.fail = map[string]error{"launchctl print": errors.New("no such domain")}
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Fatalf("services were reported removed without launchd's word: %v", err)
 	}
 	command.fail = nil // launchd still knows the service
 	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "did not stop") {
@@ -110,7 +114,7 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if err := host.Remove(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	command.fail = map[string]error{"launchctl print": errors.New("not loaded")}
+	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
 	if err := os.MkdirAll(filepath.Join(canonical, "in the way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -751,7 +755,7 @@ func TestAtomicWriteRejectsInvalidParents(t *testing.T) {
 	if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWrite(filepath.Join(parent, "child"), []byte("x"), 0o600); err == nil {
+	if err := AtomicWrite(filepath.Join(parent, "child"), []byte("x"), 0o600); err == nil {
 		t.Fatal("invalid parent accepted")
 	}
 }

@@ -52,8 +52,8 @@ main() {
   # The directory may be older than this run, or half of a manual installation.
   (cd "$release" && grep '  fleet$' SHA256SUMS | shasum -a 256 -c - >/dev/null) ||
     fail "$release is damaged. Delete it and run this again."
-  # The first link; from now on updates move it.
-  ln -sfn "$release" "$ROOT/current"
+  # The first link, which uninstall needs. Updates move it.
+  [ -e "$ROOT/current" ] || ln -sfn "$release" "$ROOT/current"
   # The script itself arrives on standard input, so the questions need the terminal.
   (: </dev/tty) 2>/dev/null || fail "Setup asks questions. Open Terminal and run: \"$release/fleet\" setup"
   exec "$release/fleet" setup </dev/tty

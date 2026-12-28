@@ -178,7 +178,7 @@ func stageChecksumManifest(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(destination, body, 0o600)
+	return AtomicWrite(destination, body, 0o600)
 }
 
 func verifyReleaseIdentity(dir, version string) error {

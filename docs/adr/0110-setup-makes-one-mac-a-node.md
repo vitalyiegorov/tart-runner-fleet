@@ -26,7 +26,7 @@ Setup connects packages that exist: the image build, scale-set provisioning, the
 its updater. `fleet uninstall` is its inverse.
 
 **Setup knows its own installation by a record.** `state/setup.json` says what setup created: the
-scope, the App, the name of this node at GitHub, and whether it built the image. It holds no
+scope, the App, the name of this node at GitHub, and whether it started an image build. It holds no
 secret. Without the record, a configuration, a database or a LaunchAgent on this account is
 somebody else's, and neither command changes anything. The same holds when the configuration names
 another session owner than the record. A controller that answers on the health
@@ -60,11 +60,12 @@ are the same on every Mac, so a workflow does not depend on the hardware.
 **A node without a login still updates.** If `gh` fails, the updater reads the public release with
 `curl`. The checks after the download are the same.
 
-**Uninstall ends what it started, and only that.** It recognizes the exact names the daemon and
-setup give to VMs and scale sets. It stops while such a VM runs or cannot be read, and while GitHub
+**Uninstall ends what it started, and only that.** The random end of the
+node's name is in the names of its scale sets, its VM profiles and the image it built, so a name proves
+whose they are. It stops while such a VM runs or cannot be read, and while GitHub
 has jobs for this Mac. It stops the service, takes the authority lock, looks at both again, and then
-deletes this node's scale sets, the App's installation, its stopped VMs, the image if setup built
-it, what image builds left, and the installation directory. GitHub lets only a person delete an App,
+deletes this node's scale sets, the App's installation, its stopped VMs, its
+image, what its image build left, and the installation directory. GitHub lets only a person delete an App,
 so it opens that page.
 
 ### Invariant

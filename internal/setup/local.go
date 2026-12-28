@@ -80,7 +80,8 @@ func measure(ctx context.Context, command autoupdate.Command, directory string) 
 	if err := syscall.Statfs(directory, &volume); err != nil {
 		return Machine{}, err
 	}
-	gigabytes := func(blocks uint64) int { return int(blocks * uint64(volume.Bsize) / 1_000_000_000) } // #nosec G115 -- a disk is smaller than an exabyte.
+	// In binary units, like the daemon's own floor.
+	gigabytes := func(blocks uint64) int { return int(blocks * uint64(volume.Bsize) >> 30) } // #nosec G115 -- a disk is smaller than an exabyte.
 	return Machine{CPU: cpu, MemoryGB: int(memory >> 30), DiskGB: gigabytes(volume.Blocks), FreeGB: gigabytes(volume.Bavail)}, nil
 }
 
