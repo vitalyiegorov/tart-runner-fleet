@@ -19,7 +19,7 @@ import (
 
 // runReader reads one run at GitHub.
 type runReader interface {
-	LostJobs(ctx context.Context, repo githubscaleset.Repository, runID int64) (map[string]bool, error)
+	LostJobs(ctx context.Context, repo githubscaleset.Repository, runID int64) (map[string]time.Time, error)
 }
 
 type lostJobs struct {
@@ -90,7 +90,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 	}
 	defer key.Destroy()
 	readers := map[string]runReader{}
-	lost := map[string]map[string]bool{}
+	lost := map[string]map[string]time.Time{}
 	for _, job := range failed.Jobs {
 		scope, served := scopeOf(cfg, job.Repo)
 		if !served {
@@ -119,11 +119,12 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 			lost[run] = names
 		}
-		gone, checked := lost[run][job.Instance]
+		gaveUp, checked := lost[run][job.Instance]
 		switch {
-		case !checked, !gone && job.Instance == "" && job.Result == "unknown":
+		case !checked, gaveUp.IsZero() && job.Instance == "" && job.Result == "unknown":
 			report.Unchecked++
-		case gone:
+		case gaveUp.After(failed.Since):
+			job.EndedAt = gaveUp
 			entry := lostJob{FailedJob: job, Cause: job.Drain, FleetCaused: job.Drain != "occupancy_budget"}
 			if job.Instance == "" {
 				entry.Cause = "never_started"

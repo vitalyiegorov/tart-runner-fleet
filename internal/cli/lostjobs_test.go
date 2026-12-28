@@ -15,12 +15,12 @@ import (
 )
 
 type fakeRuns struct {
-	lost  map[int64]map[string]bool
+	lost  map[int64]map[string]time.Time
 	err   error
 	reads *int
 }
 
-func (r fakeRuns) LostJobs(_ context.Context, _ githubscaleset.Repository, run int64) (map[string]bool, error) {
+func (r fakeRuns) LostJobs(_ context.Context, _ githubscaleset.Repository, run int64) (map[string]time.Time, error) {
 	*r.reads++
 	if r.err != nil {
 		return nil, r.err
@@ -36,7 +36,7 @@ var lostJobsEnd = time.Date(2026, 12, 28, 7, 17, 20, 0, time.UTC)
 func lostJobsDeps(t *testing.T, runs fakeRuns, failed ...adminapi.FailedJob) dependencies {
 	configuration := encodedFleetConfig(t)
 	for index := range failed {
-		failed[index].EndedAt = lostJobsEnd
+		failed[index].EndedAt = lostJobsEnd.Add(time.Minute) // the node hears of it later
 		if failed[index].Repo == "" {
 			failed[index].Repo = "owner/repo"
 		}
@@ -64,11 +64,12 @@ func runLost(deps dependencies, args ...string) (string, int) {
 
 func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 	reads := 0
-	deps := lostJobsDeps(t, fakeRuns{reads: &reads, lost: map[int64]map[string]bool{
-		1: {"trf-died": true, "trf-frozen": true}, 2: {"trf-too-long": true}, 3: {"": false, "trf-fine": false}, 6: {"": true}}},
+	deps := lostJobsDeps(t, fakeRuns{reads: &reads, lost: map[int64]map[string]time.Time{
+		1: {"trf-died": lostJobsEnd, "trf-frozen": lostJobsEnd}, 2: {"trf-too-long": lostJobsEnd, "trf-long-ago": lostJobsEnd.Add(-400 * time.Hour)}, 3: {"": {}, "trf-fine": {}}, 6: {"": lostJobsEnd}}},
 		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery"},
 		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "event"},
 		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget"},
+		adminapi.FailedJob{RunID: 2, Job: "ended before the window", Result: "failed", Instance: "trf-long-ago"},
 		adminapi.FailedJob{RunID: 3, Job: "red test", Result: "failed", Instance: "trf-fine", Drain: "stopped_recovery"},
 		adminapi.FailedJob{RunID: 4, Job: "deleted run", Result: "failed", Instance: "trf-x"},
 		adminapi.FailedJob{RunID: 5, Job: "other repository", Repo: "owner/repo-two", Result: "failed", Instance: "trf-y"},

@@ -25,15 +25,15 @@ func NewRunReader(c GitHubAppAdminConfig) (*Observer, error) {
 	return NewObserver(ObserverConfig{BaseURL: base, HTTP: http.DefaultClient, Tokens: tokens})
 }
 
-// LostJobs says for each runner of a run, over all its attempts, whether GitHub gave
-// up on its job: it ended the job while the runner still had steps to report. Such a
+// LostJobs says for each runner of a run, over all its attempts, when GitHub gave up
+// on its job, or the zero time if it did not. GitHub gave up if it ended the job while the runner still had steps to report. Such a
 // step stays unfinished, or ends after the job did when the runner comes back and
 // uploads what it has. A runner that died at once reported no step at all. The
 // minute allows for the clocks of GitHub and the runner. The empty name stands for
 // the jobs that no runner took in time. A runner whose job has not ended is left out.
 //
 // The report is optional work, so it stops at the reserve that CompletedRuns keeps.
-func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (map[string]bool, error) {
+func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (map[string]time.Time, error) {
 	if o.budget.Scarce() {
 		return nil, errors.New("almost all requests of this hour are used, try again later")
 	}
@@ -48,7 +48,7 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			} `json:"steps"`
 		} `json:"jobs"`
 	}
-	lost := map[string]bool{"": false}
+	lost := map[string]time.Time{"": {}}
 	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?filter=all&per_page=100", url.PathEscape(repo.Owner),
 		url.PathEscape(repo.Name), runID)
 	defer clear(o.cache) // a run is read once, and a report covers hundreds
@@ -64,7 +64,11 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			for _, step := range job.Steps {
 				silent = silent || step.CompletedAt.IsZero() || step.CompletedAt.After(job.CompletedAt.Add(time.Minute))
 			}
-			lost[job.RunnerName] = lost[job.RunnerName] || silent
+			if silent {
+				lost[job.RunnerName] = job.CompletedAt
+			} else if _, known := lost[job.RunnerName]; !known {
+				lost[job.RunnerName] = time.Time{}
+			}
 		}
 		page.Jobs = nil
 	})

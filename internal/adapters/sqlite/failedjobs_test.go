@@ -46,7 +46,7 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 	}
 	for runner, phase := range map[string]int{"trf-a": operations.DrainPhaseStoppedRecovery, "trf-b": operations.DrainPhaseEvent,
 		"trf-d": 0, "trf-e": 0} {
-		state := operations.StateDeleted
+		state := operations.StateDraining
 		if runner == "trf-d" {
 			state = operations.StateRunning
 		}

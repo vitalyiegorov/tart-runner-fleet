@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // The jobs are shaped like those of 2026-12-28 on the owner's nodes. GitHub's own
@@ -37,15 +38,16 @@ func TestLostJobsAreTheOnesGitHubStoppedWaitingFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"": false, "trf-gone": true, "trf-came-back": true, "trf-died-at-once": true,
-		"trf-tests-failed": false, "trf-cancelled-before-a-step": false}; !maps.Equal(lost, want) {
+	noon := time.Date(2026, 12, 28, 12, 33, 22, 0, time.UTC)
+	if want := map[string]time.Time{"": {}, "trf-gone": time.Date(2026, 12, 28, 7, 17, 20, 0, time.UTC), "trf-came-back": noon,
+		"trf-died-at-once": noon, "trf-tests-failed": {}, "trf-cancelled-before-a-step": {}}; !maps.Equal(lost, want) {
 		t.Fatalf("lost jobs = %v, want %v", lost, want)
 	}
 	if asked != "/repos/acme/app/actions/runs/42/jobs?filter=all&per_page=100" {
 		t.Fatalf("asked %s", asked)
 	}
 	waited = `,{"runner_name":null,"conclusion":"cancelled","created_at":"2026-12-27T12:33:22Z","completed_at":"2026-12-28T12:33:21Z","steps":[]}`
-	if lost, err := observer.LostJobs(context.Background(), Repository{Owner: "acme", Name: "app"}, 42); err != nil || !lost[""] {
+	if lost, err := observer.LostJobs(context.Background(), Repository{Owner: "acme", Name: "app"}, 42); err != nil || lost[""].IsZero() {
 		t.Fatalf("a job that waited for a day: %v, %v", lost, err)
 	}
 	status = http.StatusNotFound

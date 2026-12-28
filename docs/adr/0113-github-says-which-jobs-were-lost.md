@@ -47,7 +47,7 @@ A job that GitHub cancelled after 24 hours without a runner is listed as `never_
 
 ## Consequences
 
-The report takes about a quarter of a second for each run with a failed job. It stops when the
+The report takes a second or two for each run with a failed job. It stops when the
 installation's requests for the hour are nearly used up, because the fleet needs them to read its queue.
 
 A job that GitHub does not list or has not ended yet, or whose runner this node never learned, is counted
