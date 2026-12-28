@@ -523,7 +523,7 @@ declaration that was true until someone rebuilt the image.
 
 | `code` | Meaning | Action |
 | --- | --- | --- |
-| `bootstrap:guest_capability_missing` | The image answered, and it does not provide something a scale set requires. | Rebuild the base with `fleet image build` ([`BASE_IMAGE.md`](BASE_IMAGE.md)) or the seal step of [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), or stop advertising the label. The guest names the missing capability on the helper's standard error inside the guest; the scale set's own `requiresCapabilities` names the candidate set. |
+| `bootstrap:guest_capability_missing` | The image answered, and it does not provide something a scale set requires. | Rebuild the base with `fleet image build`, whose image has no Android SDK ([`BASE_IMAGE.md`](BASE_IMAGE.md)), or the seal step of [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), or stop advertising the label. The guest names the missing capability on the helper's standard error inside the guest; the scale set's own `requiresCapabilities` names the candidate set. |
 | `bootstrap:guest_capability_unverifiable` | The image could not answer: the manifest is absent, unparsable, empty, or a schema this release does not read. | Re-seal the image with a manifest. An image that cannot answer is failed closed on purpose — treating silence as consent would catch nothing. |
 
 ### macOS VM quota exhaustion (`host_quota`)
