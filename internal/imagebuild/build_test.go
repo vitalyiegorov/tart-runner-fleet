@@ -91,6 +91,9 @@ type world struct{ root string }
 // home is the build's own Tart home.
 const home = "tart/image-build"
 
+// building is a VM that an earlier build left.
+const building = "building-1"
+
 func newWorld(root string) world { return world{root: root} }
 
 func (w world) path(parts ...string) string {
@@ -176,6 +179,9 @@ func (w world) assertBuilt(t *testing.T) {
 	}
 	if got := w.read("tart/vms/" + testImageName + "/disk"); got != "image+provisioned+halted" {
 		t.Fatalf("image content: %q", got)
+	}
+	if !exists(w.path("checked")) {
+		t.Fatal("the image has its name without a passed check")
 	}
 	if got := w.names(home); !slices.Equal(got, []string{"build.lock", "build.log"}) {
 		t.Fatalf("the build kept %q", got)
@@ -266,6 +272,9 @@ func TestBuildSurvivesEveryInterruption(t *testing.T) {
 				if exists(w.path("tart/vms", testImageName)) {
 					if got := w.read("tart/vms/" + testImageName + "/disk"); got != "image+provisioned+halted" {
 						t.Fatalf("a half-built image has the final name: %q", got)
+					}
+					if !exists(w.path("checked")) {
+						t.Fatal("an unchecked image has the final name")
 					}
 				} else if err == nil {
 					t.Fatal("the build reported success without an image")
@@ -389,7 +398,7 @@ func TestBuildLeavesVMsItDidNotMakeAlone(t *testing.T) {
 		t.Run(fmt.Sprintf("late %t", late), func(t *testing.T) {
 			t.Parallel()
 			w := arrange(t, "fail", 0)
-			for _, name := range []string{building, checking} {
+			for _, name := range []string{building, "checking-1"} {
 				own(t, w, name)
 			}
 			builder := w.builder()
@@ -401,7 +410,7 @@ func TestBuildLeavesVMsItDidNotMakeAlone(t *testing.T) {
 			if err := builder.Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), testImageName) {
 				t.Fatalf("got %v", err)
 			}
-			for _, name := range []string{testImageName, building, checking} {
+			for _, name := range []string{testImageName, building, "checking-1"} {
 				if got := w.read("tart/vms/" + name + "/disk"); got != "someone else's" {
 					t.Fatalf("%s was changed: %q", name, got)
 				}
@@ -416,6 +425,7 @@ func TestSpaceIsMeasuredAfterTheLeftoversAreGone(t *testing.T) {
 	t.Parallel()
 	w := arrange(t, "fail", 0)
 	_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
+	w.write(t, home+"/vms/.DS_Store", "")
 	builder := w.builder()
 	builder.Host.FreeBytes = func() (uint64, error) {
 		if exists(w.path(home, "vms", building)) {
@@ -593,6 +603,10 @@ func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 	for name, spoil := range map[string]func(*testing.T, world){
 		"a file": func(t *testing.T, w world) { w.write(t, home, "") },
 		"a link": func(_ *testing.T, w world) { _ = os.Symlink(w.path("tart"), w.path(home)) },
+		"linked VMs": func(_ *testing.T, w world) {
+			_ = os.Mkdir(w.path(home), 0o700)
+			_ = os.Symlink(w.path("tart/vms"), w.path(home, "vms"))
+		},
 		"a VM that cannot be deleted": func(t *testing.T, w world) {
 			_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
 			w.write(t, home+"/vms/"+building+"/config.json", "{}")
@@ -626,6 +640,29 @@ func TestDefaultInputsArePinned(t *testing.T) {
 	request := Request{Name: "base", RunnerVersion: DefaultRunnerVersion, RunnerSHA256: DefaultRunnerSHA256}
 	if err := request.validate(); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestThisHostAnswersForItself(t *testing.T) {
+	bin, tartHome := t.TempDir(), t.TempDir()
+	if err := os.Symlink(fakeTartScript, filepath.Join(bin, "tart")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("TART_HOME", tartHome)
+	builder, err := ForThisHost(io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version, err := builder.Host.TartVersion(context.Background()); err != nil || version != minimumTartVersion {
+		t.Errorf("Tart version %q, error %v", version, err)
+	}
+	if free, err := builder.Host.FreeBytes(); err != nil || free == 0 {
+		t.Errorf("free %d, error %v", free, err)
+	}
+	t.Setenv("TART_HOME", "relative")
+	if _, err := ForThisHost(io.Discard); err == nil {
+		t.Error("a build would delete VMs below the working directory")
 	}
 }
 
@@ -674,6 +711,10 @@ func pullImage(w world) {
 // stops being "running" the instant the process dies, as with the real one.
 func fakeTart(root string, args []string) int {
 	w := newWorld(root)
+	if args[0] == "--version" {
+		fmt.Println(minimumTartVersion)
+		return 0
+	}
 	mode, failAt, _ := strings.Cut(w.read("fault"), " ")
 	vm := func(name string) string { return w.path(home, "vms", name) }
 	fail := func(text string) int { fmt.Fprintln(os.Stderr, text); return 1 }
@@ -706,7 +747,10 @@ func fakeTart(root string, args []string) int {
 			time.Sleep(time.Minute)
 		case "kill":
 			w.awaitKill()
-			return 1
+			if args[0] != "clone" {
+				return 1
+			}
+			// A clone that outlives its build finishes while the next build runs.
 		case "kill-after":
 			if args[0] == "run" {
 				_ = os.WriteFile(w.path("reached"), nil, 0o600)
@@ -780,6 +824,7 @@ func fakeTart(root string, args []string) int {
 				return fail("checked " + string(body))
 			}
 			fmt.Println("check output")
+			_ = os.WriteFile(w.path("checked"), nil, 0o600)
 		default:
 			note("+halted")
 			_ = os.WriteFile(filepath.Join(vm(args[1]), "halt"), nil, 0o600)

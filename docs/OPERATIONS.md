@@ -533,7 +533,8 @@ sometimes fails to release a slot after a clean `tart stop`
 (cirruslabs/tart#1217, #967). The tart adapter reports this as error kind
 `host_quota` ("exceeds the system limit") and fails closed instead of
 retrying. Operator response: verify no macOS VM is actually running
-(`tart list`), then reboot the host — a reboot is the only known way to
+(`tart list`, and `pgrep -fl "fleet image build"`, whose VM `tart list` does not
+show and which only needs waiting for), then reboot the host — a reboot is the only known way to
 clear a leaked quota slot. Do not raise `maxActive` or retry admission
 until the reboot completes.
 

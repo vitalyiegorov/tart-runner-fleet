@@ -3,6 +3,7 @@ package imagebuild
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -29,13 +30,18 @@ func ForThisHost(out io.Writer) (Builder, error) {
 		return Builder{}, err
 	}
 	home := tart.TartHome()
+	if !filepath.IsAbs(home) {
+		return Builder{}, fmt.Errorf("the Tart directory %q is not an absolute path; set HOME or TART_HOME", home)
+	}
 	own := filepath.Join(home, buildHome)
 	return Builder{
 		Host: Host{
 			Platform:     runtime.GOOS + "/" + runtime.GOARCH,
 			MacOSVersion: app.HostProductVersion,
 			TartVersion:  tartVersion,
-			FreeBytes:    func() (uint64, error) { return freeBytes(home, defaultImage.cachePath(own), filepath.Join(own, "tmp")) },
+			FreeBytes: func() (uint64, error) {
+				return freeBytes(home, defaultImage.cachePath(own), defaultImage.partialPath(own))
+			},
 		},
 		Tart: "tart", TartHome: home, ReleaseDir: filepath.Dir(executable),
 		Client: &http.Client{Timeout: 30 * time.Minute}, Out: out,
@@ -44,6 +50,8 @@ func ForThisHost(out io.Writer) (Builder, error) {
 }
 
 func tartVersion(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	output, err := exec.CommandContext(ctx, "tart", "--version").Output()
 	return strings.TrimSpace(string(output)), err
 }

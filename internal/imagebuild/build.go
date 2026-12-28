@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
@@ -39,8 +40,6 @@ const (
 	HelperAsset = "tart-runner-fleet-bootstrap-darwin-arm64"
 
 	buildHome = "image-build"
-	building  = "building"
-	checking  = "checking"
 
 	pullTimeout      = 24 * time.Hour
 	tartTimeout      = 10 * time.Minute
@@ -107,14 +106,20 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if exists(destination) {
 		return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name.\nIf no build is running, %s can be deleted", request.Name, b.home())
 	}
-	inputs := filepath.Join(b.home(), "inputs")
-	if err := os.MkdirAll(inputs, 0o700); err != nil {
+	// The build deletes the VMs in its own directory, so that must not be a link to
+	// others, and it renames one out of it, which works only within a volume.
+	vms := filepath.Dir(destination)
+	if err := errors.Join(os.MkdirAll(vms, 0o700), os.MkdirAll(b.vm(""), 0o700)); err != nil {
 		return err
 	}
-	// The build deletes what is in here and renames out of it, so it must be the
-	// directory itself and on the same volume.
-	if info, err := os.Lstat(b.home()); err != nil || !info.IsDir() {
-		return errors.Join(fmt.Errorf("%s must be a directory, not a link", b.home()), err)
+	for _, own := range []string{b.home(), b.vm("")} {
+		var target, stat syscall.Stat_t
+		if err := errors.Join(syscall.Stat(vms, &target), syscall.Lstat(own, &stat)); err != nil {
+			return err
+		}
+		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != target.Dev {
+			return fmt.Errorf("%s must be a directory on the same volume as %s, not a link", own, vms)
+		}
 	}
 	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
 	if err != nil {
@@ -133,6 +138,10 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	}
 	if len(missing) > 0 {
 		return errors.New("this host is not ready to build an image:\n  - " + strings.Join(missing, "\n  - "))
+	}
+	inputs := filepath.Join(b.home(), "inputs")
+	if err := os.MkdirAll(inputs, 0o700); err != nil {
+		return err
 	}
 	log, err := os.OpenFile(filepath.Join(b.home(), "build.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- fixed name in the build's own directory.
 	if err != nil {
@@ -169,6 +178,9 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		return err
 	}
 
+	// A Tart command can outlive a build that was killed. With names of its own, this
+	// build cannot publish what such a command still writes.
+	building, checking := fmt.Sprintf("building-%d", os.Getpid()), fmt.Sprintf("checking-%d", os.Getpid())
 	b.step("Installing into a VM")
 	if err := b.tart(ctx, tartTimeout, "clone", b.image.reference(), building); err != nil {
 		return err
@@ -220,7 +232,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	clone.kill()
 
 	// `tart rename` would replace a VM that took the name in the meantime. This fails.
-	if err := errors.Join(os.MkdirAll(filepath.Dir(destination), 0o700), os.Rename(b.vm(building), destination)); err != nil {
+	if err := os.Rename(b.vm(building), destination); err != nil {
 		return err
 	}
 	b.step("Built " + request.Name)
@@ -237,10 +249,15 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 func (b Builder) discard(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	for _, name := range []string{building, checking} {
-		if !exists(b.vm(name)) {
+	vms, err := os.ReadDir(b.vm(""))
+	if err != nil {
+		return err
+	}
+	for _, vm := range vms {
+		if !vm.IsDir() {
 			continue
 		}
+		name := vm.Name()
 		// It fails for a VM that is not running, which is the usual case.
 		_ = b.quiet(ctx, "stop", name)
 		// Tart refuses to delete a VM that still runs. It also refuses what is left of
@@ -248,8 +265,11 @@ func (b Builder) discard(ctx context.Context) error {
 		if err := b.tart(ctx, cleanupTimeout, "delete", name); err != nil && exists(filepath.Join(b.vm(name), "config.json")) {
 			return fmt.Errorf("could not delete %s: %w", b.vm(name), err)
 		}
+		if err := os.RemoveAll(b.vm(name)); err != nil {
+			return err
+		}
 	}
-	return os.RemoveAll(filepath.Join(b.home(), "vms"))
+	return nil
 }
 
 // home is the build's own Tart home. It lies inside the operator's, so that the

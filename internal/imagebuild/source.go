@@ -2,6 +2,7 @@ package imagebuild
 
 import (
 	"context"
+	"crypto/md5" // #nosec G501 -- see partialPath.
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,10 +12,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 // ErrChecksum reports an input whose content is not the pinned one.
@@ -27,6 +26,13 @@ type Image struct {
 	Digest     string
 	XcodeApp   string
 	Simulator  string
+}
+
+// partialPath is where Tart 2.32.1 keeps an unfinished pull. Should that change, a
+// partial download no longer counts as free space, and nothing else happens.
+func (i Image) partialPath(tartHome string) string {
+	sum := md5.Sum([]byte(i.reference())) // #nosec G401 -- Tart's choice of a file name, not a check.
+	return filepath.Join(tartHome, "tmp", hex.EncodeToString(sum[:]))
 }
 
 func (i Image) reference() string { return i.Repository + "@" + i.Digest }
@@ -156,48 +162,29 @@ func verifyImage(ctx context.Context, directory, digest string) error {
 	}
 	defer func() { _ = disk.Close() }()
 
-	var (
-		offset int64
-		group  sync.WaitGroup
-		slots  = make(chan struct{}, runtime.NumCPU())
-		failed = make(chan error, len(manifest.Layers))
-	)
+	var offset int64
 	for _, layer := range manifest.Layers {
 		if name, ok := fileLayers[layer.MediaType]; ok {
 			if sum, err := fileSHA256(filepath.Join(directory, name)); err != nil || "sha256:"+sum != layer.Digest {
-				failed <- fmt.Errorf("image %s: %w", name, errors.Join(err, ErrChecksum))
+				return fmt.Errorf("image %s: %w", name, errors.Join(err, ErrChecksum))
 			}
 		}
 		if layer.MediaType != diskLayerType {
 			continue
 		}
-		size, err := strconv.ParseInt(layer.Annotations[layerSizeAnnotation], 10, 64)
-		if err != nil || size <= 0 {
-			failed <- fmt.Errorf("image manifest states no size for the disk at byte %d", offset)
-			break
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		start, want := offset, layer.Annotations[layerDigestAnnotation]
+		size, err := strconv.ParseInt(layer.Annotations[layerSizeAnnotation], 10, 64)
+		if err != nil {
+			return fmt.Errorf("image manifest states no size for the disk at byte %d: %w", offset, err)
+		}
+		hash := sha256.New()
+		if _, err := io.CopyN(hash, disk, size); err != nil ||
+			"sha256:"+hex.EncodeToString(hash.Sum(nil)) != layer.Annotations[layerDigestAnnotation] {
+			return fmt.Errorf("image disk at byte %d: %w", offset, errors.Join(err, ErrChecksum))
+		}
 		offset += size
-		slots <- struct{}{}
-		group.Go(func() {
-			defer func() { <-slots }()
-			if ctx.Err() != nil {
-				failed <- ctx.Err()
-				return
-			}
-			hash := sha256.New()
-			if copied, err := io.Copy(hash, io.NewSectionReader(disk, start, size)); err != nil || copied != size {
-				failed <- fmt.Errorf("read image disk at byte %d: %d of %d bytes: %w", start, copied, size, errors.Join(err, ErrChecksum))
-			} else if "sha256:"+hex.EncodeToString(hash.Sum(nil)) != want {
-				failed <- fmt.Errorf("image disk at byte %d: %w", start, ErrChecksum)
-			}
-		})
-	}
-	group.Wait()
-	select {
-	case err := <-failed:
-		return err
-	default:
 	}
 	if info, err := disk.Stat(); err != nil || info.Size() != offset || offset == 0 {
 		return fmt.Errorf("image disk size: %w", errors.Join(err, ErrChecksum))
