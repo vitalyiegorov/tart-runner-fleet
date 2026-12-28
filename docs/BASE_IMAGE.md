@@ -102,9 +102,10 @@ Put the three printed lines into the configuration and check it with
 `fleet config validate <file>`. It refuses an image that lacks something a scale set
 requires. This one has no Android SDK, so a node whose macOS jobs need
 `android-build-sdk` cannot use it. Refresh the runner in a clone of that node's present
-image instead: install the runner payload as in
-[step 3 of the hand-made recipe](BASE_IMAGE_HISTORY.md#3-provision), then
-[seal and verify](BASE_IMAGE_HISTORY.md#seal-and-verify).
+image instead. Install the runner payload as in
+[step 3 of the hand-made recipe](BASE_IMAGE_HISTORY.md#3-provision),
+[stop the guest](BASE_IMAGE_HISTORY.md#then-stop-the-guest), and change only
+`baseVm` and `baseImageRunnerVersion`. The image's capabilities stay as they are.
 
 Then restart the daemon, and delete the old image once jobs pass on the new one.
 
