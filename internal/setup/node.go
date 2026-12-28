@@ -38,10 +38,10 @@ type size struct {
 }
 
 // fit leaves two cores and at least 7 GB to macOS, 1 GB of which is the reserve
-// without which the daemon starts no VM. The builder takes what one
-// Xcode build can use of the rest, but no more than 60% of the memory: a VM starts
-// only while its memory is free, and a Mac someone is logged in to rarely has more. The compact shape is the smallest that runs a
-// simulator well, so that two fit on a larger Mac.
+// without which the daemon starts no VM. The builder takes what one Xcode build can use
+// of the rest, but no more than 60% of the memory: a VM starts only while its memory is
+// free, and a Mac someone is logged in to rarely has more. The compact shape is the
+// smallest that runs a simulator well, so that two fit on a larger Mac.
 func fit(m Machine) (size, error) {
 	if m.CPU < 8 || m.MemoryGB < 16 {
 		return size{}, fmt.Errorf("a Mac with at least 8 cores and 16 GB of memory is required; this one has %d and %d GB", m.CPU, m.MemoryGB)

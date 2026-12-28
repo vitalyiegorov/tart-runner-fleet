@@ -279,7 +279,7 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, string, err
 // createApp asks whom to serve and creates the GitHub App for it.
 func (s Setup) createApp(ctx context.Context) (*record, error) {
 	if exists(s.state(keyFile)) {
-		return nil, fmt.Errorf("setup did not write %s and would replace it; move it away first", s.state(keyFile))
+		return nil, fmt.Errorf("%s is a key that setup has no record of and would replace; move it away first", s.state(keyFile))
 	}
 	s.say("Which GitHub organization or repository should this Mac run jobs for?\nName an organization, or one repository as owner/name: ")
 	scope, err := s.answer(ctx)
@@ -460,7 +460,7 @@ func (s Setup) Remove(ctx context.Context) error {
 	before := found.installation
 	found, err = s.idle(ctx, *r, key)
 	if err == nil && found.installation != before {
-		err = errors.New("GitHub no longer names the App's installation that it named before")
+		err = errors.New("GitHub's answer about the App's installation changed while the service stopped")
 	}
 	if err != nil {
 		return fmt.Errorf("the service is stopped, but not removed; run uninstall again: %w\n"+

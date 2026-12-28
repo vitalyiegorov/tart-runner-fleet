@@ -38,6 +38,8 @@ and no others; a test compares this table with the manifest.
 - The answer counts only with the random `state` value setup sent. The one-time code, the
   key and every token stay out of the output, the arguments of other programs, the
   configuration and the database; a test searches all of them.
+- Another user who is logged in to the same Mac can reach that port and make setup stop. They
+  cannot get the key, and an App that belongs to another account is refused. Run setup again.
 - The App has no webhook, and setup ignores the client secret that GitHub also returns.
 - For an organization, the App's repositories are not the limit of who can use the Mac. The
   organization's Default runner group is (Settings > Actions > Runner groups): GitHub may give a

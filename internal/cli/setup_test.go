@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +39,7 @@ func TestSetupAndUninstallReportWhatTheNodeSays(t *testing.T) {
 			t.Errorf("%v: exit %d, stderr %q", tc.args, code, stderr.String())
 		}
 	}
-	if _, err := defaultDependencies().setup(io.Discard, execCommand{}, "v1"); err != nil {
+	if _, err := defaultDependencies().setup(io.Discard, execCommand{}, "v1"); (err != nil) != (os.Geteuid() == 0) {
 		t.Error(err)
 	}
 }

@@ -3,6 +3,7 @@ package setup
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,10 @@ func ForThisHost(in io.Reader, out io.Writer, command autoupdate.Command, versio
 	builder, err := imagebuild.ForThisHost(out)
 	if err != nil {
 		return Setup{}, err
+	}
+	// Before anything is written: root's files would shut this account out for good.
+	if os.Geteuid() == 0 {
+		return Setup{}, errors.New("run this without sudo, as the user who stays logged in")
 	}
 	if home := os.Getenv("TART_HOME"); home != "" {
 		return Setup{}, fmt.Errorf("the service cannot see TART_HOME=%q; unset it and keep the VMs in ~/.tart", home)
@@ -88,9 +93,6 @@ func measure(ctx context.Context, command autoupdate.Command, directory string) 
 // account lists what keeps a service of this account from running guests.
 func account(ctx context.Context, command autoupdate.Command, domain string) []string {
 	var missing []string
-	if os.Geteuid() == 0 {
-		missing = append(missing, "run setup as the user who will stay logged in, not as root")
-	}
 	if path, err := exec.LookPath("tart"); err == nil && !slices.Contains(serviceTart, path) {
 		missing = append(missing, "the service looks for Tart in "+strings.Join(serviceTart, " and ")+", and this one is "+path)
 	}

@@ -873,7 +873,7 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 		}
 	}
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), "no longer names", "run uninstall again")
+	mustFail(t, w.setup.Remove(context.Background()), "changed while the service stopped", "run uninstall again")
 	w.onCall, w.appStatus = nil, 0
 
 	w.fail["delete scale set"] = errors.New("GitHub is down")

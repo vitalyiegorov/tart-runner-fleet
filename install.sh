@@ -39,7 +39,7 @@ main() {
     for asset in "$archive" SHA256SUMS; do
       curl -fsSL -o "$work/$asset" "$releases/download/$version/$asset"
     done
-    line=$(grep -F "  $archive" "$work/SHA256SUMS") || fail 'The release does not list its own archive.'
+    line=$(grep "  $archive\$" "$work/SHA256SUMS") || fail 'The release does not list its own archive.'
     (cd "$work" && printf '%s\n' "$line" | shasum -a 256 -c - >/dev/null) || fail 'The download does not match its checksum.'
     tar -xzf "$work/$archive" -C "$work/release"
     [ "$(cat "$work/release/RELEASE_VERSION")" = "$version" ] || fail 'The archive holds another release.'
