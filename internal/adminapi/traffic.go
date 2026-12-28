@@ -18,8 +18,8 @@ const (
 	// MaxTrafficJobs bounds one response under MaxResponseBytes. A window with
 	// more samples is answered newest first with Truncated set.
 	MaxTrafficJobs = 1500
-	// MaxTrafficWindow bounds how far back one request may look.
-	MaxTrafficWindow = 30 * 24 * time.Hour
+	// MaxReportWindow bounds how far back one request for a report may look.
+	MaxReportWindow = 30 * 24 * time.Hour
 )
 
 type TrafficEnvelope struct {
@@ -102,13 +102,24 @@ func SummarizeTraffic(jobs []TrafficJob) []TrafficTotal {
 
 // Traffic reads the samples taken in the last window.
 func (c *Client) Traffic(ctx context.Context, window time.Duration) (TrafficEnvelope, error) {
-	body, err := c.get(ctx, fmt.Sprintf("%s?sinceSeconds=%d", TrafficPath, int64(window/time.Second)), "application/json")
-	if err != nil {
+	var traffic TrafficEnvelope
+	if err := c.getWindow(ctx, TrafficPath, window, &traffic); err != nil {
 		return TrafficEnvelope{}, err
 	}
-	var traffic TrafficEnvelope
-	if err := json.Unmarshal(body, &traffic); err != nil || traffic.APIVersion != APIVersion || traffic.Kind != TrafficKind {
+	if traffic.APIVersion != APIVersion || traffic.Kind != TrafficKind {
 		return TrafficEnvelope{}, ErrInvalidResponse
 	}
 	return traffic, nil
+}
+
+// getWindow reads a report over the last window.
+func (c *Client) getWindow(ctx context.Context, path string, window time.Duration, report any) error {
+	body, err := c.get(ctx, fmt.Sprintf("%s?sinceSeconds=%d", path, int64(window/time.Second)), "application/json")
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(body, report) != nil {
+		return ErrInvalidResponse
+	}
+	return nil
 }

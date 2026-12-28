@@ -1,0 +1,72 @@
+package sqlite
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
+)
+
+func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	at := time.Date(2026, 12, 28, 6, 0, 0, 0, time.UTC)
+	const completed = operations.DemandJobCompleted
+	for request, row := range []struct {
+		name, runner string
+		status       operations.DemandEventKind
+		result       string
+		waited       time.Duration
+		ended        time.Time
+	}{
+		{"failed", "trf-a", completed, "failed", time.Minute, at.Add(4 * time.Second)},
+		{"cancelled", "trf-b", completed, "canceled", time.Minute, at.Add(3 * time.Second)},
+		{"waited a day", "", completed, "canceled", 24 * time.Hour, at.Add(2 * time.Second)},
+		{"runner row gone", "trf-gone", completed, "failed", time.Minute, at.Add(time.Second)},
+		{"passed", "trf-c", completed, "succeeded", time.Minute, at},
+		{"still running", "trf-d", operations.DemandJobStarted, "", time.Minute, at},
+		{"cancelled in the queue", "", completed, "canceled", time.Hour, at},
+		{"too old", "trf-a", completed, "failed", time.Minute, at.Add(-48 * time.Hour)},
+	} {
+		if _, err := store.db.Exec(`INSERT INTO runner_demands(scale_set_id,runner_request_id,status,status_rank,owner,
+			repository,workflow_run_id,job_id,display_name,workflow_ref,event_name,labels,queue_time,runner_id,runner_name,
+			result,updated_at) VALUES(9,?,?,?,'acme','app',42,'j',?,'','push','[]',?,7,?,?,?)`, request, row.status,
+			demandRank(row.status), row.name, row.ended.Add(-row.waited).UnixNano(), row.runner, row.result, row.ended.UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for runner, phase := range map[string]int{"trf-a": operations.DrainPhaseStoppedRecovery, "trf-b": operations.DrainPhaseEvent} {
+		seedInstanceRow(t, store, runner, operations.StateDeleted, at, domain.DemandKey{}, "")
+		if _, err := store.db.Exec(`UPDATE instances SET drain_phase=? WHERE id=?`, phase, runner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs, err := store.FailedJobs(ctx, at.Add(-time.Hour), 10)
+	want := []operations.FailedJob{
+		{Name: "failed", Result: "failed", InstanceID: "trf-a", DrainPhase: operations.DrainPhaseStoppedRecovery, EndedAt: at.Add(4 * time.Second)},
+		{Name: "cancelled", Result: "canceled", InstanceID: "trf-b", DrainPhase: operations.DrainPhaseEvent, EndedAt: at.Add(3 * time.Second)},
+		{Name: "waited a day", Result: "canceled", EndedAt: at.Add(2 * time.Second)},
+		{Name: "runner row gone", Result: "failed", InstanceID: "trf-gone", EndedAt: at.Add(time.Second)},
+	}
+	if err != nil || len(jobs) != len(want) {
+		t.Fatalf("FailedJobs() = %+v, %v; want %d jobs", jobs, err, len(want))
+	}
+	for index := range want {
+		want[index].Repo, want[index].RunID = "acme/app", 42
+		if jobs[index] != want[index] {
+			t.Errorf("job %d = %+v, want %+v", index, jobs[index], want[index])
+		}
+	}
+	if jobs, err := store.FailedJobs(ctx, at.Add(-time.Hour), 1); err != nil || len(jobs) != 1 {
+		t.Fatalf("a limit of one returned %+v, %v", jobs, err)
+	}
+	if _, err := store.FailedJobs(ctx, at, 0); err == nil {
+		t.Fatal("a limit of zero must be refused")
+	}
+	_ = store.Close()
+	if jobs, err := store.FailedJobs(ctx, at, 1); err == nil || jobs != nil {
+		t.Fatalf("an unreadable store must not answer an empty list: %+v %v", jobs, err)
+	}
+}

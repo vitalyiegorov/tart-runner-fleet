@@ -56,6 +56,8 @@ type ServerConfig struct {
 	// Traffic, when set, serves adminapi.TrafficPath. Like Mutator it is wired
 	// only into the private Unix-socket server.
 	Traffic TrafficReader
+	// FailedJobs, when set, serves adminapi.FailedJobsPath, on the same terms.
+	FailedJobs FailedJobsReader
 }
 
 type Server struct {
@@ -99,6 +101,9 @@ func NewServer(health *Health, config ServerConfig) (*Server, error) {
 	}
 	if config.Traffic != nil {
 		mux.HandleFunc(adminapi.TrafficPath, trafficHandler(health, config.Traffic))
+	}
+	if config.FailedJobs != nil {
+		mux.HandleFunc(adminapi.FailedJobsPath, failedJobsHandler(health, config.FailedJobs))
 	}
 	return &Server{httpServer: &http.Server{
 		Handler: mux, ReadTimeout: config.ReadTimeout, WriteTimeout: config.WriteTimeout,

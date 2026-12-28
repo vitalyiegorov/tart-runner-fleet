@@ -1,0 +1,153 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adminapi"
+)
+
+type fakeRuns struct {
+	silent map[int64]map[string]bool
+	err    error
+	reads  *int
+}
+
+func (r fakeRuns) SilentRunners(_ context.Context, _ githubscaleset.Repository, run int64) (map[string]bool, error) {
+	*r.reads++
+	if r.err != nil {
+		return nil, r.err
+	}
+	if silent, ok := r.silent[run]; ok {
+		return silent, nil
+	}
+	return nil, &githubscaleset.APIError{Kind: githubscaleset.NotFound}
+}
+
+var lostJobsEnd = time.Date(2026, 12, 28, 7, 17, 20, 0, time.UTC)
+
+func lostJobsDeps(t *testing.T, runs fakeRuns, failed ...adminapi.FailedJob) dependencies {
+	configuration := encodedFleetConfig(t)
+	for index := range failed {
+		failed[index].EndedAt = lostJobsEnd
+		if failed[index].Repo == "" {
+			failed[index].Repo = "owner/repo"
+		}
+	}
+	deps := trafficDeps(fakeClient{failedJobs: adminapi.FailedJobsEnvelope{Data: adminapi.FailedJobs{
+		Since: lostJobsEnd.Add(-336 * time.Hour), Truncated: true, Jobs: failed}}})
+	deps.openConfig = func(string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(configuration)), nil }
+	deps.loadPrivateKey = func(context.Context, string, string, string) (*githubscaleset.PrivateKeySecret, error) {
+		return githubscaleset.NewPrivateKeySecret("pem"), nil
+	}
+	deps.openRunReader = func(cfg githubscaleset.GitHubAppAdminConfig) (runReader, error) {
+		if cfg.GitHubConfigURL != "https://github.com/owner/repo" || cfg.InstallationID != 7 || cfg.ClientID != "client" {
+			t.Errorf("opened %+v", cfg)
+		}
+		return runs, nil
+	}
+	return deps
+}
+
+func runLost(deps dependencies, args ...string) (string, int) {
+	var stdout, stderr bytes.Buffer
+	code := executeWith(context.Background(), append([]string{"lost-jobs"}, args...), &stdout, &stderr, deps)
+	return stdout.String() + stderr.String(), code
+}
+
+func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
+	reads := 0
+	deps := lostJobsDeps(t, fakeRuns{reads: &reads, silent: map[int64]map[string]bool{
+		1: {"trf-died": true, "trf-frozen": true}, 2: {"trf-too-long": true}, 3: {}}},
+		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery"},
+		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "event"},
+		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget"},
+		adminapi.FailedJob{RunID: 3, Job: "red test", Result: "failed", Instance: "trf-fine", Drain: "stopped_recovery"},
+		adminapi.FailedJob{RunID: 4, Job: "deleted run", Result: "failed", Instance: "trf-x"},
+		adminapi.FailedJob{RunID: 5, Job: "other repository", Repo: "owner/repo-two", Result: "failed", Instance: "trf-y"},
+		adminapi.FailedJob{RunID: 6, Job: "waited", Result: "canceled"})
+	output, code := runLost(deps)
+	if code != exitSuccess {
+		t.Fatalf("exit %d: %s", code, output)
+	}
+	got := strings.Join(strings.Fields(output), " ")
+	for _, want := range []string{
+		"only the newest 1500 failed jobs were checked", "2 failed jobs could not be checked",
+		"4 jobs lost since 2026-12-14T07:17:20Z, 3 because of the fleet",
+		"2026-12-28T07:17:20Z yes stopped_recovery failed iOS tests https://github.com/owner/repo/actions/runs/1",
+		"yes runner_silent failed Android tests", "no occupancy_budget failed snapshot", "yes never_started canceled waited",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report does not say %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(got, "red test") || reads != 4 {
+		t.Errorf("an ordinary failure is not a lost job, and a run is read once; %d reads:\n%s", reads, output)
+	}
+	output, code = runLost(deps, "--output", "json")
+	var report lostJobs
+	if err := json.Unmarshal([]byte(output), &report); err != nil || code != exitSuccess || report.Unchecked != 2 ||
+		len(report.Jobs) != 4 || !report.Jobs[0].FleetCaused || report.Jobs[0].Instance != "trf-died" {
+		t.Fatalf("exit %d, %v: %s", code, err, output)
+	}
+	if output, _ := runLost(lostJobsDeps(t, fakeRuns{reads: &reads})); !strings.HasSuffix(output, "0 jobs lost since 2026-12-14T07:17:20Z, 0 because of the fleet\n") {
+		t.Fatalf("a clean window = %q", output)
+	}
+}
+
+// A report that could not ask is not a clean record.
+func TestLostJobsFailsWhenItCannotAsk(t *testing.T) {
+	failure := errors.New("down")
+	reads := 0
+	job := adminapi.FailedJob{RunID: 1, Instance: "trf-a"}
+	for name, test := range map[string]struct {
+		change func(*dependencies)
+		args   []string
+		code   int
+	}{
+		"window":  {func(*dependencies) {}, []string{"--since", "800h"}, exitUsage},
+		"grammar": {func(*dependencies) {}, []string{"extra"}, exitUsage},
+		"config": {func(d *dependencies) {
+			d.openConfig = func(string) (io.ReadCloser, error) { return nil, failure }
+		}, nil, exitFailure},
+		"endpoint": {func(d *dependencies) {
+			d.newClient = func(string, time.Duration) (apiClient, error) { return nil, failure }
+		}, nil, exitUnavailable},
+		"daemon": {func(d *dependencies) {
+			d.newClient = func(string, time.Duration) (apiClient, error) { return fakeClient{err: failure}, nil }
+		}, nil, exitUnavailable},
+		"key": {func(d *dependencies) {
+			d.loadPrivateKey = func(context.Context, string, string, string) (*githubscaleset.PrivateKeySecret, error) {
+				return nil, failure
+			}
+		}, nil, exitUnavailable},
+		"scope": {func(d *dependencies) {
+			d.openRunReader = func(githubscaleset.GitHubAppAdminConfig) (runReader, error) { return nil, failure }
+		}, nil, exitUnavailable},
+		"GitHub": {func(d *dependencies) {
+			d.openRunReader = func(githubscaleset.GitHubAppAdminConfig) (runReader, error) {
+				return fakeRuns{err: failure, reads: &reads}, nil
+			}
+		}, nil, exitUnavailable},
+	} {
+		deps := lostJobsDeps(t, fakeRuns{reads: &reads}, job)
+		test.change(&deps)
+		if output, code := runLost(deps, test.args...); code != test.code {
+			t.Errorf("%s: exit %d, want %d: %s", name, code, test.code, output)
+		}
+	}
+	if code := executeWith(context.Background(), []string{"lost-jobs", "-o", "json"}, errorWriter{}, io.Discard,
+		lostJobsDeps(t, fakeRuns{reads: &reads})); code == exitSuccess {
+		t.Error("a broken stdout must not exit 0")
+	}
+	if reader, err := defaultDependencies().openRunReader(githubscaleset.GitHubAppAdminConfig{}); err == nil {
+		t.Errorf("an empty scope opened %v", reader)
+	}
+}

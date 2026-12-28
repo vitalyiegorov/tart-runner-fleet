@@ -22,7 +22,7 @@ func runTraffic(ctx context.Context, connectionArgs, args []string, stdout, stde
 	if code != exitSuccess {
 		return code
 	}
-	if *since <= 0 || *since > adminapi.MaxTrafficWindow {
+	if *since <= 0 || *since > adminapi.MaxReportWindow {
 		fmt.Fprintln(stderr, "invalid --since: use a duration between 0 and 720h")
 		return exitUsage
 	}

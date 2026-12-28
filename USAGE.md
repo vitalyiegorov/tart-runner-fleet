@@ -369,6 +369,10 @@ a guest here registers with `DisableUpdate` set and can never upgrade itself, so
 an image nobody has vouched for is one nobody can vouch for. See
 [`ADR 0041`](docs/adr/0041-a-base-image-declares-its-runner-version.md).
 
+`fleet lost-jobs --since 336h` lists the jobs that GitHub gave up on because it
+stopped hearing from their runner, why, and whether the fleet is to blame. See
+[`ADR 0113`](docs/adr/0113-github-says-which-jobs-were-lost.md).
+
 `fleet traffic --since 24h` reports how many bytes each repository's workflow
 moved on each profile. A podman container's own interface counters are read
 once, at the end of its job, through `exec`. A Tart VM is never asked: the daemon
