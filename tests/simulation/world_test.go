@@ -144,8 +144,8 @@ type worldConfig struct {
 	// unbounded by the fleet, and ended only because GitHub gave up sixteen to
 	// eighteen minutes in.
 	//
-	// Zero is a node that cannot probe its guests (ADR 0111). It promises no such
-	// bound, and its inventory has no tracker, as in production.
+	// Zero is a node that does not probe its guests, which is every Mac (ADR 0111).
+	// It promises no such bound, and its inventory has no tracker, as in production.
 	GuestDeathReleaseTicks int
 	// SequenceResetAt is the tick at which GitHub restarts the broker's
 	// message-id sequence, as it did for scale set 8077185082566234948 on
@@ -231,6 +231,9 @@ func sortedProfileIDs(profiles map[domain.ProfileID]domain.Profile) []domain.Pro
 	return ids
 }
 
+// simGuestDeathRelease is the bound of a node that probes its guests.
+const simGuestDeathRelease = 24
+
 // defaultWorld is the production-shaped envelope: an elastic 10-core / 24 GiB
 // Apple M4 shared with its own tenant, mixed platform and profile admission on,
 // four repositories with distinct caps, and the fleet repository in the
@@ -257,19 +260,18 @@ func defaultWorld() worldConfig {
 			ElasticHostEnvelope:    true,
 			GuestLiveness:          simGuestLiveness,
 		},
-		Bindings:               simBindings(profiles),
-		Repos:                  []string{"a/repo", "b/repo", "c/repo", simControlPlaneRepo},
-		Profiles:               sortedProfileIDs(profiles),
-		LivenessK:              12,
-		StarvationN:            3,
-		QuiesceQ:               40,
-		StrandedG:              10,
-		DrainChurnN:            1,
-		HearingH:               2,
-		OccupancyGraceTicks:    12,
-		ScopeShareN:            2,
-		TeardownReleaseTicks:   12,
-		GuestDeathReleaseTicks: 24,
+		Bindings:             simBindings(profiles),
+		Repos:                []string{"a/repo", "b/repo", "c/repo", simControlPlaneRepo},
+		Profiles:             sortedProfileIDs(profiles),
+		LivenessK:            12,
+		StarvationN:          3,
+		QuiesceQ:             40,
+		StrandedG:            10,
+		DrainChurnN:          1,
+		HearingH:             2,
+		OccupancyGraceTicks:  12,
+		ScopeShareN:          2,
+		TeardownReleaseTicks: 12,
 	}
 }
 
@@ -313,6 +315,7 @@ func budgetedWorld() worldConfig {
 func containerNodeWorld() worldConfig {
 	cfg := defaultWorld()
 	cfg.Name = "geekom-linux-amd64"
+	cfg.GuestDeathReleaseTicks = simGuestDeathRelease
 	cfg.PhysicalCPU = 12
 	cfg.PhysicalMemoryMB = 32_768
 	cfg.Guards.MaxLoadAverage = 28
@@ -382,9 +385,6 @@ func macOSOnlyNodeWorld() worldConfig {
 	// take the same planner path.
 	cfg.Scheduler.MixedPlatformAdmission = false
 	cfg.Scheduler.MixedProfileCohorts = false
-	// Nor does it ask a guest whether it is alive (ADR 0111), so the occupancy
-	// budget is what bounds a dead one.
-	cfg.GuestDeathReleaseTicks = 0
 	return cfg.servingOnly(domain.PlatformMacOS)
 }
 

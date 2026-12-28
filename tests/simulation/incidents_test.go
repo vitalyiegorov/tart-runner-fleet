@@ -648,6 +648,7 @@ func silentGuestTrace(cfg worldConfig) simTrace {
 func TestASilentGuestReleasesItsVectorWithoutWaitingForGitHub(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
+	cfg.GuestDeathReleaseTicks = simGuestDeathRelease
 	w := newWorld(t, cfg, silentGuestTrace(cfg))
 	defer w.close()
 	if findings := w.run(); len(findings) > 0 {
@@ -706,6 +707,7 @@ func TestASilentGuestReleasesItsVectorWithoutWaitingForGitHub(t *testing.T) {
 func TestADeadGuestNobodyProbesIsCaughtByTheReleaseBound(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
+	cfg.GuestDeathReleaseTicks = simGuestDeathRelease
 	cfg.Scheduler.GuestLiveness = domain.GuestLivenessPolicy{}
 	w := newWorld(t, cfg, silentGuestTrace(cfg))
 	defer w.close()
@@ -731,7 +733,6 @@ func TestADeadGuestNobodyProbesIsCaughtByTheReleaseBound(t *testing.T) {
 func TestANodeThatCannotProbeStillGetsADeadGuestBack(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
-	cfg.GuestDeathReleaseTicks = 0
 	trace := silentGuestTrace(cfg)
 	trace.Ticks = 240
 	w := newWorld(t, cfg, trace)
@@ -842,6 +843,7 @@ func wedgedSilentGuestTrace(cfg worldConfig) simTrace {
 func TestAStoppedGuestIsNeverProbedBackToLife(t *testing.T) {
 	t.Parallel()
 	cfg := defaultWorld()
+	cfg.GuestDeathReleaseTicks = simGuestDeathRelease
 	w := newWorld(t, cfg, wedgedSilentGuestTrace(cfg))
 	defer w.close()
 	findings := w.run()
