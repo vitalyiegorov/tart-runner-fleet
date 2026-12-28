@@ -97,14 +97,37 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 		t.Fatalf("left %v, %v", left, err)
 	}
 	// The updater goes first, so that it cannot start what is being stopped.
-	if len(command.calls) != 3 || !strings.HasSuffix(command.calls[1], ".updater") || !strings.HasSuffix(command.calls[2], ".authority") {
+	if len(command.calls) != 6 || !strings.HasSuffix(command.calls[2], ".updater") || !strings.HasSuffix(command.calls[4], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
 	}
+	command.fail = nil // launchd still knows the service
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "did not stop") {
+		t.Fatalf("a loaded service was reported removed: %v", err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	host.readyAttempts, host.readyDelay = 2, time.Hour
+	if err := host.Remove(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	command.fail = map[string]error{"launchctl print": errors.New("not loaded")}
 	if err := os.MkdirAll(filepath.Join(canonical, "in the way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := host.Remove(context.Background()); err == nil {
 		t.Fatal("a LaunchAgent that is still there was reported removed")
+	}
+}
+
+// An installation that was interrupted after its daemon started may find a job running.
+func TestInstallDoesNotRestartABusyDaemon(t *testing.T) {
+	host, command, _, candidate, _ := hostFixture(t)
+	command.ready = strings.Replace(command.ready, `"data":{`, `"data":{"instances":[{"count":1}],`, 1)
+	if err := host.Install(context.Background(), candidate); !errors.Is(err, ErrBusy) {
+		t.Fatal(err)
+	}
+	if calls := strings.Join(command.calls, "\n"); strings.Contains(calls, "launchctl") {
+		t.Fatalf("the service was touched:\n%s", calls)
 	}
 }
 

@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +31,9 @@ func ForThisHost(in io.Reader, out io.Writer, command autoupdate.Command, versio
 	builder, err := imagebuild.ForThisHost(out)
 	if err != nil {
 		return Setup{}, err
+	}
+	if home := os.Getenv("TART_HOME"); home != "" {
+		return Setup{}, fmt.Errorf("the service cannot see TART_HOME=%q; unset it and keep the VMs in ~/.tart", home)
 	}
 	layout := hostpaths.Default()
 	return Setup{
@@ -55,7 +57,9 @@ func ForThisHost(in io.Reader, out io.Writer, command autoupdate.Command, versio
 		Provision: func(cfg githubscaleset.GitHubAppAdminConfig) (provision.Client, error) {
 			return githubscaleset.NewProvisioner(cfg)
 		},
-		Remover: func(cfg githubscaleset.GitHubAppAdminConfig) (Remover, error) { return githubscaleset.NewRetirer(cfg) },
+		Retirer: func(cfg githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) {
+			return githubscaleset.NewRetirer(cfg)
+		},
 		// The port is fixed in the authority LaunchAgent.
 		HealthAddress: "127.0.0.1:9876", Poll: 2 * time.Second, ReadyAttempts: 150,
 	}, nil
@@ -76,8 +80,8 @@ func measure(ctx context.Context, command autoupdate.Command, directory string) 
 	if err := syscall.Statfs(directory, &volume); err != nil {
 		return Machine{}, err
 	}
-	disk := volume.Blocks * uint64(volume.Bsize) / 1_000_000_000                  // #nosec G115 -- a block size is positive.
-	return Machine{CPU: cpu, MemoryGB: int(memory >> 30), DiskGB: int(disk)}, nil // #nosec G115 -- a disk is smaller than an exabyte.
+	gigabytes := func(blocks uint64) int { return int(blocks * uint64(volume.Bsize) / 1_000_000_000) } // #nosec G115 -- a disk is smaller than an exabyte.
+	return Machine{CPU: cpu, MemoryGB: int(memory >> 30), DiskGB: gigabytes(volume.Blocks), FreeGB: gigabytes(volume.Bavail)}, nil
 }
 
 // account lists what keeps a service of this account from running guests.
@@ -85,9 +89,6 @@ func account(ctx context.Context, command autoupdate.Command, domain string) []s
 	var missing []string
 	if os.Geteuid() == 0 {
 		missing = append(missing, "run setup as the user who will stay logged in, not as root")
-	}
-	if home := os.Getenv("TART_HOME"); home != "" {
-		missing = append(missing, "the service cannot see TART_HOME="+strconv.Quote(home)+"; unset it and keep the VMs in ~/.tart")
 	}
 	if path, err := exec.LookPath("tart"); err == nil && !slices.Contains(serviceTart, path) {
 		missing = append(missing, "the service looks for Tart in "+strings.Join(serviceTart, " and ")+", and this one is "+path)

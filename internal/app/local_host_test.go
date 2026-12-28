@@ -84,24 +84,24 @@ func TestValidateLocalHostChecksEveryHostPath(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Default()
-			cfg.MacOS.Enabled = true
-			cfg.MacOS.SharedDirectoryPath = ""
 			tc.set(&cfg)
-			err := ValidateLocalHost(cfg, "darwin", func(asked string) (fs.FileInfo, error) {
-				if asked != path {
-					t.Fatalf("looked up %q", asked)
+			// They are used whichever guests the Mac runs.
+			for _, enabled := range []bool{true, false} {
+				cfg.MacOS.Enabled = enabled
+				err := ValidateLocalHost(cfg, "darwin", func(asked string) (fs.FileInfo, error) {
+					if asked != path {
+						t.Fatalf("looked up %q", asked)
+					}
+					info, _ := (fstest.MapFS{"x": &fstest.MapFile{Mode: tc.mode}}).Stat("x")
+					return info, tc.err
+				}, validatedHost)
+				if tc.want == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), tc.field) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("macOS guests %t: error = %v", enabled, err)
 				}
-				info, _ := (fstest.MapFS{"x": &fstest.MapFile{Mode: tc.mode}}).Stat("x")
-				return info, tc.err
-			}, validatedHost)
-			if tc.want == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tc.field) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("error = %v", err)
 			}
 		})
 	}

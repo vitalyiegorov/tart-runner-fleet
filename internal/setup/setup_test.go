@@ -3,6 +3,7 @@ package setup
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -75,6 +76,7 @@ type world struct {
 	uninstalled  bool
 
 	sets     map[int]string
+	jobs     map[int]int
 	setErr   error
 	vms      []executor.Instance
 	built    int
@@ -100,7 +102,9 @@ func newWorld(t *testing.T, answers ...string) *world {
 	address := free.Addr().String()
 	_ = free.Close()
 	w.setup = Setup{Layout: layout, ReleaseDir: release, Version: testVersion, Out: w.out, Web: w.github.URL, API: w.github.URL + "/api",
-		HTTP: w.github.Client(), Command: w, Machine: func(context.Context) (Machine, error) { return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494}, nil },
+		HTTP: w.github.Client(), Command: w, Machine: func(context.Context) (Machine, error) {
+			return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 200}, nil
+		},
 		Missing: func(context.Context, bool) []string { return nil },
 		VMs:     func(context.Context) ([]executor.Instance, error) { return slices.Clone(w.vms), nil },
 		CleanBuild: func(context.Context) error {
@@ -111,7 +115,7 @@ func newWorld(t *testing.T, answers ...string) *world {
 		},
 		BuildImage: w.build, HealthAddress: address, Poll: time.Millisecond, ReadyAttempts: 3,
 		Provision: func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error) { return w, nil },
-		Remover:   func(githubscaleset.GitHubAppAdminConfig) (Remover, error) { return w, nil },
+		Retirer:   func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) { return w, nil },
 		WriteConfig: func(path string, cfg config.Config) error {
 			var body bytes.Buffer
 			if err := config.Encode(&body, cfg); err != nil {
@@ -289,7 +293,7 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 			w.t.Error("the installation was asked for without the App's own token")
 		}
 		if w.appStatus != 0 || !w.installed {
-			answer(max(w.appStatus, 404), nil)
+			answer(cmp.Or(w.appStatus, 404), nil)
 			return
 		}
 		answer(200, map[string]any{"id": 99})
@@ -327,6 +331,10 @@ func (w *world) List(context.Context, string) (sets []githubscaleset.ScaleSetSum
 		sets = append(sets, githubscaleset.ScaleSetSummary{ID: id, Name: name})
 	}
 	return sets, w.setErr
+}
+
+func (w *world) Statistics(_ context.Context, id int) (githubscaleset.ScaleSetStatistics, error) {
+	return githubscaleset.ScaleSetStatistics{AssignedJobs: w.jobs[id]}, w.fail["statistics"]
 }
 
 func (w *world) Delete(_ context.Context, id int) error {
@@ -426,7 +434,8 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 		t.Errorf("a second setup did something: %v", w.calls[calls:])
 	}
 
-	w.vms = append(w.vms, executor.Instance{Name: "trf-macos-builder-1", Power: domain.InstancePowerStopped}, executor.Instance{Name: "mine", Power: domain.InstancePowerRunning})
+	w.vms = append(w.vms, executor.Instance{Name: guest("macos-builder"), Power: domain.InstancePowerStopped},
+		executor.Instance{Name: "trf-macos-builder-backup", Power: domain.InstancePowerRunning})
 	w.answers(removeWord)
 	if err := w.setup.Remove(context.Background()); err != nil {
 		t.Fatal(err)
@@ -434,7 +443,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	if left := w.tree(); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || w.vms[0].Name != "mine" {
+	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || w.vms[0].Name != "trf-macos-builder-backup" {
 		t.Errorf("sets %v, uninstalled %t, VMs %v", w.sets, w.uninstalled, w.vms)
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, "/organizations/acme/settings/apps/unyoke-acme/advanced") {
@@ -442,9 +451,17 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	}
 }
 
+// guest is a name the daemon gives.
+func guest(shape string) string { return "trf-" + shape + "-0123456789abcdef" }
+
 func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	w := newWorld(t, "ada/app", startWord)
 	w.repositories = []repository{{FullName: "ada/notes"}, {FullName: "Ada/App"}}
+	mustFail(t, w.setup.Run(context.Background()), "more repositories than ada/app", "/apps/unyoke-acme/installations/new")
+	if !strings.Contains(w.out.String(), `choose "Only select repositories" and only ada/app`) {
+		t.Errorf("output %s", w.out)
+	}
+	w.repositories = w.repositories[1:]
 	w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
 	w.install()
 	if w.form != "/settings/apps/new" || w.built != 0 {
@@ -459,6 +476,9 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	}
 	if len(w.vms) != 1 {
 		t.Error("the image that was there before setup was deleted")
+	}
+	if !strings.Contains(w.out.String(), "start from "+imageName) {
+		t.Error("setup did not say that it uses that image")
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, w.github.URL+"/settings/apps/unyoke-acme/advanced") {
 		t.Errorf("the App's own page was not opened: %s", last)
@@ -515,12 +535,12 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 		builder, compact shape
 		freeDisk         int
 	}{
-		{"M1 mini", Machine{8, 16, 256}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M4 mini", Machine{10, 16, 256}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M3 Pro", Machine{11, 18, 512}, shape{builderLabel, 9, 11, 1}, shape{compactLabel, 4, 7, 1}, 51},
-		{"M4 mini 24", Machine{10, 24, 512}, shape{builderLabel, 8, 16, 1}, shape{compactLabel, 4, 8, 2}, 51},
-		{"M4 Pro mini", Machine{14, 48, 1000}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 60},
-		{"M2 Ultra", Machine{24, 192, 8000}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 60},
+		{"M1 mini", Machine{8, 16, 256, 0}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M4 mini", Machine{10, 16, 256, 0}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M3 Pro", Machine{11, 18, 512, 0}, shape{builderLabel, 9, 11, 1}, shape{compactLabel, 4, 7, 1}, 51},
+		{"M4 mini 24", Machine{10, 24, 512, 0}, shape{builderLabel, 8, 16, 1}, shape{compactLabel, 4, 8, 2}, 51},
+		{"M4 Pro mini", Machine{14, 48, 1000, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 60},
+		{"M2 Ultra", Machine{24, 192, 8000, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 60},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, err := fit(tc.machine)
@@ -541,7 +561,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 			}
 		})
 	}
-	for _, small := range []Machine{{8, 8, 256}, {4, 32, 256}} {
+	for _, small := range []Machine{{8, 8, 256, 0}, {4, 32, 256, 0}} {
 		if _, err := fit(small); err == nil {
 			t.Errorf("%+v was accepted", small)
 		}
@@ -581,6 +601,9 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	w.answers(startWord)
 	w.buildErr = errors.New("the disk is full")
 	mustFail(t, w.setup.Run(context.Background()), "the disk is full")
+	if r, err := w.setup.read(); err != nil || r.BuiltImage {
+		t.Errorf("an image that was not built is recorded: %+v, %v", r, err)
+	}
 	w.buildErr = nil
 	w.answers(startWord)
 	w.setErr = errors.New("GitHub is down")
@@ -588,7 +611,7 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	w.setErr = nil
 	w.answers(startWord)
 	w.fail["fleet status"] = errors.New("connection refused")
-	mustFail(t, w.setup.Run(context.Background()), "did not become healthy", "fleet-authority.stderr.log")
+	mustFail(t, w.setup.Run(context.Background()), "is not installed yet", "fleet-authority.stderr.log")
 	delete(w.fail, "fleet status")
 	// Its own daemon answers on the port now.
 	busy, err := net.Listen("tcp", w.setup.HealthAddress)
@@ -642,7 +665,7 @@ func TestSetupRefusesAnAnswerItCannotServe(t *testing.T) {
 		{answer: "nobody", want: "no account named nobody"},
 		{answer: "ada", want: "ada/app"},
 		{answer: "acme", want: "no repository that is not archived"},
-		{answer: "ada/app", repositories: []repository{{FullName: "ada/notes"}}, want: "no repository"},
+		{answer: "ada/app", repositories: []repository{{FullName: "ada/app", Archived: true}}, want: "no repository"},
 		{answer: "acme", repositories: many, want: "can see 101 repositories"},
 	} {
 		w := newWorld(t, tc.answer, startWord)
@@ -738,11 +761,22 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	before := fmt.Sprint(w.tree())
 	image := w.vms
 	for _, power := range []domain.InstancePower{domain.InstancePowerRunning, domain.InstancePowerUnknown} {
-		w.vms = append(slices.Clone(image), executor.Instance{Name: "trf-macos-maestro-7", Power: power})
+		w.vms = append(slices.Clone(image), executor.Instance{Name: guest("macos-maestro"), Power: power})
 		w.answers(removeWord)
-		mustFail(t, w.setup.Remove(context.Background()), "trf-macos-maestro-7")
+		mustFail(t, w.setup.Remove(context.Background()), guest("macos-maestro"))
 	}
 	w.vms = image
+	for id := range w.sets {
+		w.jobs = map[int]int{id: 1}
+		if w.sets[id] != "somebody-elses" {
+			w.answers(removeWord)
+			mustFail(t, w.setup.Remove(context.Background()), "still has jobs for "+w.sets[id])
+		}
+	}
+	w.jobs = map[int]int{41: 1} // somebody else's
+	w.fail["statistics"] = errors.New("no counters")
+	mustFail(t, w.setup.Remove(context.Background()), "no counters")
+	delete(w.fail, "statistics")
 	w.answers("yes")
 	mustFail(t, w.setup.Remove(context.Background()), "nothing was changed")
 	if fmt.Sprint(w.tree()) != before {
@@ -759,18 +793,19 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	w.setup.Poll = time.Hour
-	mustFail(t, w.setup.awaitStop(canceled), "canceled")
+	_, err = w.setup.awaitStop(canceled)
+	mustFail(t, err, "canceled")
 	w.setup.Poll = time.Millisecond
 	_ = held.Close()
 
 	// A job that started after the first look.
 	w.onCall = func(call string) {
 		if strings.HasPrefix(call, "launchctl bootout") {
-			w.vms = append(slices.Clone(image), executor.Instance{Name: "trf-macos-builder-8", Power: domain.InstancePowerRunning})
+			w.vms = append(slices.Clone(image), executor.Instance{Name: guest("macos-builder"), Power: domain.InstancePowerRunning})
 		}
 	}
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), "trf-macos-builder-8")
+	mustFail(t, w.setup.Remove(context.Background()), guest("macos-builder"))
 	w.onCall, w.vms = nil, image
 
 	w.fail["delete scale set"] = errors.New("GitHub is down")
@@ -792,7 +827,7 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	if err := w.setup.Remove(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.tree()) != 0 || !strings.Contains(w.out.String(), "no longer installed on acme") {
+	if len(w.tree()) != 0 || !strings.Contains(w.out.String(), "So nothing can be deleted at GitHub") {
 		t.Errorf("left %v, output %s", w.tree(), w.out)
 	}
 }
@@ -822,16 +857,15 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 	mustFail(t, err, "read sysctl")
 	host.Command = sysctl("10\n25769803776\n")
 	machine, err := measure(context.Background(), host.Command, w.home)
-	if err != nil || machine.CPU != 10 || machine.MemoryGB != 24 || machine.DiskGB <= 0 {
+	if err != nil || machine.CPU != 10 || machine.MemoryGB != 24 || machine.DiskGB <= 0 || machine.FreeGB > machine.DiskGB {
 		t.Errorf("machine %+v, %v", machine, err)
 	}
 	_, err = measure(context.Background(), host.Command, "/no/such/directory")
 	mustFail(t, err, "no such file")
 
-	t.Setenv("TART_HOME", "/elsewhere")
 	for _, buildsImage := range []bool{true, false} {
 		missing := strings.Join(host.Missing(context.Background(), buildsImage), "\n")
-		for _, text := range []string{"TART_HOME", bin, "no desktop session"} {
+		for _, text := range []string{bin, "no desktop session"} {
 			if !strings.Contains(missing, text) {
 				t.Errorf("missing does not say %q: %s", text, missing)
 			}
@@ -846,9 +880,12 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 	if _, err := host.Provision(githubscaleset.GitHubAppAdminConfig{}); err == nil {
 		t.Error("a provisioner without a key was made")
 	}
-	if _, err := host.Remover(githubscaleset.GitHubAppAdminConfig{}); err == nil {
+	if _, err := host.Retirer(githubscaleset.GitHubAppAdminConfig{}); err == nil {
 		t.Error("a remover without a key was made")
 	}
+	t.Setenv("TART_HOME", "/elsewhere")
+	_, err = ForThisHost(strings.NewReader(""), w.out, w, testVersion)
+	mustFail(t, err, "TART_HOME")
 	t.Setenv("TART_HOME", "relative")
 	_, err = ForThisHost(strings.NewReader(""), w.out, w, testVersion)
 	mustFail(t, err, "not an absolute path")
@@ -886,6 +923,19 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 		{"new App", func(w *world) {
 			w.onCall = func(string) { w.chmod(w.setup.Layout.StateDir, 0o500) }
 		}, "delete it at"},
+		{"new key", func(w *world) {
+			w.onCall = func(string) { _ = os.MkdirAll(filepath.Join(w.setup.state(keyFile), "in the way"), 0o700) }
+		}, "delete it at"},
+		{"another configuration", func(w *world) {
+			_ = os.WriteFile(w.setup.Layout.ConfigPath, []byte(`{"github":{"sessionOwner":"by-hand"}}`), 0o600)
+		}, "not the configuration that setup wrote"},
+		{"unreadable configuration", func(w *world) { _ = os.WriteFile(w.setup.Layout.ConfigPath, []byte("{"), 0o600) }, "not the configuration that setup wrote"},
+		{"disk", func(w *world) {
+			w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
+			w.setup.Machine = func(context.Context) (Machine, error) {
+				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 40}, nil
+			}
+		}, "49 GB of free disk space is required to start a VM; this Mac has 40 GB"},
 		{"key mode", func(w *world) { w.chmod(w.setup.state(keyFile), 0o644) }, "0600"},
 		{"key", func(w *world) { _ = os.WriteFile(w.setup.state(keyFile), []byte("x"), 0o600) }, "parse GitHub App private key"},
 		{"token", func(w *world) { w.refuse = "/access_tokens" }, "503"},
@@ -903,6 +953,9 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 			mustFail(t, w.setup.Run(context.Background()), tc.want)
 			_ = os.Chmod(w.setup.Layout.Root, 0o700)
 			_ = os.Chmod(w.setup.Layout.StateDir, 0o700)
+			if strings.HasPrefix(tc.name, "new ") && exists(w.setup.state(recordFile)) {
+				t.Error("a setup without its key was recorded")
+			}
 			if exists(filepath.Join(w.setup.Layout.UnitsDir, autoupdate.CanonicalPlist)) {
 				t.Error("the service was installed")
 			}
@@ -954,9 +1007,11 @@ func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 		}, "0600"},
 		{"installation", func(w *world) func() { w.appStatus = 500; return func() { w.appStatus = 0 } }, "GitHub answered 500"},
 		{"client", func(w *world) func() {
-			open := w.setup.Remover
-			w.setup.Remover = func(githubscaleset.GitHubAppAdminConfig) (Remover, error) { return nil, errors.New("no client") }
-			return func() { w.setup.Remover = open }
+			open := w.setup.Retirer
+			w.setup.Retirer = func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) {
+				return nil, errors.New("no client")
+			}
+			return func() { w.setup.Retirer = open }
 		}, "no client"},
 		{"image build", func(w *world) func() { w.cleanErr = errors.New("still building"); return func() { w.cleanErr = nil } }, "still building"},
 		{"directory", func(w *world) func() {

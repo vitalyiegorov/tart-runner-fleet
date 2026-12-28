@@ -241,10 +241,12 @@ func (s Setup) repositories(ctx context.Context, r record, installation int64, k
 		total = answer.Total
 		all = append(all, answer.Repositories...)
 	}
-	all = slices.DeleteFunc(all, func(found repository) bool {
-		return found.Archived || !r.Organization && !strings.EqualFold(found.FullName, r.Scope)
-	})
 	settings := fmt.Sprintf("change them at %s/apps/%s/installations/new and run setup again", s.Web, r.Slug)
+	// For one repository the App may administer what it sees.
+	if !r.Organization && slices.ContainsFunc(all, func(found repository) bool { return !strings.EqualFold(found.FullName, r.Scope) }) {
+		return nil, fmt.Errorf("the App can change more repositories than %s; choose \"Only select repositories\" and only that one: %s", r.Scope, settings)
+	}
+	all = slices.DeleteFunc(all, func(found repository) bool { return found.Archived })
 	if len(all) == 0 {
 		return nil, errors.New("the App can see no repository that is not archived; " + settings)
 	}

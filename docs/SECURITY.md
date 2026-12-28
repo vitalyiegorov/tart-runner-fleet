@@ -30,7 +30,7 @@ and no others; a test compares this table with the manifest.
 | `metadata` | read | both | GitHub gives it to every App. It names the repositories the App may see. |
 | `actions` | read | both | Reads queued and running jobs, so that the node starts the right VMs. |
 | `organization_self_hosted_runners` | write | organization | Registers this Mac's runners in the organization, and removes them. |
-| `administration` | write | repository | Registers runners in one repository. GitHub has no narrower permission for that: it also covers the repository's settings. Prefer an organization where you have one. |
+| `administration` | write | repository | Registers runners in one repository. GitHub has no narrower permission for that: it also covers the repository's settings. Setup stops if the App can see any other repository. Prefer an organization where you have one. |
 
 - The key goes from GitHub straight to setup, which answers on a loopback port that is open
   only while it waits. Nobody sees or copies it. It is stored in `state/github-app.pem`

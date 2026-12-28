@@ -25,14 +25,19 @@ const FirstUnvalidatedGuestHostMacOSMajor = 27
 // reading the configuration.
 func ValidateLocalHost(cfg config.Config, goos string, stat func(string) (fs.FileInfo, error),
 	productVersion func() (string, error)) error {
-	if goos != "darwin" || !cfg.MacOS.Enabled {
+	if goos != "darwin" {
 		return nil
+	}
+	// Only macOS guests mount the share.
+	share := cfg.MacOS.SharedDirectoryPath
+	if !cfg.MacOS.Enabled {
+		share = ""
 	}
 	for _, local := range []struct {
 		field, path      string
 		directory, given bool
 	}{
-		{field: "macosBurst.sharedDirectoryPath", path: cfg.MacOS.SharedDirectoryPath, directory: true, given: true},
+		{field: "macosBurst.sharedDirectoryPath", path: share, directory: true, given: true},
 		{field: "github.app.privateKeyFile", path: cfg.GitHub.App.PrivateKeyFile, given: true},
 		// The daemon creates this one, so only what is in its way is an error.
 		{field: "linuxSerialLogDirectory", path: cfg.Linux.SerialLogDirectory, directory: true},
@@ -40,6 +45,9 @@ func ValidateLocalHost(cfg config.Config, goos string, stat func(string) (fs.Fil
 		if err := validateLocalPath(local.field, local.path, local.directory, local.given, stat); err != nil {
 			return err
 		}
+	}
+	if !cfg.MacOS.Enabled {
+		return nil
 	}
 	return validateGuestHostOS(productVersion)
 }

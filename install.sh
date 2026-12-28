@@ -47,6 +47,9 @@ main() {
     rm -rf "$work"
     trap - EXIT HUP INT TERM
   fi
+  # The directory may be older than this run, or half of a manual installation.
+  (cd "$release" && grep '  fleet$' SHA256SUMS | shasum -a 256 -c - >/dev/null) ||
+    fail "$release is damaged. Delete it and run this again."
   # The first link; from now on updates move it.
   ln -sfn "$release" "$ROOT/current"
   # The script itself arrives on standard input, so the questions need the terminal.

@@ -16,6 +16,8 @@ import (
 
 const installVersion = "v0.1.7+main.0123456789ab"
 
+const fakeFleet = "#!/bin/sh\necho started\n"
+
 // fakeCurl serves the files of one directory by the last part of their address.
 const fakeCurl = `#!/bin/sh
 output=
@@ -62,7 +64,7 @@ func (h installHost) publish(contains string) {
 	var archive bytes.Buffer
 	zip := gzip.NewWriter(&archive)
 	members := tar.NewWriter(zip)
-	for name, body := range map[string]string{"fleet": "#!/bin/sh\necho started\n", "RELEASE_VERSION": contains + "\n"} {
+	for name, body := range map[string]string{"fleet": fakeFleet, "RELEASE_VERSION": contains + "\n"} {
 		if err := members.WriteHeader(&tar.Header{Name: name, Mode: 0o700, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
 			h.t.Fatal(err)
 		}
@@ -74,7 +76,7 @@ func (h installHost) publish(contains string) {
 	_ = zip.Close()
 	name := "tart-runner-fleet-" + installVersion + "-darwin-arm64.tar.gz"
 	h.write(filepath.Join(h.served, name), archive.String())
-	h.write(filepath.Join(h.served, "SHA256SUMS"), fmt.Sprintf("%x  %s\n", sha256.Sum256(archive.Bytes()), name))
+	h.write(filepath.Join(h.served, "SHA256SUMS"), fmt.Sprintf("%x  %s\n%x  fleet\n", sha256.Sum256(archive.Bytes()), name, sha256.Sum256([]byte(fakeFleet))))
 }
 
 // run starts the script as a pipe does, and without a terminal.
@@ -127,6 +129,10 @@ func TestInstallScriptUnpacksAVerifiedReleaseOnce(t *testing.T) {
 	log, _ := os.ReadFile(filepath.Join(h.served, "log"))
 	if count := strings.Count(string(log), "darwin-arm64.tar.gz"); count != 1 {
 		t.Errorf("the archive was downloaded %d times", count)
+	}
+	h.write(filepath.Join(release, "fleet"), "damaged")
+	if output, err := h.run(); err == nil || !strings.Contains(output, "is damaged") {
+		t.Errorf("%v: %s", err, output)
 	}
 }
 

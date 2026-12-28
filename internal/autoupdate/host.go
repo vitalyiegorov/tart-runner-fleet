@@ -106,6 +106,12 @@ func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 	if err := h.Validate(ctx, candidate); err != nil {
 		return err
 	}
+	// An interrupted installation may have left this generation running, with a job.
+	if awaitReady(ctx, h.command, candidate, 1, 0) == nil {
+		if err := h.ensureQuiescent(ctx, candidate); err != nil {
+			return err
+		}
+	}
 	prepared, err := h.renderService(ctx, candidate)
 	if err != nil {
 		return err
@@ -120,11 +126,25 @@ func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 }
 
 // Remove stops the updater and then the authority daemon, and deletes their
-// LaunchAgents. A service that is not loaded is already stopped, so launchd's
-// answer proves nothing; the caller waits for the authority lock instead.
+// LaunchAgents. A bootout fails for a service that is not loaded and returns before
+// the process has ended, so what counts is that launchd no longer knows it.
 func (h *LocalHost) Remove(ctx context.Context) error {
-	for _, service := range []string{".updater-handoff", ".updater", ".authority"} {
-		_, _ = h.command.Run(ctx, "launchctl", "bootout", h.domain+"/com.vitalyiegorov.tart-runner-fleet"+service)
+	for _, suffix := range []string{".updater-handoff", ".updater", ".authority"} {
+		service := h.domain + "/com.vitalyiegorov.tart-runner-fleet" + suffix
+		_, _ = h.command.Run(ctx, "launchctl", "bootout", service)
+		for attempt := 1; ; attempt++ {
+			if _, err := h.command.Run(ctx, "launchctl", "print", service); err != nil {
+				break
+			}
+			if attempt >= h.readyAttempts {
+				return fmt.Errorf("%s did not stop", service)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(h.readyDelay):
+			}
+		}
 	}
 	for _, plist := range []string{UpdaterHandoffPlist, UpdaterPlist, CanonicalPlist} {
 		if err := os.Remove(filepath.Join(h.launchAgentsDir, plist)); err != nil && !errors.Is(err, os.ErrNotExist) {

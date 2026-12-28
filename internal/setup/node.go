@@ -20,7 +20,7 @@ const (
 )
 
 // Machine is what the size of a node depends on.
-type Machine struct{ CPU, MemoryGB, DiskGB int }
+type Machine struct{ CPU, MemoryGB, DiskGB, FreeGB int }
 
 // shape is one kind of runner and how many of it run at once.
 type shape struct {
@@ -71,7 +71,7 @@ func nodeConfig(s size, r record, installation int64, repositories []repository,
 	}
 	var scaleSets []object
 	profile := func(p shape) object {
-		scaleSets = append(scaleSets, object{"profile": p.label, "name": r.Node + "-" + p.label, "maxCapacity": p.n,
+		scaleSets = append(scaleSets, object{"profile": p.label, "name": r.scaleSet(p.label), "maxCapacity": p.n,
 			"labels": []string{"self-hosted", p.label}})
 		return object{"id": p.label, "label": p.label, "cpu": p.cpu, "memoryMb": p.memoryGB * 1024, "maxActive": p.n}
 	}

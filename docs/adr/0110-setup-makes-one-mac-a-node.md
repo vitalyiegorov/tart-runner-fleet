@@ -28,7 +28,8 @@ its updater. `fleet uninstall` is its inverse.
 **Setup knows its own installation by a record.** `state/setup.json` says what setup created: the
 scope, the App, the name of this node at GitHub, and whether it built the image. It holds no
 secret. Without the record, a configuration, a database or a LaunchAgent on this account is
-somebody else's, and neither command changes anything. A controller that answers on the health
+somebody else's, and neither command changes anything. The same holds when the configuration names
+another session owner than the record. A controller that answers on the health
 port, perhaps of another account, also stops setup, because one Mac runs one. Every step finds
 what an interrupted run left, so the same command continues.
 
@@ -56,10 +57,11 @@ does not depend on the hardware.
 **A node without a login still updates.** If `gh` fails, the updater reads the public release with
 `curl`. The checks after the download are the same.
 
-**Uninstall ends what it started, and only that.** It stops while a VM of the fleet runs or cannot
-be read. It stops the service and waits until the kernel frees the authority lock, looks at the
-VMs again, and then deletes this node's scale sets, the App's installation, its stopped VMs, the
-image if setup built it with what an interrupted build left, and the installation directory. GitHub lets only a person delete an App,
+**Uninstall ends what it started, and only that.** It recognizes the exact names the daemon and
+setup give to VMs and scale sets. It stops while such a VM runs or cannot be read, and while GitHub
+has jobs for this Mac. It stops the service, takes the authority lock, looks at both again, and then
+deletes this node's scale sets, the App's installation, its stopped VMs, the image if setup built
+it, what image builds left, and the installation directory. GitHub lets only a person delete an App,
 so it opens that page.
 
 ### Invariant
@@ -87,5 +89,5 @@ documentation recommends an organization.
 Existing installations behave as before. The updater's rendering and activation moved into named
 steps and did not change. The public download runs only where an update failed until now. A Mac whose
 configured key file or console path is unusable is now refused by `config validate` and at
-startup, with the path in the message. Before, it failed later.
+startup, whichever guests it runs, with the path in the message. Before, it failed later.
 There is no schema, migration or API change.
