@@ -1871,6 +1871,14 @@ level=WARN msg="binding ingest failure" scope=rnw-repo profile=small \
 | `retryAfter` | How long GitHub asked the fleet to wait. | GitHub asked. |
 | `pollReason` | The poll's own classification, when a later phase overrode `reason`. | The two differ. |
 
+`cause=dns` means that neither the system nor the network's name server could
+resolve GitHub (ADR 0112). Check the Mac's own connection first. If only virtual
+machines fail to resolve a name after an outage, macOS remembers the failure:
+
+```sh
+sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+```
+
 `pollReason` is the one worth knowing about. A rate-limited poll whose session
 then cannot be released, and a dead session whose release fails, both report
 `reason=session_release_failed` — and they call for opposite responses: back off,

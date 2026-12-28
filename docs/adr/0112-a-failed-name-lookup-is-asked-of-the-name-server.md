@@ -1,0 +1,40 @@
+# ADR 0112: A failed name lookup is asked of the name server
+
+## Status
+
+Accepted, 2026-12-28. Issue [#503](https://github.com/vitalyiegorov/tart-runner-fleet/issues/503).
+
+## Context
+
+macOS remembers a failed name lookup. On 2026-11-10 the home connection was down for a short time.
+Half an hour after it came back, the Mac mini and the MacBook still could not resolve
+`api.github.com`, while the name server on the same network answered. Neither node took work until a
+person flushed the cache as root. Every retry the fleet makes asked the same resolver again, so no
+number of retries could help. The Linux nodes recovered alone. The MacBook logged 135 more such
+failures in one hour on 2026-12-20.
+
+## Decision
+
+**When the system cannot resolve a GitHub host, the daemon asks the network's name server itself.**
+Go has its own resolver, which reads `/etc/resolv.conf` and keeps no memory of failures. The dialer
+under both of the daemon's GitHub clients, REST and message sessions, uses it after a lookup error and
+only then. If that fails too, the system's error is the one reported, so the log still says
+`cause=dns`.
+
+The system's resolver stays first. It knows a VPN's private names and encrypted DNS profiles, which
+`/etc/resolv.conf` does not. A node whose lookups work behaves exactly as before.
+
+## Considered and not done
+
+- **Go's resolver alone** (`GODEBUG=netdns=go`). One line, but it breaks a Mac on a VPN with private
+  names or on a network that allows only encrypted DNS.
+- **Flushing the cache.** It needs root, which the controller does not have and should not get.
+- **The updater.** It runs every few minutes, and a missed update costs nothing.
+
+## Consequences
+
+A Mac takes work again on the first poll after its network is back.
+
+A virtual machine asks its host's resolver, so a job may still fail to find a host that the Mac
+remembers as missing. [`OPERATIONS.md`](../OPERATIONS.md) has the command that clears it.
+During a real outage a lookup takes longer to fail, within the request's existing deadline.

@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
@@ -164,7 +165,7 @@ func fetchRunnerReleasesFrom(ctx context.Context, url string) ([]config.RunnerRe
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
-	response, err := http.DefaultClient.Do(request)
+	response, err := githubscaleset.HTTPClient.Do(request)
 	if err != nil {
 		return nil, err
 	}

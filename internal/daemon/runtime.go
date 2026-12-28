@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1039,7 +1038,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					return err
 				}
 				observer, err := d.newRESTObserver(githubscaleset.ObserverConfig{BaseURL: apiBase,
-					Repositories: repositoriesForBindings(scopeBindings, cfg.Targets), HTTP: http.DefaultClient,
+					Repositories: repositoriesForBindings(scopeBindings, cfg.Targets), HTTP: githubscaleset.HTTPClient,
 					Tokens: tokens, Timeout: cfg.Timeouts.GitHub})
 				if err != nil {
 					return err
