@@ -107,6 +107,9 @@ in-memory revision so future watch clients can use conditional polling.
 }
 ```
 
+`observations[].detail` of a session that failed without an HTTP status ends with the
+cause: `session_create_failed cause=dns`. Match the start of the field, not all of it.
+
 `healthy` is the weaker of the two liveness predicates (ADR 0052): the daemon is
 ticking, its store is writable, and every critical observation is either fresh or
 stale for exactly one reason — this node withdrew the sessions behind it under

@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -1235,7 +1234,7 @@ func readyDetail(status adminapi.Status) string {
 		}
 		causes = append(causes, cause)
 	}
-	sort.Strings(causes)
+	slices.Sort(causes)
 	return strings.Join(causes, "; ") + " (" + reasons + ")"
 }
 
