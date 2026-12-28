@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -301,6 +302,10 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 			pullImage(world{root: filepath.Dir(b.TartHome)})
 			_ = os.WriteFile(filepath.Join(b.image.cachePath(b.home()), "manifest.json"), []byte("another manifest"), 0o600)
 		},
+		"image without its manifest": func(b *Builder, _ *Request) {
+			pullImage(world{root: filepath.Dir(b.TartHome)})
+			_ = os.Remove(filepath.Join(b.image.cachePath(b.home()), "manifest.json"))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -308,13 +313,13 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 			builder, request := w.builder(), testRequest()
 			change(&builder, &request)
 			err := builder.Build(context.Background(), request)
-			if !errors.Is(err, ErrChecksum) {
+			if !errors.Is(err, ErrChecksum) && !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("got %v", err)
 			}
 			if got := w.names(home + "/vms"); len(got) != 0 {
 				t.Fatalf("the build went on to make %q", got)
 			}
-			if name == "image" && exists(testImage.cachePath(w.path(home))) {
+			if strings.HasPrefix(name, "image") && exists(testImage.cachePath(w.path(home))) {
 				t.Fatal("the damaged download was kept, so no later run can succeed")
 			}
 		})
@@ -568,9 +573,10 @@ func tartAnswer(version string) func(context.Context) (string, error) {
 func TestRequestNamesAUsableImageAndRunner(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*Request){
-		"path as name":    func(r *Request) { r.Name = "../base" },
-		"version as path": func(r *Request) { r.RunnerVersion = "2.0.0/../.." },
-		"short checksum":  func(r *Request) { r.RunnerSHA256 = "abc" },
+		"the fleet's own prefix": func(r *Request) { r.Name = "trf-macos-base" },
+		"path as name":           func(r *Request) { r.Name = "../base" },
+		"version as path":        func(r *Request) { r.RunnerVersion = "2.0.0/../.." },
+		"short checksum":         func(r *Request) { r.RunnerSHA256 = "abc" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -587,7 +593,13 @@ func TestRequestNamesAUsableImageAndRunner(t *testing.T) {
 func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 	t.Parallel()
 	for name, spoil := range map[string]func(*testing.T, world){
-		"a file":             func(t *testing.T, w world) { w.write(t, home, "") },
+		"a file": func(t *testing.T, w world) { w.write(t, home, "") },
+		"a link": func(_ *testing.T, w world) { _ = os.Symlink(w.path("tart"), w.path(home)) },
+		"a VM that cannot be deleted": func(t *testing.T, w world) {
+			_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
+			w.write(t, home+"/vms/"+building+"/config.json", "{}")
+			w.failAt(t, "fail", 2)
+		},
 		"log is a directory": func(_ *testing.T, w world) { _ = os.MkdirAll(w.path(home, "build.log"), 0o700) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -735,6 +747,7 @@ func fakeTart(root string, args []string) int {
 			return fail(err.Error())
 		}
 		_ = os.WriteFile(filepath.Join(vm(args[2]), "disk"), []byte(disk), 0o600)
+		_ = os.WriteFile(filepath.Join(vm(args[2]), "config.json"), []byte("{}"), 0o600)
 	case "set":
 	case "run":
 		lock, err := filelock.TryAcquire(filepath.Join(vm(args[1]), "lock"))
@@ -773,6 +786,14 @@ func fakeTart(root string, args []string) int {
 			note("+halted")
 			_ = os.WriteFile(filepath.Join(vm(args[1]), "halt"), nil, 0o600)
 		}
+	case "delete":
+		if !exists(filepath.Join(vm(args[1]), "config.json")) {
+			return fail("no configuration") // half deleted, as after an interrupted deletion
+		}
+		if running(args[1]) {
+			return fail("still running")
+		}
+		_ = os.RemoveAll(vm(args[1]))
 	case "stop":
 		if !running(args[1]) {
 			return fail("not running")

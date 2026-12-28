@@ -38,19 +38,18 @@ rm -rf "$unpacked"
 node_bin="$(brew --prefix node@24)/bin"
 for tool in node npm npx; do sudo ln -sfn "$node_bin/$tool" "/usr/local/bin/$tool"; done
 
+# These only save time in a job, so a guest that refuses one is still a good image.
 echo "-- turning off updates, indexing and sleep"
-sudo mdutil -a -i off
-sudo softwareupdate --schedule off
+sudo mdutil -a -i off || true
+sudo pmset -a sleep 0 disksleep 0 displaysleep 0 || true
 for setting in AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates; do
   sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate "$setting" -bool false
 done
-sudo pmset -a sleep 0 disksleep 0 displaysleep 0
 
 # The first boot of a simulator indexes and migrates for minutes. Paying for it
 # here is what makes the first boot in a job quick.
 echo "-- booting $SIMULATOR once so jobs do not wait for its first launch"
 xcrun simctl shutdown all
-xcrun simctl boot "$SIMULATOR"
 xcrun simctl bootstatus "$SIMULATOR" -b
 sleep "$SETTLE_SECONDS"
 xcrun simctl shutdown "$SIMULATOR"

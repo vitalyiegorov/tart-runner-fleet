@@ -14,13 +14,15 @@ It needs:
 
 - an Apple silicon Mac on macOS 15 or 26;
 - [Tart](https://tart.run) 2.32.1 or later;
-- 130 GB of free disk space. The finished image needs less; the rest is given back;
-- a Mac without running macOS jobs. Apple allows two macOS VMs at a time and the build
-  is one of them, so with two jobs running it fails, and a second job would wait for it.
-  While free space is below the node's `minFreeDiskGb`, the fleet starts no new jobs.
+- 130 GB of free disk space. The finished image needs less; the rest is given back.
 
 The command checks these first and lists everything that is missing. Most of its time
 goes into one 65 GB download.
+
+On a Mac that already runs jobs, build while no macOS jobs are running or waiting. The
+command does not check this. Apple allows two macOS VMs at a time: the build fails if
+two jobs are running, and a second job cannot start while the build's VM runs. The fleet
+also starts no new jobs while free space is below the node's `minFreeDiskGb`.
 
 When it is done it prints three lines for the `macosBurst` section of the node's
 configuration: the image's name, its runner version and its capabilities.

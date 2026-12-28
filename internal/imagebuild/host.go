@@ -17,7 +17,8 @@ const (
 	minimumTartVersion = "2.32.1"
 	gigabyte           = 1_000_000_000
 	// The pulled image takes about 85 GB, and the VM writes the rest.
-	neededBytes = 130 * gigabyte
+	downloadBytes = 85 * gigabyte
+	neededBytes   = downloadBytes + 45*gigabyte
 )
 
 // Host answers what this machine is. Each field is one observation.
@@ -25,8 +26,8 @@ type Host struct {
 	Platform     string // GOOS/GOARCH
 	MacOSVersion func() (string, error)
 	TartVersion  func(context.Context) (string, error)
-	// FreeBytes counts what a build already holds as free, so that a build which had
-	// room to start has room to go on.
+	// FreeBytes counts what a build already downloaded as free, so that a build which
+	// had room to start has room to go on.
 	FreeBytes func() (uint64, error)
 }
 

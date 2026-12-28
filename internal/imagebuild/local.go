@@ -48,19 +48,20 @@ func tartVersion(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(output)), err
 }
 
-// freeBytes is the free space of a directory's volume, plus what is stored under held.
+// freeBytes is the free space of a directory's volume, plus what is stored under held,
+// up to the size of one download: clones count their shared blocks again.
 func freeBytes(directory, held string) (uint64, error) {
 	var volume syscall.Statfs_t
 	if err := syscall.Statfs(directory, &volume); err != nil {
 		return 0, err
 	}
-	free := volume.Bavail * uint64(volume.Bsize) // #nosec G115 -- a block size is positive.
+	var stored uint64
 	err := filepath.WalkDir(held, func(path string, _ fs.DirEntry, err error) error {
 		var file syscall.Stat_t
 		if err = errors.Join(err, syscall.Lstat(path, &file)); err == nil {
-			free += uint64(file.Blocks) * 512 // #nosec G115 -- a block count is positive.
+			stored += uint64(file.Blocks) * 512 // #nosec G115 -- a block count is positive.
 		}
 		return err
 	})
-	return free, err
+	return volume.Bavail*uint64(volume.Bsize) + min(stored, downloadBytes), err // #nosec G115 -- a block size is positive.
 }

@@ -29,14 +29,13 @@ node --version
 npm --version
 java -version 2>&1
 pod --version
-ccache --version | head -1
+ccache --version
 
 echo "-- Xcode"
 xcodebuild -version
 xcrun swift -e 'import Metal; precondition(MTLCreateSystemDefaultDevice() != nil); print("Swift compiles and the guest has a GPU")'
 
 echo "-- simulator"
-xcrun simctl boot "$SIMULATOR"
 xcrun simctl bootstatus "$SIMULATOR" -b
 xcrun simctl list devices booted
 xcrun simctl shutdown "$SIMULATOR"

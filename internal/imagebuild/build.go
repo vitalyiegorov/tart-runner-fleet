@@ -71,6 +71,9 @@ func (r Request) validate() error {
 	switch {
 	case domain.ValidateInstanceName(r.Name) != nil:
 		return fmt.Errorf("%w: %q is not a usable VM name", ErrInvalid, r.Name)
+	case strings.HasPrefix(r.Name, "trf-"):
+		// The daemon starts no jobs while a VM it does not know carries its prefix.
+		return fmt.Errorf("%w: names that begin with trf- belong to the fleet's runners", ErrInvalid)
 	case !runnerVersionGrammar.MatchString(r.RunnerVersion):
 		return fmt.Errorf("%w: runner version %q is not like %s", ErrInvalid, r.RunnerVersion, DefaultRunnerVersion)
 	case !sha256Grammar.MatchString(r.RunnerSHA256):
@@ -108,6 +111,11 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	inputs := filepath.Join(b.home(), "inputs")
 	if err := os.MkdirAll(inputs, 0o700); err != nil {
 		return err
+	}
+	// The build deletes what is in here and renames out of it, so it must be the
+	// directory itself and on the same volume.
+	if info, err := os.Lstat(b.home()); err != nil || !info.IsDir() {
+		return errors.Join(fmt.Errorf("%s must be a directory, not a link", b.home()), err)
 	}
 	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
 	if err != nil {
@@ -157,7 +165,8 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	}
 	b.step("Verifying the download")
 	if err := verifyImage(ctx, image, b.image.Digest); err != nil {
-		if errors.Is(err, ErrChecksum) {
+		if ctx.Err() == nil {
+			// Tart would take the damaged copy for a finished download next time.
 			err = errors.Join(err, os.RemoveAll(image))
 		}
 		return err
@@ -232,12 +241,17 @@ func (b Builder) discard(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	for _, name := range []string{building, checking} {
-		if exists(b.vm(name)) {
-			// It fails for a VM that is not running, which is the usual case.
-			_ = b.quiet(ctx, "stop", name)
+		if !exists(b.vm(name)) {
+			continue
+		}
+		// It fails for a VM that is not running, which is the usual case.
+		_ = b.quiet(ctx, "stop", name)
+		// Tart refuses to delete a VM that still runs. It also refuses what is left of
+		// an interrupted deletion, but nothing runs without its configuration.
+		if err := b.tart(ctx, cleanupTimeout, "delete", name); err != nil && exists(filepath.Join(b.vm(name), "config.json")) {
+			return fmt.Errorf("could not delete %s: %w", b.vm(name), err)
 		}
 	}
-	// `tart delete` refuses what is left of a VM whose deletion was interrupted.
 	return os.RemoveAll(filepath.Join(b.home(), "vms"))
 }
 
