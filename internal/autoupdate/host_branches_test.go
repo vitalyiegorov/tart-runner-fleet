@@ -103,9 +103,26 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if len(command.calls) != 9 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[6], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
 	}
+	// Half of a removal must not look like an installation, nor block the next one.
+	installed, journal := filepath.Join(host.stateDir, InstalledGenerationFile), filepath.Join(host.stateDir, UpdateJournalFile)
+	for _, path := range []string{installed, journal} {
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	command.fail = map[string]error{"launchctl print": errors.New("no such domain")}
 	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "does not answer") {
 		t.Fatalf("services were reported removed without launchd's word: %v", err)
+	}
+	if _, err := os.Stat(installed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the generation outlived its service: %v", err)
+	}
+	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
+	if err := host.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(journal); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the updater's journal is left: %v", err)
 	}
 	command.fail = nil // launchd still knows the service
 	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "did not stop") {

@@ -440,12 +440,13 @@ func (s Setup) Remove(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := host.Remove(ctx); err != nil {
-		return err
+	err = host.Remove(ctx)
+	var authority *filelock.Lock
+	if err == nil {
+		authority, err = s.awaitStop(ctx)
 	}
-	authority, err := s.awaitStop(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("the service may be stopped; run uninstall again, or setup to keep this Mac: %w", err)
 	}
 	defer func() { _ = authority.Close() }()
 	// The service is gone, so what is here now is all there will be.

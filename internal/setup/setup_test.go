@@ -825,7 +825,10 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), "the service did not stop")
+	mustFail(t, w.setup.Remove(context.Background()), "the service did not stop", "or setup to keep")
+	if exists(w.setup.state(autoupdate.InstalledGenerationFile)) {
+		t.Error("a node without its service counts as installed")
+	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	w.setup.Poll = time.Hour
