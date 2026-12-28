@@ -70,15 +70,9 @@ func (s *InstallationTokenSource) Token(ctx context.Context) (string, error) {
 	if s.token != "" && now.Add(time.Minute).Before(s.expires) {
 		return s.token, nil
 	}
-	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(s.privateKey.reveal()))
+	appJWT, err := s.privateKey.AppJWT(s.clientID, now)
 	if err != nil {
-		return "", errors.New("parse GitHub App private key")
-	}
-	claims := jwt.RegisteredClaims{Issuer: s.clientID, IssuedAt: jwt.NewNumericDate(now.Add(-time.Minute)),
-		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute))}
-	appJWT, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
-	if err != nil {
-		return "", errors.New("sign GitHub App JWT")
+		return "", err
 	}
 	endpoint := *s.base
 	endpoint.Path = strings.TrimRight(s.base.Path, "/") + "/app/installations/" + strconv.FormatInt(s.installationID, 10) + "/access_tokens"
@@ -122,6 +116,22 @@ func (s *InstallationTokenSource) Token(ctx context.Context) (string, error) {
 	s.token, s.expires = payload.Token, payload.ExpiresAt.UTC()
 	s.actionsWrite = payload.Permissions["actions"] == "write"
 	return s.token, nil
+}
+
+// AppJWT signs the short-lived token with which the GitHub App itself, rather
+// than one of its installations, speaks to GitHub.
+func (s *PrivateKeySecret) AppJWT(clientID string, now time.Time) (string, error) {
+	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(s.reveal()))
+	if err != nil {
+		return "", errors.New("parse GitHub App private key")
+	}
+	claims := jwt.RegisteredClaims{Issuer: clientID, IssuedAt: jwt.NewNumericDate(now.Add(-time.Minute)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute))}
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+	if err != nil {
+		return "", errors.New("sign GitHub App JWT")
+	}
+	return signed, nil
 }
 
 func APIBaseURL(configURL string) (string, error) {

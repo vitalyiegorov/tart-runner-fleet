@@ -50,6 +50,8 @@ all changes as safety critical.
 - `internal/discharge`: the one guarded operator mutation and its ordering rules.
 - `internal/imagebuild`: `fleet image build`, which makes a checked macOS base image from
   pinned inputs (ADR 0109). `guest/` holds the scripts that run inside the VM.
+- `internal/setup`: `fleet setup` and `fleet uninstall`, which make one Mac a node and
+  take it away again (ADR 0110). `install.sh` downloads the release that runs it.
 - `internal/cachegate`: `fleet cache-gate`, the write gate in front of a node's
   LAN Actions cache (ADR 0078) and its read-only npm read-through cache (ADR 0093);
   `deploy/actions-cache/` holds its units and the runner image recipe, and

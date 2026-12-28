@@ -89,7 +89,7 @@ func (h *SystemdHost) Prepare(ctx context.Context, current, candidate Generation
 		return err
 	}
 	prepared := filepath.Join(h.rootDir, "systemd", candidate.Version, unit)
-	if err := atomicWrite(prepared, rendered, 0o600); err != nil {
+	if err := AtomicWrite(prepared, rendered, 0o600); err != nil {
 		return err
 	}
 	canonical := filepath.Join(h.unitsDir, unit)
@@ -98,7 +98,7 @@ func (h *SystemdHost) Prepare(ctx context.Context, current, candidate Generation
 		return err
 	}
 	backup := filepath.Join(h.stateDir, updateBackupUnitFile)
-	if err := atomicWrite(backup, oldUnit, 0o600); err != nil {
+	if err := AtomicWrite(backup, oldUnit, 0o600); err != nil {
 		return err
 	}
 	updaterBackup := filepath.Join(h.stateDir, updateBackupUpdaterUnitFile)
@@ -114,7 +114,7 @@ func (h *SystemdHost) Prepare(ctx context.Context, current, candidate Generation
 	journal, _ := json.Marshal(updateJournal{Current: current, Candidate: candidate, PreparedPlist: prepared,
 		BackupPlist: backup, BackupUpdater: updaterBackup, HadUpdater: hadUpdater,
 		BackupTimer: timerBackup, HadTimer: hadTimer})
-	return atomicWrite(filepath.Join(h.stateDir, UpdateJournalFile), journal, 0o600)
+	return AtomicWrite(filepath.Join(h.stateDir, UpdateJournalFile), journal, 0o600)
 }
 
 func (h *SystemdHost) Activate(ctx context.Context, candidate Generation) error {
@@ -127,7 +127,7 @@ func (h *SystemdHost) Activate(ctx context.Context, candidate Generation) error 
 		return err
 	}
 	unit := SystemdUnitName(candidate.Mode)
-	if err := atomicWrite(filepath.Join(h.unitsDir, unit), body, 0o600); err != nil {
+	if err := AtomicWrite(filepath.Join(h.unitsDir, unit), body, 0o600); err != nil {
 		return err
 	}
 	if err := h.systemctl(ctx, "daemon-reload"); err != nil {
@@ -153,7 +153,7 @@ func (h *SystemdHost) Commit(ctx context.Context, candidate Generation) error {
 		if err != nil {
 			return err
 		}
-		if err := atomicWrite(filepath.Join(h.unitsDir, unit), rendered, 0o600); err != nil {
+		if err := AtomicWrite(filepath.Join(h.unitsDir, unit), rendered, 0o600); err != nil {
 			return err
 		}
 	}
@@ -172,7 +172,7 @@ func (h *SystemdHost) Commit(ctx context.Context, candidate Generation) error {
 		return err
 	}
 	body, _ := json.Marshal(candidate)
-	if err := atomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
+	if err := AtomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
 		return err
 	}
 	return h.clearTransaction()
@@ -188,7 +188,7 @@ func (h *SystemdHost) Rollback(ctx context.Context, current Generation) error {
 		if readErr != nil {
 			return readErr
 		}
-		if err := atomicWrite(filepath.Join(h.unitsDir, SystemdUnitName(journal.Candidate.Mode)), backup, 0o600); err != nil {
+		if err := AtomicWrite(filepath.Join(h.unitsDir, SystemdUnitName(journal.Candidate.Mode)), backup, 0o600); err != nil {
 			return err
 		}
 	}
@@ -221,7 +221,7 @@ func (h *SystemdHost) Rollback(ctx context.Context, current Generation) error {
 		}
 	}
 	body, _ := json.Marshal(current)
-	if err := atomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
+	if err := AtomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
 		return err
 	}
 	if err := atomicSymlink(current.ReleaseDir, filepath.Join(h.rootDir, CurrentGenerationLink)); err != nil {
@@ -294,7 +294,7 @@ func (h *SystemdHost) restoreUnit(had bool, backup, unit string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(path, body, 0o600)
+	return AtomicWrite(path, body, 0o600)
 }
 
 func (h *SystemdHost) systemctl(ctx context.Context, args ...string) error {

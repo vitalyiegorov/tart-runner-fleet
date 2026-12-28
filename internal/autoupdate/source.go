@@ -16,9 +16,14 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 )
 
 var safeRepository = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// downloadTimeout bounds one update's queries and downloads together. An archive is
+// about 10 MB.
+const downloadTimeout = 30 * time.Minute
 
 type Release struct {
 	Version string
@@ -85,9 +90,17 @@ func LatestProductionRelease(ctx context.Context, root, repository string, comma
 		target.OS == "" || target.Arch == "" {
 		return Release{}, ErrInvalidGeneration
 	}
+	// A stalled download must not keep every later update from starting.
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
 	body, err := command.Run(ctx, "gh", "api", "repos/"+repository+"/releases/latest")
 	if err != nil {
-		return Release{}, fmt.Errorf("query latest release: %w", err)
+		// A public release needs no login, so a node without a logged-in GitHub CLI
+		// can still update (ADR 0110).
+		var publicErr error
+		if body, publicErr = command.Run(ctx, "curl", "-fsSL", "https://api.github.com/repos/"+repository+"/releases/latest"); publicErr != nil {
+			return Release{}, fmt.Errorf("query latest release: %w", errors.Join(err, publicErr))
+		}
 	}
 	var metadata struct {
 		TagName    string `json:"tag_name"`
@@ -121,7 +134,11 @@ func LatestProductionRelease(ctx context.Context, root, repository string, comma
 	archiveName := target.ArchiveName(metadata.TagName)
 	if _, err := command.Run(ctx, "gh", "release", "download", metadata.TagName, "--repo", repository,
 		"--pattern", archiveName, "--pattern", "SHA256SUMS", "--dir", download); err != nil {
-		return Release{}, fmt.Errorf("download release: %w", err)
+		assets := "https://github.com/" + repository + "/releases/download/" + metadata.TagName + "/"
+		if _, publicErr := command.Run(ctx, "curl", "-fsSL", "--output-dir", download, "--remote-name-all",
+			assets+archiveName, assets+"SHA256SUMS"); publicErr != nil {
+			return Release{}, fmt.Errorf("download release: %w", errors.Join(err, publicErr))
+		}
 	}
 	if err := VerifyNamedChecksum(filepath.Join(download, "SHA256SUMS"), download, archiveName); err != nil {
 		return Release{}, err
@@ -169,7 +186,7 @@ func stageChecksumManifest(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(destination, body, 0o600)
+	return AtomicWrite(destination, body, 0o600)
 }
 
 func verifyReleaseIdentity(dir, version string) error {

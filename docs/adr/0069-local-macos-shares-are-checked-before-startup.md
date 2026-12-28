@@ -43,6 +43,11 @@ existence and directory type, not guest access, full directory readability, or
 continued existence after validation. Lookup permission failures are closed;
 runtime filesystem changes and global share isolation remain separate concerns.
 
+**Amended 2026-12-28 ([ADR 0110](0110-setup-makes-one-mac-a-node.md)):** the same
+check now covers every host path a Mac's configuration can name.
+`github.app.privateKeyFile` must be a file with mode `0600`. `linuxSerialLogDirectory` may be absent,
+because the daemon creates it, but must not be something else.
+
 ## Evidence and consequences
 
 The daemon incident replay fails before the fix in observe, shadow, canary, and

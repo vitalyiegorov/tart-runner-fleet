@@ -9,6 +9,7 @@ package filelock
 import (
 	"errors"
 	"fmt"
+	"os"
 	"syscall"
 )
 
@@ -47,6 +48,20 @@ func TryAcquire(path string) (*Lock, error) {
 		err = ErrHeld
 	}
 	return nil, fmt.Errorf("lock file: %w", err)
+}
+
+// RemoveDirectory deletes a directory in which the caller holds a lock. The directory
+// first gets another name, in one step, so whoever takes the lock next starts in a
+// directory of their own.
+func RemoveDirectory(path string) error {
+	removed := path + ".removed"
+	if err := errors.Join(os.RemoveAll(removed), os.Rename(path, removed)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(removed); err != nil {
+		return fmt.Errorf("delete %s: %w", removed, err)
+	}
+	return nil
 }
 
 // Inode names the locked file itself rather than its path: a file that replaced

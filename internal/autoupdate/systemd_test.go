@@ -851,7 +851,7 @@ func TestSystemdRollbackKeepsAUnitTheJournalDoesNotName(t *testing.T) {
 	// then the only one there is.
 	journal.BackupPlist = ""
 	body, _ := json.Marshal(journal)
-	if err := atomicWrite(filepath.Join(host.stateDir, UpdateJournalFile), body, 0o600); err != nil {
+	if err := AtomicWrite(filepath.Join(host.stateDir, UpdateJournalFile), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(canonical, []byte("running-unit"), 0o600); err != nil {

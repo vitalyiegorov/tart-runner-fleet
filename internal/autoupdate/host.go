@@ -100,6 +100,87 @@ func (h *LocalHost) Adopt(ctx context.Context, candidate Generation) error {
 	return h.Commit(ctx, candidate)
 }
 
+// Install boots the first generation of a node that has none and adopts it. The
+// caller has established that no other controller is installed and that no job runs
+// (ADR 0110).
+func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
+	if err := h.Validate(ctx, candidate); err != nil {
+		return err
+	}
+	prepared, err := h.renderService(ctx, candidate)
+	if err != nil {
+		return err
+	}
+	if err := h.boot(ctx, prepared, candidate.Mode); err != nil {
+		return err
+	}
+	return h.Adopt(ctx, candidate)
+}
+
+// Remove stops the updater and then the authority daemon, and deletes their
+// LaunchAgents. The record of the installed generation goes first: a node whose
+// removal stops halfway must count as not installed, so that it can be installed
+// again. A bootout fails for a service that is not loaded and returns before the
+// process has ended, so what counts is that launchd no longer knows it.
+func (h *LocalHost) Remove(ctx context.Context) error {
+	if _, err := h.command.Run(ctx, "launchctl", "print", h.domain); err != nil {
+		return fmt.Errorf("launchd does not answer for %s; log in on the Mac itself: %w", h.domain, err)
+	}
+	installed := filepath.Join(h.stateDir, InstalledGenerationFile)
+	if err := removeFiles(installed); err != nil {
+		return err
+	}
+	for _, mode := range []string{"updater-handoff", "updater"} {
+		if err := h.unload(ctx, h.domain+"/"+serviceLabel(mode)); err != nil {
+			return err
+		}
+	}
+	// An updater that was at work may have left its journal, which keeps a node from being
+	// installed again, or a new record.
+	if err := removeFiles(installed, filepath.Join(h.stateDir, UpdateJournalFile)); err != nil {
+		return err
+	}
+	if err := h.unload(ctx, h.domain+"/"+serviceLabel("authority")); err != nil {
+		return err
+	}
+	return removeFiles(filepath.Join(h.launchAgentsDir, UpdaterHandoffPlist), filepath.Join(h.launchAgentsDir, UpdaterPlist),
+		filepath.Join(h.launchAgentsDir, CanonicalPlist))
+}
+
+// unload stops a service and waits until launchd has forgotten it.
+func (h *LocalHost) unload(ctx context.Context, service string) error {
+	_, _ = h.command.Run(ctx, "launchctl", "bootout", service)
+	for attempt := 1; ; attempt++ {
+		_, err := h.command.Run(ctx, "launchctl", "print", service)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if exitedWith(err, 113) { // launchctl's explicit service-not-found result.
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("ask launchd about %s: %w", service, err)
+		}
+		if attempt >= h.readyAttempts {
+			return fmt.Errorf("%s did not stop", service)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(h.readyDelay):
+		}
+	}
+}
+
+func removeFiles(paths ...string) error {
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // normalizeHostConfig applies every validation a release transaction needs
 // regardless of which supervisor it drives, so each constructor is left with
 // only its own domain gate and the two cannot drift apart.
@@ -283,33 +364,9 @@ func (h *LocalHost) Prepare(ctx context.Context, current, candidate Generation) 
 	if err := h.ensureQuiescent(ctx, current); err != nil {
 		return err
 	}
-	templateName := "com.vitalyiegorov.tart-runner-fleet." + candidate.Mode + ".plist"
-	if candidate.Mode == "observe" {
-		templateName = CanonicalPlist
-	}
-	template, err := os.ReadFile(filepath.Join(candidate.ReleaseDir, templateName)) // #nosec G304 -- mode is enumerated.
+	prepared, err := h.renderService(ctx, candidate)
 	if err != nil {
 		return err
-	}
-	if strings.Count(string(template), defaultConfigTemplateArgument) != 1 {
-		return ErrInvalidGeneration
-	}
-	rendered := strings.Replace(string(template), defaultConfigTemplateArgument, "--config="+xmlEscape(candidate.ConfigPath), 1)
-	rendered = strings.ReplaceAll(rendered, "__RELEASE_DIR__", candidate.ReleaseDir)
-	rendered = strings.ReplaceAll(rendered, "__STATE_DIR__", h.stateDir)
-	if strings.Contains(rendered, "__") {
-		return ErrInvalidGeneration
-	}
-	generationDir := filepath.Join(h.rootDir, "launchd", candidate.Version)
-	if err := os.MkdirAll(generationDir, 0o700); err != nil {
-		return err
-	}
-	prepared := filepath.Join(generationDir, candidate.Mode+".plist")
-	if err := atomicWrite(prepared, []byte(rendered), 0o600); err != nil {
-		return err
-	}
-	if _, err := h.command.Run(ctx, "plutil", "-lint", prepared); err != nil {
-		return fmt.Errorf("lint launchd generation: %w", err)
 	}
 	canonical := filepath.Join(h.launchAgentsDir, CanonicalPlist)
 	oldPlist, err := os.ReadFile(canonical) // #nosec G304 -- fixed launch agent path.
@@ -317,7 +374,7 @@ func (h *LocalHost) Prepare(ctx context.Context, current, candidate Generation) 
 		return err
 	}
 	backup := filepath.Join(h.stateDir, updateBackupFile)
-	if err := atomicWrite(backup, oldPlist, 0o600); err != nil {
+	if err := AtomicWrite(backup, oldPlist, 0o600); err != nil {
 		return err
 	}
 	updaterBackup := filepath.Join(h.stateDir, updateBackupUpdaterFile)
@@ -327,7 +384,41 @@ func (h *LocalHost) Prepare(ctx context.Context, current, candidate Generation) 
 	}
 	journal, _ := json.Marshal(updateJournal{Current: current, Candidate: candidate, PreparedPlist: prepared,
 		BackupPlist: backup, BackupUpdater: updaterBackup, HadUpdater: hadUpdater})
-	return atomicWrite(filepath.Join(h.stateDir, UpdateJournalFile), journal, 0o600)
+	return AtomicWrite(filepath.Join(h.stateDir, UpdateJournalFile), journal, 0o600)
+}
+
+// renderService writes the LaunchAgent that boots candidate beside the releases
+// and proves launchd can read it. Nothing is loaded.
+func (h *LocalHost) renderService(ctx context.Context, candidate Generation) (string, error) {
+	templateName := "com.vitalyiegorov.tart-runner-fleet." + candidate.Mode + ".plist"
+	if candidate.Mode == "observe" {
+		templateName = CanonicalPlist
+	}
+	template, err := os.ReadFile(filepath.Join(candidate.ReleaseDir, templateName)) // #nosec G304 -- mode is enumerated.
+	if err != nil {
+		return "", err
+	}
+	if strings.Count(string(template), defaultConfigTemplateArgument) != 1 {
+		return "", ErrInvalidGeneration
+	}
+	rendered := strings.Replace(string(template), defaultConfigTemplateArgument, "--config="+xmlEscape(candidate.ConfigPath), 1)
+	rendered = strings.ReplaceAll(rendered, "__RELEASE_DIR__", candidate.ReleaseDir)
+	rendered = strings.ReplaceAll(rendered, "__STATE_DIR__", h.stateDir)
+	if strings.Contains(rendered, "__") {
+		return "", ErrInvalidGeneration
+	}
+	generationDir := filepath.Join(h.rootDir, "launchd", candidate.Version)
+	if err := os.MkdirAll(generationDir, 0o700); err != nil {
+		return "", err
+	}
+	prepared := filepath.Join(generationDir, candidate.Mode+".plist")
+	if err := AtomicWrite(prepared, []byte(rendered), 0o600); err != nil {
+		return "", err
+	}
+	if _, err := h.command.Run(ctx, "plutil", "-lint", prepared); err != nil {
+		return "", fmt.Errorf("lint launchd generation: %w", err)
+	}
+	return prepared, nil
 }
 
 func (h *LocalHost) Activate(ctx context.Context, candidate Generation) error {
@@ -335,15 +426,20 @@ func (h *LocalHost) Activate(ctx context.Context, candidate Generation) error {
 	if err != nil || journal.Candidate != candidate {
 		return ErrInvalidGeneration
 	}
-	body, err := os.ReadFile(journal.PreparedPlist) // #nosec G304 -- journal written by Prepare.
+	return h.boot(ctx, journal.PreparedPlist, candidate.Mode)
+}
+
+// boot makes a rendered LaunchAgent the one that starts at login and starts it.
+func (h *LocalHost) boot(ctx context.Context, prepared, mode string) error {
+	body, err := os.ReadFile(prepared) // #nosec G304 -- written by renderService.
 	if err != nil {
 		return err
 	}
 	canonical := filepath.Join(h.launchAgentsDir, CanonicalPlist)
-	if err := atomicWrite(canonical, body, 0o600); err != nil {
+	if err := AtomicWrite(canonical, body, 0o600); err != nil {
 		return err
 	}
-	label := serviceLabel(candidate.Mode)
+	label := serviceLabel(mode)
 	_, _ = h.command.Run(ctx, "launchctl", "bootout", h.domain+"/"+label)
 	if err := h.bootstrapService(ctx, canonical); err != nil {
 		return err
@@ -413,7 +509,7 @@ func awaitReady(ctx context.Context, command Command, candidate Generation, atte
 func (h *LocalHost) Commit(ctx context.Context, candidate Generation) error {
 	updater := h.renderUpdater(candidate)
 	updaterPath := filepath.Join(h.launchAgentsDir, UpdaterPlist)
-	if err := atomicWrite(updaterPath, updater, 0o600); err != nil {
+	if err := AtomicWrite(updaterPath, updater, 0o600); err != nil {
 		return err
 	}
 	updaterLabel := h.domain + "/com.vitalyiegorov.tart-runner-fleet.updater"
@@ -423,7 +519,7 @@ func (h *LocalHost) Commit(ctx context.Context, candidate Generation) error {
 		// bootstrap the replacement. Delegate that boundary to a distinct,
 		// retrying one-shot job which waits for the durable commit first.
 		handoffPath := filepath.Join(h.launchAgentsDir, UpdaterHandoffPlist)
-		if err := atomicWrite(handoffPath, h.renderUpdaterHandoff(candidate), 0o600); err != nil {
+		if err := AtomicWrite(handoffPath, h.renderUpdaterHandoff(candidate), 0o600); err != nil {
 			return err
 		}
 		handoffLabel := h.domain + "/com.vitalyiegorov.tart-runner-fleet.updater-handoff"
@@ -438,7 +534,7 @@ func (h *LocalHost) Commit(ctx context.Context, candidate Generation) error {
 		return err
 	}
 	body, _ := json.Marshal(candidate)
-	if err := atomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
+	if err := AtomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
 		return err
 	}
 	return h.clearTransaction()
@@ -631,7 +727,7 @@ func (h *LocalHost) Rollback(ctx context.Context, current Generation) error {
 	}
 	_, _ = h.command.Run(ctx, "launchctl", "bootout", h.domain+"/"+serviceLabel(journal.Candidate.Mode))
 	canonical := filepath.Join(h.launchAgentsDir, CanonicalPlist)
-	if err := atomicWrite(canonical, backup, 0o600); err != nil {
+	if err := AtomicWrite(canonical, backup, 0o600); err != nil {
 		return err
 	}
 	if err := h.bootstrapService(ctx, canonical); err != nil {
@@ -651,14 +747,14 @@ func (h *LocalHost) Rollback(ctx context.Context, current Generation) error {
 		if readErr != nil {
 			return readErr
 		}
-		if err := atomicWrite(updaterPath, updater, 0o600); err != nil {
+		if err := AtomicWrite(updaterPath, updater, 0o600); err != nil {
 			return err
 		}
 	} else if err := os.Remove(updaterPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	body, _ := json.Marshal(current)
-	if err := atomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
+	if err := AtomicWrite(filepath.Join(h.stateDir, InstalledGenerationFile), body, 0o600); err != nil {
 		return err
 	}
 	if err := atomicSymlink(current.ReleaseDir, filepath.Join(h.rootDir, CurrentGenerationLink)); err != nil {
@@ -678,7 +774,7 @@ func backupIfPresent(source, destination string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return true, atomicWrite(destination, body, 0o600)
+	return true, AtomicWrite(destination, body, 0o600)
 }
 
 // bootstrapService absorbs the short unload-to-load race launchd can expose
@@ -828,7 +924,9 @@ func serviceLabel(mode string) string {
 	return "com.vitalyiegorov.tart-runner-fleet." + mode
 }
 
-func atomicWrite(path string, body []byte, mode os.FileMode) error {
+// AtomicWrite replaces a file in one durable step. A mode of 0600 holds from the first
+// byte, so nobody else can read the file at any moment.
+func AtomicWrite(path string, body []byte, mode os.FileMode) error {
 	return atomicWriteWith(path, body, mode, atomicWriteOps{
 		mkdirAll: os.MkdirAll,
 		createTemp: func(directory, pattern string) (atomicWriteFile, error) {

@@ -64,6 +64,58 @@ func TestValidateLocalHostShare(t *testing.T) {
 	}
 }
 
+// Replay #161: a configuration copied from another Mac names that Mac's paths.
+func TestValidateLocalHostChecksEveryHostPath(t *testing.T) {
+	const path = "/Users/other/thing"
+	for _, tc := range []struct {
+		name  string
+		set   func(*config.Config)
+		mode  fs.FileMode
+		err   error
+		field string
+		want  string
+	}{
+		{name: "absent key", set: keyAt(path), err: fs.ErrNotExist, field: "github.app.privateKeyFile", want: "does not exist; create the file"},
+		{name: "key is a directory", set: keyAt(path), mode: fs.ModeDir, field: "github.app.privateKeyFile", want: "not a file"},
+		{name: "key others can read", set: keyAt(path), mode: 0o644, field: "github.app.privateKeyFile", want: "chmod 600"},
+		{name: "key", set: keyAt(path), mode: 0o600},
+		{name: "console directory is a file", set: consoleAt(path), field: "linuxSerialLogDirectory", want: "not a directory"},
+		{name: "console directory not created yet", set: consoleAt(path), err: fs.ErrNotExist},
+		{name: "console directory", set: consoleAt(path), mode: fs.ModeDir},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Default()
+			tc.set(&cfg)
+			// They are used whichever guests the Mac runs.
+			for _, enabled := range []bool{true, false} {
+				cfg.MacOS.Enabled = enabled
+				err := ValidateLocalHost(cfg, "darwin", func(asked string) (fs.FileInfo, error) {
+					if asked != path {
+						t.Fatalf("looked up %q", asked)
+					}
+					info, _ := (fstest.MapFS{"x": &fstest.MapFile{Mode: tc.mode}}).Stat("x")
+					return info, tc.err
+				}, validatedHost)
+				if tc.want == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), tc.field) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("macOS guests %t: error = %v", enabled, err)
+				}
+			}
+		})
+	}
+}
+
+func keyAt(path string) func(*config.Config) {
+	return func(cfg *config.Config) { cfg.GitHub.App.PrivateKeyFile = path }
+}
+
+func consoleAt(path string) func(*config.Config) {
+	return func(cfg *config.Config) { cfg.Linux.SerialLogDirectory = path }
+}
+
 func TestLocalHostLookupDiagnosticIsBounded(t *testing.T) {
 	cfg := config.Default()
 	cfg.MacOS.SharedDirectoryPath = "/" + strings.Repeat("x", 4096)

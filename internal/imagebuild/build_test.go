@@ -509,6 +509,49 @@ func TestOnlyOneBuildRunsAtATime(t *testing.T) {
 	}
 }
 
+// Not parallel: a process that another test starts holds a copy of the lock until it runs.
+func TestCleanRemovesWhatBuildsLeft(t *testing.T) {
+	w := arrange(t, "fail", 0)
+	builder := w.builder()
+	clean := func(want string) {
+		t.Helper()
+		if err := builder.Clean(context.Background()); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Fatalf("got %v, want %q", err, want)
+		}
+	}
+	clean("") // nothing was built
+	for _, name := range []string{building, "mine"} {
+		_ = os.MkdirAll(w.path(home, "vms", name), 0o700)
+	}
+	lock, err := filelock.TryAcquire(w.path(home, "build.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean("an image build is running")
+	_ = lock.Close()
+	clean("not made by a build")
+	_ = os.Remove(w.path(home, "vms", "mine"))
+	// A link would lead the cleaning to another Tart home.
+	theirs := t.TempDir()
+	_ = os.Mkdir(filepath.Join(theirs, building), 0o700)
+	if err := errors.Join(os.RemoveAll(w.path(home, "vms")), os.Symlink(theirs, w.path(home, "vms"))); err != nil {
+		t.Fatal(err)
+	}
+	clean("not a link")
+	if !exists(filepath.Join(theirs, building)) {
+		t.Fatal("a VM behind a link was deleted")
+	}
+	_ = os.Remove(w.path(home, "vms"))
+	// The second time, an interrupted cleaning left what it had renamed.
+	for range 2 {
+		clean("")
+		if exists(w.path(home)) || exists(w.path(home+".removed")) {
+			t.Fatal("the build's files were left behind")
+		}
+		_ = os.MkdirAll(w.path(home+".removed", "cache"), 0o700)
+	}
+}
+
 func TestACancelledBuildCleansUp(t *testing.T) {
 	t.Parallel()
 	w := arrange(t, "hang", 5)
@@ -639,7 +682,7 @@ func TestTheHostIsCheckedBeforeAnythingIsDownloaded(t *testing.T) {
 	newer := readyHost()
 	newer.TartVersion = tartAnswer("2.40.0")
 	newer.FreeBytes = func() (uint64, error) { return neededBytes, nil }
-	if missing := newer.missing(context.Background()); len(missing) != 0 {
+	if missing := newer.Missing(context.Background()); len(missing) != 0 {
 		t.Errorf("a ready host was refused: %q", missing)
 	}
 }
@@ -775,7 +818,10 @@ func TestFreeBytesCountsWhatTheBuildAlreadyHolds(t *testing.T) {
 	if _, err := freeBytes(home, strings.Repeat("a", 5000)); err == nil {
 		t.Fatal("an unreadable download counted as absent")
 	}
-	if _, err := freeBytes(filepath.Join(home, "absent"), held); err == nil {
+	if _, err := freeBytes(filepath.Join(home, "no Tart home yet"), held); err != nil {
+		t.Fatalf("a Tart that has not run yet: %v", err)
+	}
+	if _, err := freeBytes(filepath.Join(home, "absent", "home"), held); err == nil {
 		t.Fatal("an absent volume was measured")
 	}
 }

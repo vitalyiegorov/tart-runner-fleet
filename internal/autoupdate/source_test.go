@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,6 +50,55 @@ func (c *releaseCommand) Run(_ context.Context, name string, args ...string) ([]
 		return nil, nil
 	}
 	return nil, errors.New("unexpected command")
+}
+
+// A node set up without a GitHub login (ADR 0110) reads the public release.
+type publicCommand struct {
+	*releaseCommand
+	calls   int
+	failing int
+}
+
+func (c *publicCommand) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		return nil, errors.New(name + " may run forever")
+	}
+	if name != "curl" {
+		return nil, exec.ErrNotFound
+	}
+	c.calls++
+	if c.calls == c.failing {
+		return nil, errors.New("offline")
+	}
+	if len(args) == 2 {
+		if args[1] != "https://api.github.com/repos/owner/repo/releases/latest" {
+			return nil, errors.New("unexpected address " + args[1])
+		}
+		return c.releaseCommand.Run(ctx, "gh", "api", "")
+	}
+	for _, asset := range args[len(args)-2:] {
+		if !strings.HasPrefix(asset, "https://github.com/owner/repo/releases/download/v2/") {
+			return nil, errors.New("unexpected address " + asset)
+		}
+	}
+	return c.releaseCommand.Run(ctx, "gh", "release", args[2])
+}
+
+func TestAPublicReleaseNeedsNoGitHubCLI(t *testing.T) {
+	assets := makeReleaseAssets(t, t.TempDir(), "v2", false)
+	for failing, want := range []string{"", "query latest release", "download release"} {
+		command := &publicCommand{releaseCommand: &releaseCommand{metadata: `{"tag_name":"v2"}`, assets: assets}, failing: failing}
+		release, err := LatestProductionRelease(context.Background(), t.TempDir(), "owner/repo", command, testTarget)
+		if want == "" {
+			if err != nil || release.Version != "v2" {
+				t.Fatalf("release %+v, %v", release, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, exec.ErrNotFound) || !strings.Contains(err.Error(), "offline") {
+			t.Errorf("error = %v, want %q and both causes", err, want)
+		}
+	}
 }
 
 func TestLatestProductionReleaseFailsClosedAtSourceBoundaries(t *testing.T) {

@@ -31,9 +31,9 @@ type Host struct {
 	FreeBytes func() (uint64, error)
 }
 
-// missing lists everything that would stop a build on this host, so the operator
-// fixes it all at once. An observation that could not be made counts as missing.
-func (h Host) missing(ctx context.Context) []string {
+// Unsupported lists what keeps this host from running macOS guests at all, so the
+// operator fixes it all at once. An observation that could not be made counts.
+func (h Host) Unsupported(ctx context.Context) []string {
 	if h.Platform != "darwin/arm64" {
 		return []string{"an Apple silicon Mac is required; this host is " + h.Platform}
 	}
@@ -50,6 +50,12 @@ func (h Host) missing(ctx context.Context) []string {
 	} else if order, err := autoupdate.CompareVersions(version, minimumTartVersion); err != nil || order < 0 {
 		missing = append(missing, fmt.Sprintf("Tart %s or later is required; this Mac has %q", minimumTartVersion, version))
 	}
+	return missing
+}
+
+// Missing adds the disk space a build needs.
+func (h Host) Missing(ctx context.Context) []string {
+	missing := h.Unsupported(ctx)
 	if free, err := h.FreeBytes(); err != nil {
 		missing = append(missing, "cannot read free disk space: "+err.Error())
 	} else if free < neededBytes {

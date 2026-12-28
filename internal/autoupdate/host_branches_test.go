@@ -72,6 +72,130 @@ func TestLocalHostConstructionAndCurrentFailClosed(t *testing.T) {
 	}
 }
 
+func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
+	host, command, _, candidate, canonical := hostFixture(t)
+	command.launchPrint = "missing"
+	command.fail = map[string]error{"launchctl print gui/501/": missingService(113)}
+	if err := os.RemoveAll(host.launchAgentsDir); err != nil {
+		t.Fatal(err)
+	}
+	command.current = ""
+	if err := host.Install(context.Background(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(canonical); err != nil || !namesPlistArgument(string(body), candidate.ReleaseDir+"/fleet") {
+		t.Fatalf("canonical plist %q, %v", body, err)
+	}
+	if installed, err := host.Current(context.Background()); err != nil || installed != candidate {
+		t.Fatalf("installed %+v, %v", installed, err)
+	}
+	command.calls = nil
+	if err := host.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(host.launchAgentsDir); err != nil || len(left) != 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	if _, err := host.Current(context.Background()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the generation still counts as installed: %v", err)
+	}
+	// The updater goes first, so that it cannot start what is being stopped.
+	if len(command.calls) != 7 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[5], ".authority") {
+		t.Fatalf("calls = %q", command.calls)
+	}
+	// Half of a removal must not look like an installation, nor block the next one.
+	installed, journal := filepath.Join(host.stateDir, InstalledGenerationFile), filepath.Join(host.stateDir, UpdateJournalFile)
+	for _, path := range []string{installed, journal} {
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command.fail = map[string]error{"launchctl print": errors.New("no such domain")}
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Fatalf("services were reported removed without launchd's word: %v", err)
+	}
+	if _, err := os.Stat(installed); err != nil {
+		t.Fatalf("a removal that could not begin changed something: %v", err)
+	}
+	command.fail = map[string]error{"launchctl print gui/501/": errors.New("input/output error")}
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "ask launchd about") {
+		t.Fatalf("a service that launchd could not look up counts as stopped: %v", err)
+	}
+	if err := os.WriteFile(installed, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The updater stops and the daemon does not.
+	command.fail = map[string]error{".updater": missingService(113)}
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), ".authority did not stop") {
+		t.Fatal(err)
+	}
+	for _, path := range []string{installed, journal} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s outlived the updater: %v", path, err)
+		}
+	}
+	command.fail = nil // launchd still knows the service
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "did not stop") {
+		t.Fatalf("a loaded service was reported removed: %v", err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	host.readyAttempts, host.readyDelay = 2, time.Hour
+	if err := host.Remove(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	soon, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	if err := host.Remove(soon); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	command.fail = map[string]error{"launchctl print gui/501/": missingService(113)}
+	if err := os.MkdirAll(filepath.Join(canonical, "in the way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Remove(context.Background()); err == nil {
+		t.Fatal("a LaunchAgent that is still there was reported removed")
+	}
+}
+
+// What cannot be deleted must not be reported removed.
+func TestRemoveReportsAFileThatStays(t *testing.T) {
+	for _, name := range []string{InstalledGenerationFile, UpdateJournalFile} {
+		host, command, _, _, _ := hostFixture(t)
+		command.fail = map[string]error{"launchctl print gui/501/": missingService(113)}
+		path := filepath.Join(host.stateDir, name)
+		if err := errors.Join(os.RemoveAll(path), os.MkdirAll(filepath.Join(path, "in the way"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestInstallStopsAtTheFirstFailure(t *testing.T) {
+	for _, needle := range []string{"config validate", "plutil", "bootstrap", "status --require-healthy"} {
+		host, command, _, candidate, _ := hostFixture(t)
+		command.fail = map[string]error{needle: errors.New("refused by " + needle)}
+		if err := host.Install(context.Background(), candidate); err == nil || !strings.Contains(err.Error(), needle) {
+			t.Errorf("%s: %v", needle, err)
+		}
+		if _, err := os.Stat(filepath.Join(host.launchAgentsDir, UpdaterPlist)); err == nil {
+			t.Errorf("%s: the updater was installed", needle)
+		}
+	}
+	host, _, _, candidate, _ := hostFixture(t)
+	if err := os.RemoveAll(host.launchAgentsDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(host.launchAgentsDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Install(context.Background(), candidate); err == nil {
+		t.Error("a file in place of the LaunchAgents directory was accepted")
+	}
+}
+
 func TestAdoptRequiresMatchingHealthyBootAndNoTransaction(t *testing.T) {
 	host, _, current, _, canonical := hostFixture(t)
 	if err := os.WriteFile(canonical, []byte("<string>"+current.ReleaseDir+"/fleet</string><string>--mode=authority</string>"), 0o600); err != nil {
@@ -681,7 +805,7 @@ func TestAtomicWriteRejectsInvalidParents(t *testing.T) {
 	if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicWrite(filepath.Join(parent, "child"), []byte("x"), 0o600); err == nil {
+	if err := AtomicWrite(filepath.Join(parent, "child"), []byte("x"), 0o600); err == nil {
 		t.Fatal("invalid parent accepted")
 	}
 }
