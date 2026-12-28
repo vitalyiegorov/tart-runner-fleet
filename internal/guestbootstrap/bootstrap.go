@@ -215,7 +215,7 @@ func childEnvironmentForOS(jit, goos string) []string {
 	locale := runnerLocale(goos)
 	environment = append(environment,
 		jitPrefix+jit,
-		pathPrefix+runnerToolchainPath(goos),
+		pathPrefix+RunnerToolchainPath(goos),
 		langPrefix+locale,
 		lcAllPrefix+locale,
 	)
@@ -232,7 +232,9 @@ func darwinAndroidSDKPath() string {
 	return "/Users/admin/android-sdk"
 }
 
-func runnerToolchainPath(goos string) string {
+// RunnerToolchainPath is the PATH every job gets, whatever the guest's login shell
+// says. An image is checked against it before it is sealed.
+func RunnerToolchainPath(goos string) string {
 	portable := "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 	if goos == "darwin" {
 		return "/Users/admin/.rbenv/shims:/opt/homebrew/bin:" + portable

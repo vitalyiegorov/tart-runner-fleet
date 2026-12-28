@@ -143,11 +143,11 @@ func TestChecksumAndArchiveReadersRejectMalformedInputs(t *testing.T) {
 		if err := os.WriteFile(path, []byte(sum), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := verifyNamedChecksum(path, dir, "asset"); err == nil {
+		if err := VerifyNamedChecksum(path, dir, "asset"); err == nil {
 			t.Fatalf("malformed checksum accepted: %.20q", sum)
 		}
 	}
-	if err := verifyNamedChecksum(filepath.Join(dir, "missing"), dir, "asset"); err == nil {
+	if err := VerifyNamedChecksum(filepath.Join(dir, "missing"), dir, "asset"); err == nil {
 		t.Fatal("missing checksum accepted")
 	}
 	missingAssetDir := t.TempDir()
@@ -155,7 +155,7 @@ func TestChecksumAndArchiveReadersRejectMalformedInputs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(missingAssetDir, "sums"), []byte(hex.EncodeToString(digest[:])+"  asset\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyNamedChecksum(filepath.Join(missingAssetDir, "sums"), missingAssetDir, "asset"); !errors.Is(err, os.ErrNotExist) {
+	if err := VerifyNamedChecksum(filepath.Join(missingAssetDir, "sums"), missingAssetDir, "asset"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing asset error=%v", err)
 	}
 	badArchive := filepath.Join(dir, "bad.tar.gz")
