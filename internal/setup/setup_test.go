@@ -890,6 +890,24 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 		t.Error("the node was not installed again")
 	}
 
+	// A fleet that somebody configured while the question was open.
+	ours, err := os.ReadFile(w.setup.Layout.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.setup.In = bufio.NewReader(answering(func() string {
+		_ = os.WriteFile(w.setup.Layout.ConfigPath, []byte(`{"github":{"sessionOwner":"by-hand"}}`), 0o600)
+		return removeWord + "\n"
+	}))
+	untouched := len(w.calls)
+	mustFail(t, w.setup.Remove(context.Background()), "not the configuration that setup wrote")
+	if calls := strings.Join(w.calls[untouched:], "\n"); strings.Contains(calls, "launchctl") {
+		t.Errorf("the service was touched: %s", calls)
+	}
+	if err := os.WriteFile(w.setup.Layout.ConfigPath, ours, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	// A job that started while the question was open.
 	w.setup.In = bufio.NewReader(answering(func() string {
 		w.vms = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
@@ -1148,6 +1166,10 @@ func TestUninstallRemovesAReleaseThatSetNothingUp(t *testing.T) {
 		t.Error("the release of a fleet configured meanwhile was deleted, or was not named")
 	}
 	_ = os.Remove(w.setup.Layout.ConfigPath)
+	w.chmod(filepath.Dir(w.setup.ReleaseDir), 0o500)
+	w.answers(removeWord)
+	mustFail(t, w.setup.Remove(context.Background()), "permission denied")
+	w.chmod(filepath.Dir(w.setup.ReleaseDir), 0o700)
 	link := filepath.Join(w.setup.Layout.Root, autoupdate.CurrentGenerationLink)
 	_ = errors.Join(os.Remove(link), os.Symlink(w.t.TempDir(), link))
 	w.answers(removeWord)

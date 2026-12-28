@@ -158,6 +158,21 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	}
 }
 
+// What cannot be deleted must not be reported removed.
+func TestRemoveReportsAFileThatStays(t *testing.T) {
+	for _, name := range []string{InstalledGenerationFile, UpdateJournalFile} {
+		host, command, _, _, _ := hostFixture(t)
+		command.fail = map[string]error{"launchctl print gui/501/": missingService(113)}
+		path := filepath.Join(host.stateDir, name)
+		if err := errors.Join(os.RemoveAll(path), os.MkdirAll(filepath.Join(path, "in the way"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestInstallStopsAtTheFirstFailure(t *testing.T) {
 	for _, needle := range []string{"config validate", "plutil", "bootstrap", "status --require-healthy"} {
 		host, command, _, candidate, _ := hostFixture(t)
