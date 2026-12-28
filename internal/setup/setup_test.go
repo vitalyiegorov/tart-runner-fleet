@@ -73,6 +73,7 @@ type world struct {
 	apps         int
 	installed    bool
 	appStatus    int
+	selection    string
 	refuse       string
 	uninstalled  bool
 
@@ -297,7 +298,7 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 		}
 		found := []map[string]any{}
 		if w.installed {
-			found = append(found, map[string]any{"id": 99})
+			found = append(found, map[string]any{"id": 99, "repository_selection": cmp.Or(w.selection, "selected")})
 		}
 		if w.appStatus != 0 {
 			found = nil
@@ -477,6 +478,10 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 		t.Errorf("output %s", w.out)
 	}
 	w.repositories = w.repositories[1:]
+	w.selection = "all" // one repository today
+	w.answers(startWord)
+	mustFail(t, w.setup.Run(context.Background()), "more repositories than ada/app")
+	w.selection = ""
 	w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
 	w.install()
 	if w.form != "/settings/apps/new" || w.built != 1 {
@@ -1089,6 +1094,13 @@ func TestUninstallRemovesAReleaseThatSetNothingUp(t *testing.T) {
 		t.Error("the release of a fleet configured meanwhile was deleted, or was not named")
 	}
 	_ = os.Remove(w.setup.Layout.ConfigPath)
+	link := filepath.Join(w.setup.Layout.Root, autoupdate.CurrentGenerationLink)
+	_ = errors.Join(os.Remove(link), os.Symlink(w.t.TempDir(), link))
+	w.answers(removeWord)
+	if err := w.setup.Remove(context.Background()); err != nil || !exists(link) || exists(w.setup.ReleaseDir) {
+		t.Errorf("a link to somewhere else was deleted: %v", err)
+	}
+	_ = errors.Join(os.Remove(link), os.Symlink(w.setup.ReleaseDir, link))
 	w.answers(removeWord)
 	if err := w.setup.Remove(context.Background()); err != nil || exists(w.setup.Layout.Root) {
 		t.Errorf("the empty directory is left: %v", err)

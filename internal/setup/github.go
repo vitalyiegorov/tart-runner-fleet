@@ -191,55 +191,59 @@ func (s Setup) organization(ctx context.Context, owner string) (bool, error) {
 	return account.Type == "Organization", err
 }
 
+// installation is where an App may act. Selection is "all" or "selected" repositories.
+type installation struct {
+	ID        int64  `json:"id"`
+	Selection string `json:"repository_selection"`
+}
+
 // installation finds where the App is installed. A private App can be installed only on
 // the account that owns it, so there is one at most, whatever repositories it covers.
-// Zero means that there is none, or that the App itself is gone.
-func (s Setup) installation(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (int64, error) {
+// An ID of zero means that there is none, or that the App itself is gone.
+func (s Setup) installation(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (installation, error) {
 	token, err := key.AppJWT(r.ClientID, time.Now())
 	if err != nil {
-		return 0, err
+		return installation{}, err
 	}
-	var found []struct {
-		ID int64 `json:"id"`
-	}
+	var found []installation
 	status, err := s.call(ctx, http.MethodGet, "/app/installations", token, &found)
 	switch {
 	case status == http.StatusNotFound || status == http.StatusUnauthorized:
-		return 0, nil
+		return installation{}, nil
 	case err != nil:
-		return 0, err
+		return installation{}, err
 	case found == nil || len(found) > 0 && found[0].ID <= 0:
-		return 0, errors.New("GitHub's answer names no installation")
+		return installation{}, errors.New("GitHub's answer names no installation")
 	case len(found) == 0:
-		return 0, nil
+		return installation{}, nil
 	}
-	return found[0].ID, nil
+	return found[0], nil
 }
 
 // awaitInstallation waits until the operator has installed the App.
-func (s Setup) awaitInstallation(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (int64, error) {
+func (s Setup) awaitInstallation(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (installation, error) {
 	ctx, cancel := context.WithTimeout(ctx, browserTimeout)
 	defer cancel()
 	for asked := false; ; asked = true {
-		id, err := s.installation(ctx, r, key)
-		if id > 0 || err != nil && ctx.Err() == nil {
-			return id, err
+		found, err := s.installation(ctx, r, key)
+		if found.ID > 0 || err != nil && ctx.Err() == nil {
+			return found, err
 		}
 		if !asked {
 			s.say("\nWaiting for the App to be installed on %[1]s. If no page asks for it, open:\n  %[2]s/apps/%[3]s/installations/new\nIf %[1]s is the wrong name, press Ctrl-C and start over with:\n  %[4]s\n", r.Scope, s.Web, r.Slug, s.uninstall())
 		}
 		select {
 		case <-ctx.Done():
-			return 0, fmt.Errorf("the App was not installed on %s: %w", r.Scope, ctx.Err())
+			return installation{}, fmt.Errorf("the App was not installed on %s: %w", r.Scope, ctx.Err())
 		case <-time.After(s.Poll):
 		}
 	}
 }
 
 // repositories lists what the operator let the App see, within the scope.
-func (s Setup) repositories(ctx context.Context, r record, installation int64, key *githubscaleset.PrivateKeySecret) ([]repository, error) {
+func (s Setup) repositories(ctx context.Context, r record, place installation, key *githubscaleset.PrivateKeySecret) ([]repository, error) {
 	tokens, err := githubscaleset.NewInstallationTokenSource(githubscaleset.InstallationTokenConfig{APIBaseURL: s.API,
-		ClientID: r.ClientID, InstallationID: installation, PrivateKey: key, HTTP: s.HTTP})
+		ClientID: r.ClientID, InstallationID: place.ID, PrivateKey: key, HTTP: s.HTTP})
 	if err != nil {
 		return nil, err
 	}
@@ -260,8 +264,9 @@ func (s Setup) repositories(ctx context.Context, r record, installation int64, k
 		all = append(all, answer.Repositories...)
 	}
 	settings := fmt.Sprintf("change them at %s/apps/%s/installations/new and run setup again", s.Web, r.Slug)
-	// For one repository the App may administer what it sees.
-	if !r.organization() && slices.ContainsFunc(all, func(found repository) bool { return !strings.EqualFold(found.FullName, r.Scope) }) {
+	// For one repository the App may administer what it sees, and "all" includes every
+	// repository that is created later.
+	if !r.organization() && (place.Selection != "selected" || slices.ContainsFunc(all, func(found repository) bool { return !strings.EqualFold(found.FullName, r.Scope) })) {
 		return nil, fmt.Errorf("the App can change more repositories than %s; choose \"Only select repositories\" and only that one: %s", r.Scope, settings)
 	}
 	all = slices.DeleteFunc(all, func(found repository) bool { return found.Archived })

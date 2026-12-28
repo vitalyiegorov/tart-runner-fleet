@@ -151,15 +151,15 @@ func (s Setup) Run(ctx context.Context) error {
 		return err
 	}
 	defer key.Destroy()
-	installation, err := s.awaitInstallation(ctx, *r, key)
+	place, err := s.awaitInstallation(ctx, *r, key)
 	if err != nil {
 		return err
 	}
-	repositories, err := s.repositories(ctx, *r, installation, key)
+	repositories, err := s.repositories(ctx, *r, place, key)
 	if err != nil {
 		return err
 	}
-	cfg, err := nodeConfig(shapes, *r, installation, repositories, s.state(keyFile))
+	cfg, err := nodeConfig(shapes, *r, place.ID, repositories, s.state(keyFile))
 	if err != nil {
 		return fmt.Errorf("the configuration for this Mac: %w", err)
 	}
@@ -418,8 +418,14 @@ func (s Setup) Remove(ctx context.Context) error {
 		if err := os.RemoveAll(releases); err != nil {
 			return err
 		}
-		for _, path := range []string{filepath.Join(s.Layout.Root, autoupdate.CurrentGenerationLink), s.state("setup.lock"), s.Layout.StateDir, s.Layout.Root} {
-			_ = os.Remove(path) // a directory goes only when it is empty
+		// The link is install.sh's if its release is gone now. A directory goes only when it
+		// is empty.
+		link := filepath.Join(s.Layout.Root, autoupdate.CurrentGenerationLink)
+		if _, err := os.Stat(link); errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(link)
+		}
+		for _, path := range []string{s.state("setup.lock"), s.Layout.StateDir, s.Layout.Root} {
+			_ = os.Remove(path)
 		}
 		return nil
 	}
@@ -547,16 +553,16 @@ func (s Setup) idle(ctx context.Context, r record, key *githubscaleset.PrivateKe
 	if err != nil {
 		return presence{}, err
 	}
-	installation, err := s.installation(ctx, r, key)
-	if err != nil || installation == 0 {
+	place, err := s.installation(ctx, r, key)
+	if err != nil || place.ID == 0 {
 		return presence{vms: vms}, err
 	}
 	client, err := s.Retirer(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: "https://github.com/" + r.Scope, ClientID: r.ClientID,
-		InstallationID: installation, PrivateKey: key, System: "tart-runner-fleet", Version: s.Version, Subsystem: "setup"})
+		InstallationID: place.ID, PrivateKey: key, System: "tart-runner-fleet", Version: s.Version, Subsystem: "setup"})
 	if err != nil {
 		return presence{}, err
 	}
-	found := presence{vms: vms, installation: installation, client: client}
+	found := presence{vms: vms, installation: place.ID, client: client}
 	sets, err := client.List(ctx, "")
 	if err != nil {
 		return presence{}, err

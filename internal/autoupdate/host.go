@@ -123,18 +123,36 @@ func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 // again. A bootout fails for a service that is not loaded and returns before the
 // process has ended, so what counts is that launchd no longer knows it.
 func (h *LocalHost) Remove(ctx context.Context) error {
+	if err := h.domainAnswers(ctx); err != nil {
+		return err
+	}
 	installed := filepath.Join(h.stateDir, InstalledGenerationFile)
 	if err := removeFiles(installed); err != nil {
 		return err
 	}
-	for _, suffix := range []string{".updater-handoff", ".updater", ".authority"} {
-		if err := h.unload(ctx, h.domain+"/com.vitalyiegorov.tart-runner-fleet"+suffix); err != nil {
+	const service = "/com.vitalyiegorov.tart-runner-fleet"
+	for _, suffix := range []string{".updater-handoff", ".updater"} {
+		if err := h.unload(ctx, h.domain+service+suffix); err != nil {
 			return err
 		}
 	}
-	// An updater that was at work may have left its journal, or a new record.
-	return removeFiles(installed, filepath.Join(h.stateDir, UpdateJournalFile), filepath.Join(h.launchAgentsDir, UpdaterHandoffPlist),
-		filepath.Join(h.launchAgentsDir, UpdaterPlist), filepath.Join(h.launchAgentsDir, CanonicalPlist))
+	// An updater that was at work may have left its journal, which keeps a node from being
+	// installed again, or a new record.
+	if err := removeFiles(installed, filepath.Join(h.stateDir, UpdateJournalFile)); err != nil {
+		return err
+	}
+	if err := h.unload(ctx, h.domain+service+".authority"); err != nil {
+		return err
+	}
+	return removeFiles(filepath.Join(h.launchAgentsDir, UpdaterHandoffPlist), filepath.Join(h.launchAgentsDir, UpdaterPlist),
+		filepath.Join(h.launchAgentsDir, CanonicalPlist))
+}
+
+func (h *LocalHost) domainAnswers(ctx context.Context) error {
+	if _, err := h.command.Run(ctx, "launchctl", "print", h.domain); err != nil {
+		return fmt.Errorf("launchd does not answer for %s; log in on the Mac itself: %w", h.domain, err)
+	}
+	return nil
 }
 
 // unload stops a service and waits until launchd has forgotten it.
@@ -147,10 +165,7 @@ func (h *LocalHost) unload(ctx context.Context, service string) error {
 		}
 		if err != nil {
 			// It fails for a service that is not loaded and when launchd cannot be asked.
-			if _, err := h.command.Run(ctx, "launchctl", "print", h.domain); err != nil {
-				return fmt.Errorf("launchd does not answer for %s; log in on the Mac itself: %w", h.domain, err)
-			}
-			return nil
+			return h.domainAnswers(ctx)
 		}
 		if attempt >= h.readyAttempts {
 			return fmt.Errorf("%s did not stop", service)

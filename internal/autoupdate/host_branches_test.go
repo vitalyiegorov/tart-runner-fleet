@@ -100,7 +100,7 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 		t.Fatalf("the generation still counts as installed: %v", err)
 	}
 	// The updater goes first, so that it cannot start what is being stopped.
-	if len(command.calls) != 9 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[6], ".authority") {
+	if len(command.calls) != 10 || !strings.HasSuffix(command.calls[4], ".updater") || !strings.HasSuffix(command.calls[7], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
 	}
 	// Half of a removal must not look like an installation, nor block the next one.
@@ -114,15 +114,18 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "does not answer") {
 		t.Fatalf("services were reported removed without launchd's word: %v", err)
 	}
-	if _, err := os.Stat(installed); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the generation outlived its service: %v", err)
+	if _, err := os.Stat(installed); err != nil {
+		t.Fatalf("a removal that could not begin changed something: %v", err)
 	}
-	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
-	if err := host.Remove(context.Background()); err != nil {
+	// The updater stops and the daemon does not.
+	command.fail = map[string]error{".updater": errors.New("not loaded")}
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), ".authority did not stop") {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(journal); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the updater's journal is left: %v", err)
+	for _, path := range []string{installed, journal} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s outlived the updater: %v", path, err)
+		}
 	}
 	command.fail = nil // launchd still knows the service
 	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "did not stop") {
