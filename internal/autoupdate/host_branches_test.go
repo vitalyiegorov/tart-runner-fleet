@@ -119,18 +119,6 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	}
 }
 
-// An installation that was interrupted after its daemon started may find a job running.
-func TestInstallDoesNotRestartABusyDaemon(t *testing.T) {
-	host, command, _, candidate, _ := hostFixture(t)
-	command.ready = strings.Replace(command.ready, `"data":{`, `"data":{"instances":[{"count":1}],`, 1)
-	if err := host.Install(context.Background(), candidate); !errors.Is(err, ErrBusy) {
-		t.Fatal(err)
-	}
-	if calls := strings.Join(command.calls, "\n"); strings.Contains(calls, "launchctl") {
-		t.Fatalf("the service was touched:\n%s", calls)
-	}
-}
-
 func TestInstallStopsAtTheFirstFailure(t *testing.T) {
 	for _, needle := range []string{"config validate", "plutil", "bootstrap", "status --require-healthy"} {
 		host, command, _, candidate, _ := hostFixture(t)

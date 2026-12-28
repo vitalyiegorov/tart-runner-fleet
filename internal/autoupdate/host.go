@@ -101,16 +101,11 @@ func (h *LocalHost) Adopt(ctx context.Context, candidate Generation) error {
 }
 
 // Install boots the first generation of a node that has none and adopts it. The
-// caller has established that no other controller is installed (ADR 0110).
+// caller has established that no other controller is installed and that no job runs
+// (ADR 0110).
 func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 	if err := h.Validate(ctx, candidate); err != nil {
 		return err
-	}
-	// An interrupted installation may have left this generation running, with a job.
-	if awaitReady(ctx, h.command, candidate, 1, 0) == nil {
-		if err := h.ensureQuiescent(ctx, candidate); err != nil {
-			return err
-		}
 	}
 	prepared, err := h.renderService(ctx, candidate)
 	if err != nil {

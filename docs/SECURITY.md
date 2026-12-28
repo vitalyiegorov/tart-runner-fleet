@@ -39,6 +39,10 @@ and no others; a test compares this table with the manifest.
   key and every token stay out of the output, the arguments of other programs, the
   configuration and the database; a test searches all of them.
 - The App has no webhook, and setup ignores the client secret that GitHub also returns.
+- For an organization, the App's repositories are not the limit of who can use the Mac. The
+  organization's Default runner group is (Settings > Actions > Runner groups): GitHub may give a
+  runner to a job of any repository that the group allows. Limit the group to the repositories you
+  chose for the App; setup says so before you type `start`.
 - `fleet uninstall` uninstalls the App and deletes the key. Only you can delete the App
   itself; the command opens the page for it.
 

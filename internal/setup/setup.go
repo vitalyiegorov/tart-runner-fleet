@@ -174,6 +174,10 @@ func (s Setup) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// The daemon of an interrupted run may have a job, also one of another release.
+	if _, err := s.leftovers(ctx, *r); err != nil {
+		return err
+	}
 	s.say("\nStarting the service.\n")
 	if err := host.Install(ctx, autoupdate.Generation{Version: s.Version, Mode: "authority", ReleaseDir: s.ReleaseDir,
 		ConfigPath: s.Layout.ConfigPath, Endpoint: s.Layout.Endpoint()}); err != nil {
@@ -197,13 +201,21 @@ func (s Setup) begin() (*record, bool, error) {
 		s.say("This Mac already runs jobs for %s. Nothing was changed.\n", r.Scope)
 		return r, true, nil
 	}
-	for _, path := range []string{s.Layout.ConfigPath, s.state("fleet.db"), filepath.Join(s.Layout.UnitsDir, autoupdate.CanonicalPlist)} {
-		if exists(path) {
-			s.say("A fleet is already installed on this account (%s). Nothing was changed.\n", path)
-			return nil, true, nil
-		}
+	if path := s.fleet(); path != "" {
+		s.say("A fleet is already installed on this account (%s). Nothing was changed.\n", path)
+		return nil, true, nil
 	}
 	return nil, false, nil
+}
+
+// fleet names a file that only an installed fleet has, or nothing.
+func (s Setup) fleet() string {
+	for _, path := range []string{s.Layout.ConfigPath, s.state("fleet.db"), filepath.Join(s.Layout.UnitsDir, autoupdate.CanonicalPlist)} {
+		if exists(path) {
+			return path
+		}
+	}
+	return ""
 }
 
 // check proves that this Mac can be a node before anything is created.
@@ -300,10 +312,11 @@ func (s Setup) describe(r record, machine Machine, shapes size, repositories []r
 	if public {
 		s.say("Anyone can open a pull request on a public repository, and its code would run here. In the\n" +
 			"repository's Actions settings, require approval for all outside contributors.\n")
-		if r.Organization {
-			s.say("GitHub also keeps an organization's runners away from public repositories until its Default\n" +
-				"runner group (Settings > Actions > Runner groups) allows them.\n")
-		}
+	}
+	if r.Organization {
+		s.say("Which repositories can use this Mac is decided by the organization's Default runner group\n" +
+			"(Settings > Actions > Runner groups). A job of any repository it allows can take a runner here, so\n" +
+			"limit it to the ones above. It keeps public repositories out until you allow them.\n")
 	}
 	s.say("Each job gets a new macOS VM, deleted after it:\n")
 	for _, shape := range []shape{shapes.builder, shapes.compact} {
@@ -445,7 +458,7 @@ func (s Setup) leftovers(ctx context.Context, r record) ([]string, error) {
 			continue
 		}
 		if vm.Power != domain.InstancePowerStopped {
-			return nil, fmt.Errorf("the VM %s may still be running a job; run uninstall again when it has ended", vm.Name)
+			return nil, fmt.Errorf("the VM %s may still be running a job; run this again when it has ended", vm.Name)
 		}
 		names = append(names, vm.Name)
 	}
@@ -605,6 +618,10 @@ func (s Setup) read() (*record, error) {
 	// Someone may have configured a node by hand after a setup that did not finish.
 	file, err := os.Open(s.Layout.ConfigPath)
 	if errors.Is(err, fs.ErrNotExist) {
+		// Setup writes its configuration before anything else of a fleet exists.
+		if path := s.fleet(); path != "" {
+			return nil, fmt.Errorf("%s belongs to a fleet that setup did not install; nothing was changed", path)
+		}
 		return &r, nil
 	}
 	var cfg config.Config

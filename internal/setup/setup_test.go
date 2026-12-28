@@ -425,7 +425,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 			t.Errorf("%s is not installed", name)
 		}
 	}
-	for _, text := range []string{"acme/site  (public)", "Default\nrunner group", "runs-on: [self-hosted, macos-builder]", "/current/fleet\" uninstall"} {
+	for _, text := range []string{"acme/site  (public)", "Default runner group", "runs-on: [self-hosted, macos-builder]", "/current/fleet\" uninstall"} {
 		if !strings.Contains(w.out.String(), text) {
 			t.Errorf("output does not say %q:\n%s", text, w.out)
 		}
@@ -622,6 +622,16 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	w.fail["fleet status"] = errors.New("connection refused")
 	mustFail(t, w.setup.Run(context.Background()), "is not installed yet", "fleet-authority.stderr.log")
 	delete(w.fail, "fleet status")
+	// That daemon may have taken a job since.
+	image := w.vms
+	w.vms = append(slices.Clone(image), executor.Instance{Name: guest("macos-builder"), Power: domain.InstancePowerRunning})
+	before := len(w.calls)
+	w.answers(startWord)
+	mustFail(t, w.setup.Run(context.Background()), guest("macos-builder"), "run this again")
+	if calls := strings.Join(w.calls[before:], "\n"); strings.Contains(calls, "launchctl") {
+		t.Errorf("the service was touched: %s", calls)
+	}
+	w.vms = image
 	// Its own daemon answers on the port now.
 	busy, err := net.Listen("tcp", w.setup.HealthAddress)
 	if err != nil {
@@ -942,6 +952,7 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 			_ = os.WriteFile(w.setup.Layout.ConfigPath, []byte(`{"github":{"sessionOwner":"by-hand"}}`), 0o600)
 		}, "not the configuration that setup wrote"},
 		{"unreadable configuration", func(w *world) { _ = os.WriteFile(w.setup.Layout.ConfigPath, []byte("{"), 0o600) }, "not the configuration that setup wrote"},
+		{"another database", func(w *world) { _ = os.WriteFile(w.setup.state("fleet.db"), nil, 0o600) }, "a fleet that setup did not install"},
 		{"disk", func(w *world) {
 			w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
 			w.setup.Machine = func(context.Context) (Machine, error) {
