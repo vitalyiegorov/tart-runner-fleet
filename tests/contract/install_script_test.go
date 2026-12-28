@@ -44,6 +44,7 @@ func newInstallHost(t *testing.T) installHost {
 	h.root = filepath.Join(h.home, "Library/Application Support/tart-runner-fleet")
 	h.write(filepath.Join(h.served, "bin/curl"), fakeCurl)
 	h.write(filepath.Join(h.served, "bin/uname"), "#!/bin/sh\n[ \"$1\" = -s ] && echo Darwin || echo arm64\n")
+	h.write(filepath.Join(h.served, "bin/id"), "#!/bin/sh\necho 501\n")
 	h.write(filepath.Join(h.served, "RELEASE_VERSION"), installVersion+"\n")
 	h.publish(installVersion)
 	return h

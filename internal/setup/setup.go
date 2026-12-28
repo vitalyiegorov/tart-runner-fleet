@@ -411,7 +411,10 @@ func (s Setup) Remove(ctx context.Context) error {
 		// Setup ended before it created anything. Only what install.sh made is deleted,
 		// because somebody may have begun to configure a node by hand here.
 		releases := filepath.Join(s.Layout.Root, "releases")
-		downloads, _ := os.ReadDir(releases)
+		downloads, err := os.ReadDir(releases)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		s.say("Setup has created nothing yet. This deletes the downloads in %s:\n", releases)
 		for _, download := range downloads {
 			s.say("  %s\n", download.Name())
@@ -497,8 +500,8 @@ func (s Setup) Remove(ctx context.Context) error {
 			return fmt.Errorf("what the image build left: %w", err)
 		}
 	}
-	if err := os.RemoveAll(s.Layout.Root); err != nil {
-		return fmt.Errorf("everything else is gone; delete %s yourself: %w", s.Layout.Root, err)
+	if err := filelock.RemoveDirectory(s.Layout.Root); err != nil {
+		return fmt.Errorf("everything else is gone; delete this directory yourself: %w", err)
 	}
 	s.browse(ctx, "This Mac is clean. GitHub lets only you delete the App itself, under Advanced", s.apps(*r)+"/"+r.Slug+"/advanced")
 	return nil

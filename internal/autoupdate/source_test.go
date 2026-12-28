@@ -60,6 +60,9 @@ type publicCommand struct {
 }
 
 func (c *publicCommand) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		return nil, errors.New(name + " may run forever")
+	}
 	if name != "curl" {
 		return nil, exec.ErrNotFound
 	}

@@ -266,7 +266,7 @@ func (b Builder) Clean(ctx context.Context) error {
 	if err := b.discard(ctx); err != nil {
 		return err
 	}
-	return os.RemoveAll(b.home())
+	return filelock.RemoveDirectory(b.home())
 }
 
 // discard deletes the build's VMs. It outlives a cancelled build, because an

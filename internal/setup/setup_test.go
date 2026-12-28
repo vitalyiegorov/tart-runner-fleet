@@ -1166,6 +1166,8 @@ func TestUninstallRemovesAReleaseThatSetNothingUp(t *testing.T) {
 		t.Error("the release of a fleet configured meanwhile was deleted, or was not named")
 	}
 	_ = os.Remove(w.setup.Layout.ConfigPath)
+	w.chmod(filepath.Dir(w.setup.ReleaseDir), 0o000)
+	mustFail(t, w.setup.Remove(context.Background()), "permission denied")
 	w.chmod(filepath.Dir(w.setup.ReleaseDir), 0o500)
 	w.answers(removeWord)
 	mustFail(t, w.setup.Remove(context.Background()), "permission denied")
@@ -1229,8 +1231,8 @@ func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.chmod(locked, 0o500)
-			return func() { w.chmod(locked, 0o700) }
-		}, "locked"},
+			return func() { w.chmod(filepath.Join(w.setup.Layout.Root+".removed", "locked"), 0o700) }
+		}, ".removed"},
 	} {
 		restore := tc.prepare(installed)
 		installed.answers(removeWord)

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -151,5 +152,41 @@ func TestAForgottenLockStaysHeld(t *testing.T) {
 	}
 	if _, err := TryAcquire(path); !errors.Is(err, ErrHeld) {
 		t.Fatalf("forgotten lock: err = %v, want ErrHeld", err)
+	}
+}
+
+// Whoever takes the lock while its directory is deleted must not lose their files.
+func TestARemovedDirectoryTakesItsLockAlong(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "build")
+	locked := filepath.Join(directory, "locked")
+	if err := os.MkdirAll(filepath.Join(locked, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := TryAcquire(filepath.Join(directory, "lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveDirectory(directory); os.Geteuid() != 0 && (err == nil || !strings.Contains(err.Error(), directory+".removed")) {
+		t.Fatalf("what is left is not named: %v", err)
+	}
+	if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the name is still taken: %v", err)
+	}
+	_ = os.Chmod(filepath.Join(directory+".removed", "locked"), 0o700)
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveDirectory(directory); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(filepath.Dir(directory)); err != nil || len(left) != 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	if err := RemoveDirectory(directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a directory that is not there: %v", err)
 	}
 }

@@ -16,9 +16,14 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 )
 
 var safeRepository = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// downloadTimeout bounds one update's queries and downloads together. An archive is
+// about 10 MB.
+const downloadTimeout = 30 * time.Minute
 
 type Release struct {
 	Version string
@@ -85,6 +90,9 @@ func LatestProductionRelease(ctx context.Context, root, repository string, comma
 		target.OS == "" || target.Arch == "" {
 		return Release{}, ErrInvalidGeneration
 	}
+	// A stalled download must not keep every later update from starting.
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
 	body, err := command.Run(ctx, "gh", "api", "repos/"+repository+"/releases/latest")
 	if err != nil {
 		// A public release needs no login, so a node without a logged-in GitHub CLI
