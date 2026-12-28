@@ -1046,6 +1046,15 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 		{"new key", func(w *world) {
 			w.onCall = func(string) { _ = os.MkdirAll(filepath.Join(w.setup.state(keyFile), "in the way"), 0o700) }
 		}, "delete it at"},
+		{"new root link", func(w *world) {
+			elsewhere := w.t.TempDir()
+			_ = errors.Join(os.RemoveAll(w.setup.Layout.Root), os.Symlink(elsewhere, w.setup.Layout.Root))
+			w.t.Cleanup(func() {
+				if exists(filepath.Join(elsewhere, "state")) {
+					w.t.Error("something was created behind the link")
+				}
+			})
+		}, "not a link"},
 		{"new state link", func(w *world) {
 			_ = errors.Join(os.RemoveAll(w.setup.Layout.StateDir), os.Symlink(w.t.TempDir(), w.setup.Layout.StateDir))
 		}, "not a link"},

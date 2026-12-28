@@ -619,11 +619,11 @@ func (s Setup) host() (*autoupdate.LocalHost, error) {
 }
 
 func (s Setup) lock() (*filelock.Lock, error) {
-	if err := os.MkdirAll(s.Layout.StateDir, 0o700); err != nil {
-		return nil, err
-	}
 	// Uninstall would delete a link and leave the key behind it.
 	for _, directory := range []string{s.Layout.Root, s.Layout.StateDir} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			return nil, err
+		}
 		if info, err := os.Lstat(directory); err != nil || !info.IsDir() {
 			return nil, cmp.Or(err, fmt.Errorf("%s must be a directory, not a link", directory))
 		}

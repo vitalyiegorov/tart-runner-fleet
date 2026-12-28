@@ -26,12 +26,12 @@ Setup connects packages that exist: the image build, scale-set provisioning, the
 its updater. `fleet uninstall` is its inverse.
 
 **Setup knows its own installation by a record.** `state/setup.json` says what setup created: the
-scope, the App, the name of this node at GitHub, and the runner version of the image it started to build. It holds no
-secret. Without the record, a configuration, a database or a LaunchAgent on this account is
-somebody else's, and neither command changes anything. The same holds when the configuration names
-another session owner than the record. A controller that answers on the health
-port, perhaps of another account, also stops setup, because one Mac runs one. Every step finds
-what an interrupted run left, so the same command continues.
+scope, the App, the name of this node at GitHub, and the runner version of the image it started to
+build. It holds no secret. Without the record, a configuration, a database or a LaunchAgent on this
+account is somebody else's, and neither command changes anything. The same holds when the
+configuration names another session owner than the record. A controller that answers on the health
+port, perhaps of another account, also stops setup, because one Mac runs one. Every step finds what
+an interrupted run left, so the same command continues.
 
 **GitHub makes the App and its key.** Setup serves one page on a loopback port. The page posts a
 manifest to GitHub, GitHub returns a one-time code with setup's random `state`, and setup trades the
