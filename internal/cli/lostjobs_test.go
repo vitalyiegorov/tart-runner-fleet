@@ -22,8 +22,8 @@ type fakeRuns struct {
 
 func (r fakeRuns) LostJobs(_ context.Context, _ githubscaleset.Repository, run int64) (map[string]time.Time, error) {
 	*r.reads++
-	if r.err != nil {
-		return nil, r.err
+	if r.err != nil || *r.reads == 1 {
+		return nil, errors.Join(errors.New("stream error"), r.err)
 	}
 	if lost, ok := r.lost[run]; ok {
 		return lost, nil
@@ -91,8 +91,8 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 			t.Errorf("report does not say %q:\n%s", want, output)
 		}
 	}
-	if strings.Contains(got, "red test") || reads != 5 {
-		t.Errorf("an ordinary failure is not a lost job, and a run is read once; %d reads:\n%s", reads, output)
+	if strings.Contains(got, "red test") || reads != 6 {
+		t.Errorf("an ordinary failure is not a lost job, a dropped connection is tried again, and a run is read once; %d reads:\n%s", reads, output)
 	}
 	output, code = runLost(deps, "--output", "json")
 	var report lostJobs

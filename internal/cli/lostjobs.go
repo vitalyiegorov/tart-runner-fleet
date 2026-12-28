@@ -112,12 +112,18 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 		run := fmt.Sprintf("%s/%d", job.Repo, job.RunID)
 		if _, read := lost[run]; !read {
 			owner, name, _ := strings.Cut(job.Repo, "/")
-			names, err := readers[scope.Name].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
-			var api *githubscaleset.APIError
-			if err != nil && (!errors.As(err, &api) || api.Kind != githubscaleset.NotFound) {
-				return report, fmt.Errorf("read run %s: %w", run, err)
+			// One dropped connection among hundreds must not cost the whole report.
+			for try := 1; ; try++ {
+				names, err := readers[scope.Name].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
+				var api *githubscaleset.APIError
+				if err == nil || errors.As(err, &api) && api.Kind == githubscaleset.NotFound {
+					lost[run] = names
+					break
+				}
+				if try == 3 {
+					return report, fmt.Errorf("read run %s: %w", run, err)
+				}
 			}
-			lost[run] = names
 		}
 		gaveUp, checked := lost[run][job.Instance]
 		switch {
