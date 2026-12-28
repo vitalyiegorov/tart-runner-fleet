@@ -15,18 +15,18 @@ import (
 )
 
 type fakeRuns struct {
-	silent map[int64]map[string]bool
-	err    error
-	reads  *int
+	lost  map[int64]map[string]bool
+	err   error
+	reads *int
 }
 
-func (r fakeRuns) SilentRunners(_ context.Context, _ githubscaleset.Repository, run int64) (map[string]bool, error) {
+func (r fakeRuns) LostJobs(_ context.Context, _ githubscaleset.Repository, run int64) (map[string]bool, error) {
 	*r.reads++
 	if r.err != nil {
 		return nil, r.err
 	}
-	if silent, ok := r.silent[run]; ok {
-		return silent, nil
+	if lost, ok := r.lost[run]; ok {
+		return lost, nil
 	}
 	return nil, &githubscaleset.APIError{Kind: githubscaleset.NotFound}
 }
@@ -64,8 +64,8 @@ func runLost(deps dependencies, args ...string) (string, int) {
 
 func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 	reads := 0
-	deps := lostJobsDeps(t, fakeRuns{reads: &reads, silent: map[int64]map[string]bool{
-		1: {"trf-died": true, "trf-frozen": true}, 2: {"trf-too-long": true}, 3: {}}},
+	deps := lostJobsDeps(t, fakeRuns{reads: &reads, lost: map[int64]map[string]bool{
+		1: {"trf-died": true, "trf-frozen": true}, 2: {"trf-too-long": true}, 3: {}, 6: {"": true}}},
 		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery"},
 		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "event"},
 		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget"},
@@ -88,7 +88,7 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 			t.Errorf("report does not say %q:\n%s", want, output)
 		}
 	}
-	if strings.Contains(got, "red test") || reads != 4 {
+	if strings.Contains(got, "red test") || reads != 5 {
 		t.Errorf("an ordinary failure is not a lost job, and a run is read once; %d reads:\n%s", reads, output)
 	}
 	output, code = runLost(deps, "--output", "json")

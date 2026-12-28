@@ -29,11 +29,12 @@ monitoring, while the operator commands default to the Unix socket.
   `receiveBytes`/`transmitBytes` or an `unmeasured` reason: `exec_failed`,
   `exec_timeout`, `unreadable`, `no_command`, `no_reading`). A daemon older than this route
   answers 404.
-- `GET /v1/failed-jobs?sinceSeconds=N`: the jobs that ended on this node without
-  success, which `fleet lost-jobs` checks with GitHub (ADR 0113). The window, the
+- `GET /v1/failed-jobs?sinceSeconds=N`: the jobs that are not known to have
+  passed on this node, which `fleet lost-jobs` checks with GitHub (ADR 0113). The window, the
   limit and the errors are those of `/v1/traffic`. The `FailedJobs` envelope
   carries `data.since`, `data.truncated` and `data.jobs[]`, newest first:
-  `endedAt`, `repo`, `runId`, `job`, `result`, `instance` (absent for a job that
+  `endedAt`, `repo`, `runId`, `job`, `result` (`unknown` if it never
+  arrived), `instance` (absent for a job that
   waited 24 hours without a runner) and `drain`, the drain phase that ended the
   runner.
 

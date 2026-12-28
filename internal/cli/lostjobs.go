@@ -18,7 +18,7 @@ import (
 
 // runReader reads one run at GitHub.
 type runReader interface {
-	SilentRunners(ctx context.Context, repo githubscaleset.Repository, runID int64) (map[string]bool, error)
+	LostJobs(ctx context.Context, repo githubscaleset.Repository, runID int64) (map[string]bool, error)
 }
 
 type lostJobs struct {
@@ -88,12 +88,8 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 	}
 	defer key.Destroy()
 	readers := map[string]runReader{}
-	silent := map[string]map[string]bool{}
+	lost := map[string]map[string]bool{}
 	for _, job := range failed.Jobs {
-		if job.Instance == "" {
-			report.Jobs = append(report.Jobs, lostJob{FailedJob: job, Cause: "never_started", FleetCaused: true})
-			continue
-		}
 		scope, served := scopeOf(cfg, job.Repo)
 		if !served {
 			report.Unchecked++
@@ -112,23 +108,25 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 		}
 		run := fmt.Sprintf("%s/%d", job.Repo, job.RunID)
-		if _, read := silent[run]; !read {
+		if _, read := lost[run]; !read {
 			owner, name, _ := strings.Cut(job.Repo, "/")
-			runners, err := readers[scope.Name].SilentRunners(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
+			names, err := readers[scope.Name].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
 			var api *githubscaleset.APIError
 			if err != nil && (!errors.As(err, &api) || api.Kind != githubscaleset.NotFound) {
 				return report, fmt.Errorf("read run %s: %w", run, err)
 			}
-			silent[run] = runners
+			lost[run] = names
 		}
-		if silent[run] == nil {
+		if lost[run] == nil {
 			report.Unchecked++
-		} else if silent[run][job.Instance] {
-			lost := lostJob{FailedJob: job, Cause: job.Drain, FleetCaused: job.Drain != "occupancy_budget"}
-			if job.Drain == "" || job.Drain == "event" {
-				lost.Cause = "runner_silent"
+		} else if lost[run][job.Instance] {
+			entry := lostJob{FailedJob: job, Cause: job.Drain, FleetCaused: job.Drain != "occupancy_budget"}
+			if job.Instance == "" {
+				entry.Cause = "never_started"
+			} else if job.Drain == "" || job.Drain == "event" {
+				entry.Cause = "runner_silent"
 			}
-			report.Jobs = append(report.Jobs, lost)
+			report.Jobs = append(report.Jobs, entry)
 		}
 	}
 	return report, nil

@@ -2,9 +2,14 @@ package operations
 
 import "time"
 
-// FailedJob is a job that ended on this node without success, or that GitHub
-// cancelled because no runner took it. It is a candidate for a lost job; GitHub
-// says which of them are (ADR 0113).
+// QueuedJobLimit is how long GitHub lets a job wait for a self-hosted runner before
+// it cancels it. The minute allows for the two clocks.
+const QueuedJobLimit = 24*time.Hour - time.Minute
+
+// FailedJob is a job that is not known to have passed: it ended on this node
+// without success, its runner is gone and no result ever arrived, or no runner took
+// it in time. It is a candidate for a lost job; GitHub says which of them are
+// (ADR 0113).
 type FailedJob struct {
 	Repo   string
 	RunID  int64

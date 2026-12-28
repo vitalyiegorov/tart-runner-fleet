@@ -27,8 +27,10 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{"runner row gone", "trf-gone", completed, "failed", time.Minute, at.Add(time.Second)},
 		{"passed", "trf-c", completed, "succeeded", time.Minute, at},
 		{"still running", "trf-d", operations.DemandJobStarted, "", time.Minute, at},
+		{"never reported", "trf-e", operations.DemandJobStarted, "", time.Minute, at.Add(-48 * time.Hour)},
+		{"retired in the queue", "", operations.DemandJobAvailable, "", 48 * time.Hour, at.Add(-time.Second)},
 		{"cancelled in the queue", "", completed, "canceled", time.Hour, at},
-		{"too old", "trf-a", completed, "failed", time.Minute, at.Add(-48 * time.Hour)},
+		{"too old", "trf-old", completed, "failed", time.Minute, at.Add(-48 * time.Hour)},
 	} {
 		if _, err := store.db.Exec(`INSERT INTO runner_demands(scale_set_id,runner_request_id,status,status_rank,owner,
 			repository,workflow_run_id,job_id,display_name,workflow_ref,event_name,labels,queue_time,runner_id,runner_name,
@@ -37,8 +39,13 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for runner, phase := range map[string]int{"trf-a": operations.DrainPhaseStoppedRecovery, "trf-b": operations.DrainPhaseEvent} {
-		seedInstanceRow(t, store, runner, operations.StateDeleted, at, domain.DemandKey{}, "")
+	for runner, phase := range map[string]int{"trf-a": operations.DrainPhaseStoppedRecovery, "trf-b": operations.DrainPhaseEvent,
+		"trf-d": 0, "trf-e": 0} {
+		state := operations.StateDeleted
+		if runner == "trf-d" {
+			state = operations.StateRunning
+		}
+		seedInstanceRow(t, store, runner, state, at, domain.DemandKey{}, "")
 		if _, err := store.db.Exec(`UPDATE instances SET drain_phase=? WHERE id=?`, phase, runner); err != nil {
 			t.Fatal(err)
 		}
@@ -49,6 +56,8 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{Name: "cancelled", Result: "canceled", InstanceID: "trf-b", DrainPhase: operations.DrainPhaseEvent, EndedAt: at.Add(3 * time.Second)},
 		{Name: "waited a day", Result: "canceled", EndedAt: at.Add(2 * time.Second)},
 		{Name: "runner row gone", Result: "failed", InstanceID: "trf-gone", EndedAt: at.Add(time.Second)},
+		{Name: "never reported", Result: "unknown", InstanceID: "trf-e", EndedAt: at},
+		{Name: "retired in the queue", Result: "unknown", EndedAt: at.Add(-time.Second)},
 	}
 	if err != nil || len(jobs) != len(want) {
 		t.Fatalf("FailedJobs() = %+v, %v; want %d jobs", jobs, err, len(want))

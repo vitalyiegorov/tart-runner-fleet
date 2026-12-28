@@ -20,15 +20,19 @@ owner's nodes in the second half of December 2026, the node had ended the runner
 is unfinished, or it ended more than a minute after the job did, because the runner came back and
 uploaded what it had. This was checked against 3,941 jobs of that time. It named the five jobs that
 carry GitHub's own note "lost communication with the server", one job that was cancelled after its
-container had died, and no other.
+container had died, and no other. A failed job without any step counts too, because its runner died at
+once; there was none among them.
 
-`fleet lost-jobs` asks the daemon which jobs failed here, and then asks GitHub about each of their
-runs with the App key from the configuration. It is a command, so the daemon makes no extra requests
-and stores nothing new. The daemon gains one read-only route, `/v1/failed-jobs`.
+`fleet lost-jobs` asks the daemon which jobs are not known to have passed here, and then asks GitHub
+about each of their runs with the App key from the configuration. It is a command, so the daemon makes
+no extra requests and stores nothing new. The daemon gains one read-only route, `/v1/failed-jobs`.
 
 **The cause is the node's record of the runner's end:** a drain phase, or `runner_silent` if the VM was
 still running when GitHub gave up. The fleet is to blame, with one exception: a job that ran past its
 profile's occupancy budget. The runner was alive then, and the limit is the operator's.
+
+The word on a job's end can get lost between GitHub and the node. A job whose runner is gone is therefore
+asked about as well.
 
 A job that GitHub cancelled after 24 hours without a runner is listed as `never_started`.
 
@@ -44,7 +48,8 @@ A job that GitHub cancelled after 24 hours without a runner is listed as `never_
 
 The report takes about a quarter of a second for each run with a failed job.
 
-A network outage counts against the fleet, although the network may be the customer's. The report links
-each run, so a person can settle it.
+A network outage counts against the fleet, although the network may be the customer's. So does a
+cancelled job whose cleanup steps outlast GitHub's time limit; none was seen. The report links each run,
+so a person can settle it.
 
 GitHub drops the steps of old jobs. A window is at most 30 days, as for `fleet traffic`.

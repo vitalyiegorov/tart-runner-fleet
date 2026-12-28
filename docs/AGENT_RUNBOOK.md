@@ -277,10 +277,14 @@ the user the fleet runs as. `--config` names the configuration if it is not
 | `guest_unresponsive` | the guest stopped answering |
 | `runner_silent` | the VM was still running: its guest froze, or the network was down |
 | `occupancy_budget` | the job ran past its profile's time limit; not the fleet's fault |
+| any other drain phase | the node ended the runner itself, because it looked idle or stuck |
 | `never_started` | no runner took the job for 24 hours, and GitHub cancelled it |
 
 Exit `4` means that GitHub or the daemon could not be asked, never that nothing was
-lost. The report says how many failed jobs it could not check.
+lost. The report says how many failed jobs it could not check. The result `unknown`
+means that GitHub never told this node how the job ended. For a `canceled` job, open
+the run first: a cleanup step that outlasts GitHub's time limit for a cancelled job
+looks the same as a silent runner.
 
 ## Analyze CI traffic
 

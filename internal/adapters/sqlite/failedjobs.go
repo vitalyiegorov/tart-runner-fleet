@@ -8,24 +8,24 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
-// queuedJobLimit is how long GitHub lets a job wait for a self-hosted runner
-// before it cancels it. The minute allows for the two clocks.
-const queuedJobLimit = 24*time.Hour - time.Minute
-
-// FailedJobs is every job that ended at or after since without success, newest
-// first, at most limit rows. A job cancelled in the queue is one only when it had
-// waited as long as GitHub allows.
+// FailedJobs is every job that stopped at or after since and is not known to have
+// passed, newest first, at most limit rows. GitHub's last word on a job can get
+// lost, so a job whose runner is gone counts without one.
 func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]operations.FailedJob, error) {
 	if limit <= 0 {
 		return nil, operations.ErrInvalid
 	}
-	rows, err := s.dbQuery(ctx, "jobs.failed", `SELECT d.owner||'/'||d.repository,d.workflow_run_id,d.display_name,d.result,
-			d.runner_name,COALESCE(i.drain_phase,0),d.updated_at
+	rows, err := s.dbQuery(ctx, "jobs.failed", `SELECT d.owner||'/'||d.repository,d.workflow_run_id,d.display_name,
+			COALESCE(NULLIF(d.result,''),'unknown'),d.runner_name,COALESCE(i.drain_phase,0),
+			MAX(d.updated_at,COALESCE(i.updated_at,0)) AS ended
 		FROM runner_demands d LEFT JOIN instances i ON i.id=d.runner_name
-		WHERE d.status_rank=? AND d.result<>'succeeded' AND d.updated_at>=?
-			AND (d.runner_name<>'' OR (d.queue_time>0 AND d.updated_at-d.queue_time>=?))
-		ORDER BY d.updated_at DESC LIMIT ?`,
-		demandRank(operations.DemandJobCompleted), since.UTC().UnixNano(), int64(queuedJobLimit), limit)
+		WHERE ended>=? AND d.result<>'succeeded' AND CASE
+			WHEN d.runner_name='' THEN d.queue_time>0 AND d.updated_at-COALESCE(NULLIF(d.first_queue_time,0),d.queue_time)>=?
+			WHEN d.status_rank=? THEN COALESCE(i.state,?) IN (?,?)
+			ELSE d.status_rank=? END
+		ORDER BY ended DESC LIMIT ?`, since.UTC().UnixNano(), int64(operations.QueuedJobLimit),
+		demandRank(operations.DemandJobStarted), operations.StateDeleted, operations.StateDeleted, operations.StateFailed,
+		demandRank(operations.DemandJobCompleted), limit)
 	if err != nil {
 		return nil, fmt.Errorf("query failed jobs: %w", err)
 	}
