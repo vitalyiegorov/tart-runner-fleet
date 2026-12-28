@@ -19,29 +19,35 @@ import (
 // answered (issue #503). Only root can clear that memory, and the controller is
 // not root. The system comes first because it alone knows a VPN's private names.
 var githubDialer = fallbackDialer{
-	system: net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second},
-	direct: net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Resolver: &net.Resolver{PreferGo: true}},
+	system: (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	direct: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second,
+		Resolver: &net.Resolver{PreferGo: true}}).DialContext,
 }
 
-type fallbackDialer struct{ system, direct net.Dialer }
+type dialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
+type fallbackDialer struct{ system, direct dialFunc }
+
+// DialContext reports the system's own error when neither resolver finds the name.
 func (d *fallbackDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	conn, err := d.system.DialContext(ctx, network, address)
+	conn, err := d.system(ctx, network, address)
 	var lookup *net.DNSError
 	if !errors.As(err, &lookup) {
 		return conn, err
 	}
-	if direct, directErr := d.direct.DialContext(ctx, network, address); directErr == nil {
-		return direct, nil
+	conn, directErr := d.direct(ctx, network, address)
+	if errors.As(directErr, &lookup) {
+		return nil, err
 	}
-	return nil, err
+	return conn, directErr
 }
 
 // HTTPClient is http.DefaultClient with githubDialer under it.
 var HTTPClient = &http.Client{Transport: githubTransport(http.DefaultTransport.(*http.Transport).Clone())}
 
 // sessionHTTPClient is the official client's own default with githubDialer under
-// it. That client takes no dialer, only a whole HTTP client.
+// it. That client takes no dialer, only a whole HTTP client, and it changes the
+// retry rules of the one it is given: never give it the same one twice.
 func sessionHTTPClient() *retryablehttp.Client {
 	client := retryablehttp.NewClient()
 	githubTransport(client.HTTPClient.Transport.(*http.Transport))

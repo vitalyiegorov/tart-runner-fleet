@@ -18,7 +18,7 @@ failures in one hour on 2026-12-20.
 **When the system cannot resolve a GitHub host, the daemon asks the network's name server itself.**
 Go has its own resolver, which reads `/etc/resolv.conf` and keeps no memory of failures. The dialer
 under both of the daemon's GitHub clients, REST and message sessions, uses it after a lookup error and
-only then. If that fails too, the system's error is the one reported, so the log still says
+only then. If neither finds the name, the system's error is the one reported, so the log still says
 `cause=dns`.
 
 The system's resolver stays first. It knows a VPN's private names and encrypted DNS profiles, which
@@ -35,6 +35,11 @@ The system's resolver stays first. It knows a VPN's private names and encrypted 
 
 A Mac takes work again on the first poll after its network is back.
 
+The official client takes a whole HTTP client, not a dialer, and changes the retry rules of the one it
+is given: its request for an admin token retries a 401 and a 403. The session therefore gets its own,
+so an expired session token is still renewed at once. Creating, finding and removing a runner share the
+other one, and now retry a 401 or 403 within their deadline before they report it.
+
 A virtual machine asks its host's resolver, so a job may still fail to find a host that the Mac
 remembers as missing. [`OPERATIONS.md`](../OPERATIONS.md) has the command that clears it.
-During a real outage a lookup takes longer to fail, within the request's existing deadline.
+During a real outage a lookup takes up to five seconds longer to fail.

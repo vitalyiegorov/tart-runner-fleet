@@ -1,50 +1,22 @@
 package githubscaleset
 
 import (
-	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
-
-// nameServer answers every A query with 127.0.0.1, or says that the name does not
-// exist, and returns a resolver that asks only it.
-func nameServer(t *testing.T, exists bool) *net.Resolver {
-	t.Helper()
-	server, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
-	go func() {
-		query := make([]byte, 1500)
-		for {
-			n, client, err := server.ReadFrom(query)
-			if err != nil {
-				return
-			}
-			question := query[12:n]
-			question = question[:bytes.IndexByte(question, 0)+5]
-			answer := append(append([]byte{}, query[:2]...), 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0)
-			answer = append(answer, question...)
-			switch {
-			case !exists:
-				answer[3] |= 3
-			case question[len(question)-3] == 1:
-				answer[7] = 1
-				answer = append(answer, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 127, 0, 0, 1)
-			}
-			_, _ = server.WriteTo(answer, client)
-		}
-	}()
-	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "udp", server.LocalAddr().String())
-	}}
-}
 
 // Issue #503, 2026-11-10: the home connection was back, the name server resolved
 // api.github.com, and the Mac's resolver went on answering that it does not exist.
@@ -54,46 +26,85 @@ func TestANodeReachesGitHubWhileTheSystemResolverRemembersAnOutage(t *testing.T)
 	t.Cleanup(func() { githubDialer = served; HTTPClient.CloseIdleConnections() })
 	github := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer github.Close()
-	_, port, _ := net.SplitHostPort(github.Listener.Addr().String())
-	url := "http://api.github.test:" + port
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	fails := func(err error) dialFunc {
+		return func(context.Context, string, string) (net.Conn, error) { return nil, err }
+	}
+	remembered := &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "api.github.test", IsNotFound: true}}
+	refused := &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
+	connects := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, github.Listener.Addr().String())
+	}
+	get := func(client *http.Client) error {
+		defer client.CloseIdleConnections()
+		response, err := client.Get("http://api.github.test/")
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		return err
+	}
+
+	githubDialer = fallbackDialer{system: fails(remembered), direct: connects}
+	for name, client := range map[string]*http.Client{"REST": HTTPClient, "sessions": sessionHTTPClient().HTTPClient} {
+		if err := get(client); err != nil {
+			t.Errorf("%s: a name the name server resolves was not reached: %v", name, err)
+		}
+	}
+	for name, test := range map[string]struct {
+		dialer fallbackDialer
+		want   error
+		cause  string
+	}{
+		"nobody resolves the name":   {fallbackDialer{fails(remembered), fails(&net.DNSError{IsTimeout: true})}, remembered, CauseDNS},
+		"resolved, then refused":     {fallbackDialer{fails(remembered), fails(refused)}, refused, CauseRefused},
+		"refused is not tried again": {fallbackDialer{fails(refused), connects}, refused, CauseRefused},
+	} {
+		githubDialer = test.dialer
+		if err := get(HTTPClient); !errors.Is(err, test.want) || pollCause(err) != test.cause {
+			t.Errorf("%s: err = %v (cause %s), want %v", name, err, pollCause(err), test.want)
+		}
+	}
+}
+
+// The official client changes the retry rules of a client it is given, so that a
+// 401 is retried for 15 seconds. A session must not share that client: a 401 there
+// means that its token expired, and it is renewed at once.
+func TestAnExpiredSessionTokenIsRenewedAtOnce(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := sessionHTTPClient().HTTPClient
-
-	githubDialer.system.Resolver = nameServer(t, false)
-	githubDialer.direct.Resolver = nameServer(t, true)
-	for name, client := range map[string]*http.Client{"REST": HTTPClient, "sessions": sessions} {
-		response, err := client.Do(request)
-		if err != nil {
-			t.Fatalf("%s: a name the name server resolves was not reached: %v", name, err)
+	private := NewPrivateKeySecret(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+	admin := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`)) + "." +
+		base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"exp":%d}`, time.Now().Add(time.Hour).Unix())) + "."
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/access_tokens"), strings.HasSuffix(r.URL.Path, "/registration-token"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = fmt.Fprint(w, `{"token":"t"}`)
+		case strings.HasSuffix(r.URL.Path, "/runner-registration"):
+			_, _ = fmt.Fprintf(w, `{"url":%q,"token":%q}`, server.URL, admin)
+		case strings.Contains(r.URL.Path, "/sessions"):
+			token := "expired"
+			if r.Method == http.MethodPatch {
+				token = "renewed"
+			}
+			_, _ = fmt.Fprintf(w, `{"messageQueueUrl":%q,"messageQueueAccessToken":%q}`, server.URL+"/queue", token)
+		case r.Header.Get("Authorization") == "Bearer renewed":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
 		}
-		_ = response.Body.Close()
-		client.CloseIdleConnections()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	messages, _, err := openOfficial(ctx, GitHubAppScaleSetConfig{GitHubConfigURL: server.URL + "/acme", ClientID: "app",
+		InstallationID: 1, PrivateKey: private, ScaleSetID: 7, Owner: "node"})
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// A name nobody can resolve stays the system's own DNS failure, so the ingest
-	// warning goes on saying cause=dns.
-	githubDialer.direct.Resolver = nameServer(t, false)
-	response, err := HTTPClient.Do(request)
-	if err == nil {
-		_ = response.Body.Close()
-	}
-	var lookup *net.DNSError
-	if !errors.As(err, &lookup) || pollCause(err) != CauseDNS {
-		t.Fatalf("err = %v, want the DNS failure", err)
-	}
-
-	// A connection GitHub refuses is not a lookup failure and is not tried twice.
-	github.Close()
-	githubDialer.system.Resolver = nameServer(t, true)
-	if response, err = HTTPClient.Do(request); err == nil {
-		_ = response.Body.Close()
-	}
-	if pollCause(err) != CauseRefused {
-		t.Fatalf("err = %v, want the refused connection", err)
+	if err := messages.DeleteMessage(ctx, 1); err != nil {
+		t.Fatalf("acknowledge with an expired token: %v", err)
 	}
 }

@@ -65,7 +65,7 @@ var openOfficial = func(ctx context.Context, c GitHubAppScaleSetConfig) (officia
 	if err != nil {
 		return nil, nil, fmt.Errorf("create official GitHub App client: %w", err)
 	}
-	session, err := client.MessageSessionClient(ctx, c.ScaleSetID, c.Owner)
+	session, err := client.MessageSessionClient(ctx, c.ScaleSetID, c.Owner, scaleset.WithRetryableHTTPClint(sessionHTTPClient()))
 	if err != nil {
 		return nil, nil, fmt.Errorf("create official message session: %w", err)
 	}
