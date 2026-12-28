@@ -71,7 +71,8 @@ pgrep -fl "fleet image build|tart pull|tart .*(building|checking)-"
 ```
 
 A `tart pull` of yours for something else may show up too. If a VM is left without its
-build, run the build again: it stops the VM first.
+build, stop it with
+`TART_HOME="$HOME/.tart/fleet-image-build" tart stop <its name from that output>`.
 
 Delete the directory also if space is short after a fleet update. The new release may
 need another image, and the old download only takes room.

@@ -757,9 +757,7 @@ func fakeTart(root string, args []string) int {
 			}
 			// A clone that outlives its build finishes while the next build runs.
 		case "kill-after":
-			if args[0] == "run" {
-				_ = os.WriteFile(w.path("reached"), nil, 0o600)
-			} else {
+			if args[0] != "run" { // a VM says so itself, once it runs
 				defer w.awaitKill()
 			}
 		}
@@ -790,11 +788,16 @@ func fakeTart(root string, args []string) int {
 			}
 			disk = w.read(home + "/vms/" + args[1] + "/disk")
 		}
-		if err := os.MkdirAll(vm(args[2]), 0o700); err != nil {
+		// Tart too moves a finished copy into place.
+		copied, err := os.MkdirTemp(root, "clone")
+		if err != nil {
 			return fail(err.Error())
 		}
-		_ = os.WriteFile(filepath.Join(vm(args[2]), "disk"), []byte(disk), 0o600)
-		_ = os.WriteFile(filepath.Join(vm(args[2]), "config.json"), []byte("{}"), 0o600)
+		_ = os.WriteFile(filepath.Join(copied, "disk"), []byte(disk), 0o600)
+		_ = os.WriteFile(filepath.Join(copied, "config.json"), []byte("{}"), 0o600)
+		if err := os.Rename(copied, vm(args[2])); err != nil {
+			return fail(err.Error())
+		}
 	case "set":
 	case "run":
 		lock, err := filelock.TryAcquire(filepath.Join(vm(args[1]), "lock"))
@@ -806,6 +809,9 @@ func fakeTart(root string, args []string) int {
 			return fail(err.Error())
 		}
 		defer func() { _ = lock.Close() }()
+		if reached {
+			_ = os.WriteFile(w.path("reached"), nil, 0o600)
+		}
 		halt := filepath.Join(vm(args[1]), "halt")
 		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && !exists(halt); {
 			time.Sleep(2 * time.Millisecond)

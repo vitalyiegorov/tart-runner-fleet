@@ -36,7 +36,7 @@ echo "-- turning off updates, indexing and sleep"
 sudo mdutil -a -i off || true
 sudo pmset -a sleep 0 disksleep 0 displaysleep 0 || true
 for setting in AutomaticCheckEnabled AutomaticDownload AutomaticallyInstallMacOSUpdates; do
-  sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate "$setting" -bool false
+  sudo defaults write /Library/Preferences/com.apple.SoftwareUpdate "$setting" -bool false || true
 done
 
 # The first boot of a simulator indexes and migrates for minutes. Paying for it

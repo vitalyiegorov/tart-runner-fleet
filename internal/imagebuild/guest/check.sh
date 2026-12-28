@@ -9,7 +9,7 @@ test "$version" = "$RUNNER_VERSION"
 test -x "$HOME/actions-runner/run.sh"
 test ! -e "$HOME/actions-runner/.runner"
 test ! -e "$HOME/actions-runner/.credentials"
-"$HOME/actions-runner/externals/node24/bin/node" --version
+for node in "$HOME"/actions-runner/externals/node*/bin/node; do "$node" --version; done
 
 # The helper refuses a capability the image does not declare with a status of its own,
 # which proves that it got as far as comparing them. With the real list it goes on to
