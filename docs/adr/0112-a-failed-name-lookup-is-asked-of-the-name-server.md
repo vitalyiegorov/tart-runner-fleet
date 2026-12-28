@@ -19,7 +19,7 @@ failures in one hour on 2026-12-20.
 Go has its own resolver, which reads `/etc/resolv.conf` and keeps no memory of failures. The dialer
 under the daemon's GitHub clients (REST, message sessions and the scale-set audit) uses it after a lookup error and
 only then. If neither finds the name, the system's error is the one reported, so the log still says
-`cause=dns`.
+`cause=dns`, or `cause=timeout` if the lookup timed out.
 
 The system's resolver stays first. It knows a VPN's private names and encrypted DNS profiles, which
 `/etc/resolv.conf` does not. A node whose lookups work behaves exactly as before.
@@ -28,6 +28,9 @@ The system's resolver stays first. It knows a VPN's private names and encrypted 
 
 - **Go's resolver alone** (`GODEBUG=netdns=go`). One line, but it breaks a Mac on a VPN with private
   names or on a network that allows only encrypted DNS.
+- **Asking only for GitHub's public names,** to keep the private name of a proxy or a GitHub server
+  away from the name server. Without its VPN the Mac asks that same server for it anyway, and a list of
+  names would have to follow GitHub's.
 - **Flushing the cache.** It needs root, which the controller does not have and should not get.
 - **The updater.** It runs every few minutes, and a missed update costs nothing.
 
@@ -43,4 +46,5 @@ would use up their deadline of 15 seconds, and the refusal would read as a timeo
 
 A virtual machine asks its host's resolver, so a job may still fail to find a host that the Mac
 remembers as missing. [`OPERATIONS.md`](../OPERATIONS.md) has the command that clears it.
-During a real outage a lookup takes up to five seconds longer to fail.
+During a real outage each attempt to connect takes up to five seconds longer to fail, within the deadline
+of its request.
