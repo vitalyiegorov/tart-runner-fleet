@@ -61,7 +61,8 @@ node. A configuration that states `-1` there needs no change.
 A Linux guest on Tart lives as long as its job by default.
 
 A dead guest that Tart still calls running is noticed as it was before: GitHub fails the job after
-about sixteen minutes, and the occupancy budget ends the hold if GitHub never does. A base image with
+about sixteen minutes, and the profile's occupancy budget ends the hold if GitHub never does and the
+budget is not turned off. A base image with
 `kernel.panic = 10` ([Linux base image](../LINUX_BASE_IMAGE.md), section 4b) reboots instead of
 hanging. A crash of the VM process is a power reading ([ADR 0042](0042-a-destructive-premise-must-be-corroborated.md))
 and was never the probe's to find.

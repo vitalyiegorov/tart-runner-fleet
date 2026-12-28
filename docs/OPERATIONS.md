@@ -1130,8 +1130,9 @@ the consumer side — a `--privileged` container can panic the kernel it shares,
 and the fleet cannot take that away while granting privileged at all.
 
 **On a Tart node, a dead guest is noticed later.** GitHub fails its job after about
-sixteen minutes, and the occupancy budget ends the hold if GitHub never does. A
-base image with `kernel.panic = 10` reboots instead of hanging: see section 4b of
+sixteen minutes, and the profile's occupancy budget ends the hold if GitHub never
+does, unless `occupancyBudgetSeconds` is `0`. A base image with
+`kernel.panic = 10` reboots instead of hanging: see section 4b of
 [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md).
 
 ### A power reading nobody corroborated

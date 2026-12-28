@@ -379,6 +379,10 @@ func macOSOnlyNodeWorld() worldConfig {
 	// take the same planner path.
 	cfg.Scheduler.MixedPlatformAdmission = false
 	cfg.Scheduler.MixedProfileCohorts = false
+	// Nor does it ask a guest whether it is alive (ADR 0111), so the occupancy
+	// budget is what bounds a dead one.
+	cfg.Scheduler.GuestLiveness = domain.GuestLivenessPolicy{}
+	cfg.GuestDeathReleaseTicks = 0
 	return cfg.servingOnly(domain.PlatformMacOS)
 }
 

@@ -279,7 +279,8 @@ vocabulary. The measurement is exported as
 `fleet_instance_guest_silence_seconds`, `fleet_instance_guest_probe_refusals`,
 `fleet_instance_guest_probe_refusals_required`, and
 `fleet_instance_guest_unresponsive`, each labelled by profile and instance. Both
-fields are additive and absent on daemons that probed no guest at all (ADR 0040).
+fields are additive (ADR 0040). A node that probes nothing, such as a Tart node,
+has no rows and no such metrics, and its check passes because nothing was judged.
 
 `emptyExitBackoffs` names queued jobs the fleet stopped launching for back to back, and `emptyExitCheck` is
 the judgement `fleet doctor` renders as `empty exits`. Each row has `demand`, `scope`, `profile`, `exits`,

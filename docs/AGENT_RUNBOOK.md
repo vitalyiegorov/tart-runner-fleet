@@ -98,9 +98,10 @@ attach it to the incident and stop investigating the guest. The serial console
 panic or OOM prints to `hvc0`, and an absent trace plus a matching crash report
 closes the question.
 
-On a container node, `instance guest silent` / `instance guest unresponsive` /
-`instance reclaimed because its guest stopped answering` mean that probe was
-refused repeatedly and the fleet reclaimed the vector.
+On a container node, `instance guest silent` means the probe was refused, and
+`instance guest unresponsive` that it was refused often enough to act.
+`instance reclaimed because its guest stopped answering` names the drain that was
+planned. The drain asks once more and stops if the guest answers.
 
 ## Read the three power lines
 
