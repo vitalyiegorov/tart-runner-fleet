@@ -42,7 +42,7 @@ unfinished downloads first.
 - An operator who already pulled the same image downloads it again.
 - The runner's pin ages. Someone has to raise it with each runner release (#593), or
   operators have to name the newer one.
-- The command keeps the full Xcode and all of its simulators, about 85 GB. Making the
+- The command keeps the full Xcode and all of its simulators, about 80 GB. Making the
   image smaller is #331 and #355.
 
 ## Rejected

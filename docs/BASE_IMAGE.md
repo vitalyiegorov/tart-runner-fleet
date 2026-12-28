@@ -14,7 +14,7 @@ It needs:
 
 - an Apple silicon Mac on macOS 15 or 26;
 - [Tart](https://tart.run) 2.32.1 or later;
-- 130 GB of free disk space. The finished image takes about 85 GB; the rest is given back.
+- 130 GB of free disk space. The finished image takes about 80 GB; the rest is given back.
 
 The command checks these first and lists everything that is missing. Most of its time
 goes into one 65 GB download.
