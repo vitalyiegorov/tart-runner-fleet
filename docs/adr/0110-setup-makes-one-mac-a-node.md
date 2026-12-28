@@ -66,7 +66,9 @@ whose they are. It stops while such a VM runs or cannot be read, and while GitHu
 has jobs for this Mac. It stops the service, takes the authority lock, looks at both again, and then
 deletes this node's scale sets, the App's installation, its stopped VMs, its
 image, what its image build left, and the installation directory. GitHub lets only a person delete an App,
-so it opens that page.
+so it opens that page. GitHub answers 401 for a deleted App as it does for a refused key.
+Uninstall says so and goes on after the typed `remove`, because refusing would keep a customer who
+deleted the App from ever uninstalling. The VM checks do not depend on GitHub.
 
 ### Invariant
 

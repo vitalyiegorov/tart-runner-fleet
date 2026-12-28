@@ -252,9 +252,6 @@ func (b Builder) directories() error {
 
 // Clean deletes everything builds keep beside the images they made.
 func (b Builder) Clean(ctx context.Context) error {
-	if !exists(b.home()) {
-		return nil
-	}
 	if err := b.directories(); err != nil {
 		return err
 	}

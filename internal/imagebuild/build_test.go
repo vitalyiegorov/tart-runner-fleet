@@ -542,9 +542,13 @@ func TestCleanRemovesWhatBuildsLeft(t *testing.T) {
 		t.Fatal("a VM behind a link was deleted")
 	}
 	_ = os.Remove(w.path(home, "vms"))
-	clean("")
-	if exists(w.path(home)) {
-		t.Fatalf("left behind: %q", w.names(home))
+	// The second time, an interrupted cleaning left what it had renamed.
+	for range 2 {
+		clean("")
+		if exists(w.path(home)) || exists(w.path(home+".removed")) {
+			t.Fatal("the build's files were left behind")
+		}
+		_ = os.MkdirAll(w.path(home+".removed", "cache"), 0o700)
 	}
 }
 
