@@ -268,7 +268,11 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 	case path == "POST /api/app-manifests/temporary-code/conversions":
 		w.apps++
 		// The operator reloads the page before GitHub has answered.
-		if again, err := http.Get(w.callback); err != nil || again.StatusCode != http.StatusBadRequest {
+		again, err := http.Get(w.callback)
+		if err == nil {
+			_ = again.Body.Close()
+		}
+		if err != nil || again.StatusCode != http.StatusBadRequest {
 			w.t.Errorf("a reloaded page: %v, %v", again, err)
 		}
 		owner := "Ada" // the account of the browser

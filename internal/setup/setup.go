@@ -126,7 +126,7 @@ func (s Setup) state(name string) string { return filepath.Join(s.Layout.StateDi
 // Run installs the node. Every step finds what an interrupted run left, so the
 // same command continues it.
 func (s Setup) Run(ctx context.Context) error {
-	r, done, err := s.begin()
+	_, done, err := s.begin()
 	if err != nil || done {
 		return err
 	}
@@ -136,7 +136,8 @@ func (s Setup) Run(ctx context.Context) error {
 	}
 	defer func() { _ = lock.Close() }()
 	// Another setup may have finished before the lock was free.
-	if r, done, err = s.begin(); err != nil || done {
+	r, done, err := s.begin()
+	if err != nil || done {
 		return err
 	}
 	machine, shapes, built, err := s.check(ctx, r)
