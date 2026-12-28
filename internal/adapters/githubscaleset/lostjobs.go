@@ -51,6 +51,7 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 	lost := map[string]bool{"": false}
 	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?filter=all&per_page=100", url.PathEscape(repo.Owner),
 		url.PathEscape(repo.Name), runID)
+	defer clear(o.cache) // a run is read once, and a report covers hundreds
 	err := o.pages(ctx, path, &page, func() {
 		for _, job := range page.Jobs {
 			if job.CompletedAt.IsZero() {
