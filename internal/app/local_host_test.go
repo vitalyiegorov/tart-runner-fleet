@@ -77,7 +77,8 @@ func TestValidateLocalHostChecksEveryHostPath(t *testing.T) {
 	}{
 		{name: "absent key", set: keyAt(path), err: fs.ErrNotExist, field: "github.app.privateKeyFile", want: "does not exist; create the file"},
 		{name: "key is a directory", set: keyAt(path), mode: fs.ModeDir, field: "github.app.privateKeyFile", want: "not a file"},
-		{name: "key", set: keyAt(path)},
+		{name: "key others can read", set: keyAt(path), mode: 0o644, field: "github.app.privateKeyFile", want: "chmod 600"},
+		{name: "key", set: keyAt(path), mode: 0o600},
 		{name: "console directory is a file", set: consoleAt(path), field: "linuxSerialLogDirectory", want: "not a directory"},
 		{name: "console directory not created yet", set: consoleAt(path), err: fs.ErrNotExist},
 		{name: "console directory", set: consoleAt(path), mode: fs.ModeDir},

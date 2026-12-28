@@ -70,7 +70,8 @@ so it opens that page.
 
 ### Invariant
 
-1. Setup and uninstall change nothing on an account whose installation has no record.
+1. Setup and uninstall change nothing on an account whose fleet has no record. Uninstall offers to
+   delete a release that was only unpacked.
 2. Nothing registers a runner or starts a daemon before the operator typed `start` in that run.
 3. The App key exists in one file, and no secret is in any output, argument, configuration or record.
 4. Uninstall deletes no VM that runs or whose state is unknown, and none that the fleet did not name.

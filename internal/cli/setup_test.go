@@ -30,7 +30,7 @@ func TestSetupAndUninstallReportWhatTheNodeSays(t *testing.T) {
 	} {
 		deps := defaultDependencies()
 		deps.setup = func(out io.Writer, _ autoupdate.Command, _ string) (setup.Setup, error) {
-			return setup.Setup{Layout: hostpaths.Layout{Root: t.TempDir(), StateDir: filepath.Join(t.TempDir(), "state")}, Out: out,
+			return setup.Setup{Layout: hostpaths.Layout{Root: filepath.Join(t.TempDir(), "fleet"), StateDir: filepath.Join(t.TempDir(), "state")}, Out: out,
 				Machine: func(context.Context) (setup.Machine, error) { return setup.Machine{}, errors.New("not measured") }}, tc.err
 		}
 		var stdout, stderr bytes.Buffer

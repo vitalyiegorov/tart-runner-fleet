@@ -42,7 +42,7 @@ when macOS guests and `macosBurst.sharedDirectoryPath` are configured, the path
 must exist and be a directory accessible to lookup by the validating user. Run
 this command on the owning Mac as the daemon user. The daemon repeats this check
 before opening state in every mode, including observe. The same check covers
-`github.app.privateKeyFile`, which must be a file, and `linuxSerialLogDirectory`,
+`github.app.privateKeyFile`, which must be a file with mode `0600`, and `linuxSerialLogDirectory`,
 which the daemon creates if it is absent. Lookup failures name the
 field and path and exit `1`; the validator never creates or repairs directories.
 With macOS guests enabled, the host's own macOS major must also be one this

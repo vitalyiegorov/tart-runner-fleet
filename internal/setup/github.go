@@ -204,6 +204,9 @@ func (s Setup) installation(ctx context.Context, r record, key *githubscaleset.P
 	if status == http.StatusNotFound || status == http.StatusUnauthorized {
 		return 0, nil
 	}
+	if err == nil && found.ID <= 0 {
+		err = errors.New("GitHub named no installation")
+	}
 	return found.ID, err
 }
 

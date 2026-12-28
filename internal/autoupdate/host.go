@@ -124,9 +124,6 @@ func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 // LaunchAgents and the record of the installed generation. A bootout fails for a service that is not loaded and returns before
 // the process has ended, so what counts is that launchd no longer knows it.
 func (h *LocalHost) Remove(ctx context.Context) error {
-	if _, err := h.command.Run(ctx, "launchctl", "print", h.domain); err != nil {
-		return fmt.Errorf("launchd does not answer for %s; log in on the Mac itself: %w", h.domain, err)
-	}
 	for _, suffix := range []string{".updater-handoff", ".updater", ".authority"} {
 		service := h.domain + "/com.vitalyiegorov.tart-runner-fleet" + suffix
 		_, _ = h.command.Run(ctx, "launchctl", "bootout", service)
@@ -136,6 +133,10 @@ func (h *LocalHost) Remove(ctx context.Context) error {
 				return ctx.Err() // it ends the question too, which is no answer
 			}
 			if err != nil {
+				// It fails for a service that is not loaded and when launchd cannot be asked.
+				if _, err := h.command.Run(ctx, "launchctl", "print", h.domain); err != nil {
+					return fmt.Errorf("launchd does not answer for %s; log in on the Mac itself: %w", h.domain, err)
+				}
 				break
 			}
 			if attempt >= h.readyAttempts {

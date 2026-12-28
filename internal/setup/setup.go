@@ -75,7 +75,8 @@ func (r record) own(name string) string {
 
 // owns says whether a VM is this node's image or one of the daemon's guests.
 func (r record) owns(vm string) bool {
-	return vm == r.own(imageName) || strings.HasPrefix(vm, "trf-"+r.own(builderLabel)+"-") || strings.HasPrefix(vm, "trf-"+r.own(compactLabel)+"-")
+	guest := regexp.MustCompile("^trf-(" + regexp.QuoteMeta(r.own(builderLabel)) + "|" + regexp.QuoteMeta(r.own(compactLabel)) + ")-[0-9a-f]{16}$")
+	return vm == r.own(imageName) || guest.MatchString(vm)
 }
 
 // Setup is one Mac and everything setup may touch on it.
@@ -176,15 +177,15 @@ func (s Setup) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	// The daemon of an interrupted run may have a job, also one of another release.
+	if _, err := s.leftovers(ctx, *r); err != nil {
+		return err
+	}
 	if err := s.provision(ctx, cfg); err != nil {
 		return err
 	}
 	host, err := s.host()
 	if err != nil {
-		return err
-	}
-	// The daemon of an interrupted run may have a job, also one of another release.
-	if _, err := s.leftovers(ctx, *r); err != nil {
 		return err
 	}
 	s.say("\nStarting the service.\n")
@@ -388,7 +389,7 @@ The service starts when you log in, so turn on automatic login, and keep the Mac
 // Remove takes away everything Run created.
 func (s Setup) Remove(ctx context.Context) error {
 	absent := errors.New("`fleet setup` did not install a fleet on this account; nothing was changed")
-	if !exists(s.state(recordFile)) {
+	if s.fleet() != "" && !exists(s.state(recordFile)) || !exists(s.Layout.Root) {
 		return absent
 	}
 	lock, err := s.lock()
@@ -397,8 +398,21 @@ func (s Setup) Remove(ctx context.Context) error {
 	}
 	defer func() { _ = lock.Close() }()
 	r, err := s.read()
+	if err != nil {
+		return err
+	}
 	if r == nil {
-		return cmp.Or(err, absent)
+		// Setup ended before it created anything. What install.sh put here is left, unless
+		// somebody has begun to configure a node by hand.
+		state, err := os.ReadDir(s.Layout.StateDir)
+		if err != nil || len(state) != 1 {
+			return cmp.Or(err, absent)
+		}
+		s.say("Setup has created nothing yet. This deletes the downloaded release in %s.\n", s.Layout.Root)
+		if err := s.confirm(ctx, removeWord, "nothing was changed"); err != nil {
+			return err
+		}
+		return os.RemoveAll(s.Layout.Root)
 	}
 	key, err := s.key(ctx)
 	if err != nil {

@@ -77,6 +77,8 @@ func validateLocalPath(field, path string, directory, given bool, stat func(stri
 		reason = "not a directory; select a host directory"
 	case !directory && !info.Mode().IsRegular():
 		reason = "not a file; select a host file"
+	case !directory && info.Mode() != 0o600:
+		reason = "others may read it; run chmod 600 on it"
 	default:
 		return nil
 	}

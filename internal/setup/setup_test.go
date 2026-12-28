@@ -296,7 +296,7 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 			w.t.Error("the installation was asked for without the App's own token")
 		}
 		if w.appStatus != 0 || !w.installed {
-			answer(cmp.Or(w.appStatus, 404), nil)
+			answer(cmp.Or(w.appStatus, 404), map[string]any{})
 			return
 		}
 		answer(200, map[string]any{"id": 99})
@@ -438,7 +438,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	}
 
 	w.vms = append(w.vms, executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerStopped},
-		executor.Instance{Name: "trf-macos-builder-0123456789abcdef", Power: domain.InstancePowerRunning})
+		executor.Instance{Name: w.guest("macos-builder") + "-backup", Power: domain.InstancePowerRunning})
 	w.answers(removeWord)
 	if err := w.setup.Remove(context.Background()); err != nil {
 		t.Fatal(err)
@@ -446,7 +446,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	if left := w.tree(); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || w.vms[0].Name != "trf-macos-builder-0123456789abcdef" {
+	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || !strings.HasSuffix(w.vms[0].Name, "-backup") {
 		t.Errorf("sets %v, uninstalled %t, VMs %v", w.sets, w.uninstalled, w.vms)
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, "/organizations/acme/settings/apps/unyoke-acme/advanced") {
@@ -1040,6 +1040,30 @@ func TestCtrlCEndsAQuestion(t *testing.T) {
 	}
 }
 
+// install.sh has run, and the operator left at the first question.
+func TestUninstallRemovesAReleaseThatSetNothingUp(t *testing.T) {
+	w := newWorld(t, "")
+	mustFail(t, w.setup.Run(context.Background()), "names no organization")
+	w.answers("no")
+	mustFail(t, w.setup.Remove(context.Background()), "nothing was changed")
+	byHand := w.setup.state("github-app.pem")
+	if err := os.WriteFile(byHand, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.answers(removeWord)
+	mustFail(t, w.setup.Remove(context.Background()), "did not install")
+	if err := os.Remove(byHand); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.setup.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left := w.tree(); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	mustFail(t, w.setup.Remove(context.Background()), "did not install")
+}
+
 func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 	installed := newWorld(t, "acme", startWord)
 	installed.install()
@@ -1070,6 +1094,7 @@ func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 			return func() { w.chmod(w.setup.state(keyFile), 0o600) }
 		}, "0600"},
 		{"installation", func(w *world) func() { w.appStatus = 500; return func() { w.appStatus = 0 } }, "GitHub answered 500"},
+		{"empty installation", func(w *world) func() { w.appStatus = 200; return func() { w.appStatus = 0 } }, "named no installation"},
 		{"client", func(w *world) func() {
 			open := w.setup.Retirer
 			w.setup.Retirer = func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) {

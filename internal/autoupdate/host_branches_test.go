@@ -100,7 +100,7 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 		t.Fatalf("the generation still counts as installed: %v", err)
 	}
 	// The updater goes first, so that it cannot start what is being stopped.
-	if len(command.calls) != 7 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[5], ".authority") {
+	if len(command.calls) != 9 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[6], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
 	}
 	command.fail = map[string]error{"launchctl print": errors.New("no such domain")}
