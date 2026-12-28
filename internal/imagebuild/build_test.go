@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -550,8 +551,8 @@ func TestTheHostIsCheckedBeforeAnythingIsDownloaded(t *testing.T) {
 	}
 	newer := readyHost()
 	newer.TartVersion = tartAnswer("2.40.0")
-	newer.FreeBytes = func() (uint64, error) { return freeWithImage, nil }
-	if missing := newer.missing(context.Background(), true); len(missing) != 0 {
+	newer.FreeBytes = func() (uint64, error) { return neededBytes, nil }
+	if missing := newer.missing(context.Background()); len(missing) != 0 {
 		t.Errorf("a ready host was refused: %q", missing)
 	}
 }
@@ -625,13 +626,30 @@ func TestDefaultInputsArePinned(t *testing.T) {
 	}
 }
 
-func TestFreeBytesMeasuresTheNearestExistingDirectory(t *testing.T) {
-	free, err := freeBytes(filepath.Join(t.TempDir(), "not", "there"))
-	if err != nil || free == 0 {
-		t.Fatalf("free %d, error %v", free, err)
+func TestFreeBytesCountsWhatTheBuildAlreadyHolds(t *testing.T) {
+	home := t.TempDir()
+	held := filepath.Join(home, buildHome)
+	if err := os.Mkdir(held, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := freeBytes(strings.Repeat("a", 5000)); err == nil {
-		t.Fatal("an impossible path was measured")
+	// Enough to stand out from what the rest of the machine writes meanwhile.
+	const size = 64 << 20
+	if err := os.WriteFile(filepath.Join(held, "download"), bytes.Repeat([]byte{1}, size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var volume syscall.Statfs_t
+	if err := syscall.Statfs(home, &volume); err != nil {
+		t.Fatal(err)
+	}
+	free, err := freeBytes(home, held)
+	if err != nil || free < volume.Bavail*uint64(volume.Bsize)+size/2 {
+		t.Fatalf("free %d of %d, error %v", free, volume.Bavail*uint64(volume.Bsize), err)
+	}
+	if _, err := freeBytes(home, filepath.Join(home, "absent")); err == nil {
+		t.Fatal("an unreadable directory counted as empty")
+	}
+	if _, err := freeBytes(filepath.Join(home, "absent"), held); err == nil {
+		t.Fatal("an absent volume was measured")
 	}
 }
 

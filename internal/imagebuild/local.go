@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -33,7 +34,7 @@ func ForThisHost(out io.Writer) (Builder, error) {
 			Platform:     runtime.GOOS + "/" + runtime.GOARCH,
 			MacOSVersion: app.HostProductVersion,
 			TartVersion:  tartVersion,
-			FreeBytes:    func() (uint64, error) { return freeBytes(home) },
+			FreeBytes:    func() (uint64, error) { return freeBytes(home, filepath.Join(home, buildHome)) },
 		},
 		Tart: "tart", TartHome: home, ReleaseDir: filepath.Dir(executable),
 		Client: &http.Client{Timeout: 30 * time.Minute}, Out: out,
@@ -47,18 +48,19 @@ func tartVersion(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(output)), err
 }
 
-// freeBytes measures the volume a directory is on, or will be on once it exists.
-func freeBytes(directory string) (uint64, error) {
-	var stat syscall.Statfs_t
-	for {
-		err := syscall.Statfs(directory, &stat)
-		if err == nil {
-			return stat.Bavail * uint64(stat.Bsize), nil // #nosec G115 -- a block size is positive.
-		}
-		parent := filepath.Dir(directory)
-		if !errors.Is(err, syscall.ENOENT) || parent == directory {
-			return 0, err
-		}
-		directory = parent
+// freeBytes is the free space of a directory's volume, plus what is stored under held.
+func freeBytes(directory, held string) (uint64, error) {
+	var volume syscall.Statfs_t
+	if err := syscall.Statfs(directory, &volume); err != nil {
+		return 0, err
 	}
+	free := volume.Bavail * uint64(volume.Bsize) // #nosec G115 -- a block size is positive.
+	err := filepath.WalkDir(held, func(path string, _ fs.DirEntry, err error) error {
+		var file syscall.Stat_t
+		if err = errors.Join(err, syscall.Lstat(path, &file)); err == nil {
+			free += uint64(file.Blocks) * 512 // #nosec G115 -- a block count is positive.
+		}
+		return err
+	})
+	return free, err
 }

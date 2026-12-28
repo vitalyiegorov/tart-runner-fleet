@@ -16,9 +16,8 @@ const (
 	// minimumTartVersion is the release whose commands this build was written against.
 	minimumTartVersion = "2.32.1"
 	gigabyte           = 1_000_000_000
-	// The pulled image takes about 90 GB, and the clone writes the rest.
-	freeWithDownload = 130 * gigabyte
-	freeWithImage    = 50 * gigabyte
+	// The pulled image takes about 85 GB, and the VM writes the rest.
+	neededBytes = 130 * gigabyte
 )
 
 // Host answers what this machine is. Each field is one observation.
@@ -26,12 +25,14 @@ type Host struct {
 	Platform     string // GOOS/GOARCH
 	MacOSVersion func() (string, error)
 	TartVersion  func(context.Context) (string, error)
-	FreeBytes    func() (uint64, error)
+	// FreeBytes counts what a build already holds as free, so that a build which had
+	// room to start has room to go on.
+	FreeBytes func() (uint64, error)
 }
 
 // missing lists everything that would stop a build on this host, so the operator
 // fixes it all at once. An observation that could not be made counts as missing.
-func (h Host) missing(ctx context.Context, imagePresent bool) []string {
+func (h Host) missing(ctx context.Context) []string {
 	if h.Platform != "darwin/arm64" {
 		return []string{"an Apple silicon Mac is required; this host is " + h.Platform}
 	}
@@ -48,15 +49,11 @@ func (h Host) missing(ctx context.Context, imagePresent bool) []string {
 	} else if order, err := autoupdate.CompareVersions(version, minimumTartVersion); err != nil || order < 0 {
 		missing = append(missing, fmt.Sprintf("Tart %s or later is required; this Mac has %q", minimumTartVersion, version))
 	}
-	need := uint64(freeWithDownload)
-	if imagePresent {
-		need = freeWithImage
-	}
 	if free, err := h.FreeBytes(); err != nil {
 		missing = append(missing, "cannot read free disk space: "+err.Error())
-	} else if free < need {
+	} else if free < neededBytes {
 		missing = append(missing, fmt.Sprintf("%d GB of free disk space is required; this Mac has %d GB",
-			need/gigabyte, free/gigabyte))
+			neededBytes/gigabyte, free/gigabyte))
 	}
 	return missing
 }

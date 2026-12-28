@@ -14,7 +14,10 @@ It needs:
 
 - an Apple silicon Mac on macOS 15 or 26;
 - [Tart](https://tart.run) 2.32.1 or later;
-- 130 GB of free disk space. The finished image needs less; the rest is given back.
+- 130 GB of free disk space. The finished image needs less; the rest is given back;
+- a Mac without running macOS jobs. Apple allows two macOS VMs at a time and the build
+  is one of them, so with two jobs running it fails, and a second job would wait for it.
+  While free space is below the node's `minFreeDiskGb`, the fleet starts no new jobs.
 
 The command checks these first and lists everything that is missing. Most of its time
 goes into one 65 GB download.

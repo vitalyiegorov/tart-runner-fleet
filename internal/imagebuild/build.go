@@ -38,8 +38,9 @@ const (
 	// HelperAsset is the guest helper a macOS release carries beside `fleet`.
 	HelperAsset = "tart-runner-fleet-bootstrap-darwin-arm64"
 
-	building = "building"
-	checking = "checking"
+	buildHome = "image-build"
+	building  = "building"
+	checking  = "checking"
 
 	pullTimeout      = 24 * time.Hour
 	tartTimeout      = 10 * time.Minute
@@ -118,7 +119,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		return err
 	}
 	image := b.image.cachePath(b.home())
-	missing := b.Host.missing(ctx, exists(image))
+	missing := b.Host.missing(ctx)
 	if err := autoupdate.VerifyNamedChecksum(filepath.Join(b.ReleaseDir, "SHA256SUMS"), b.ReleaseDir, HelperAsset); err != nil {
 		missing = append(missing, fmt.Sprintf("run fleet from an installed release (INSTALL.md); %s in %s: %v",
 			HelperAsset, b.ReleaseDir, err))
@@ -249,7 +250,7 @@ func (b Builder) discard(ctx context.Context) error {
 
 // home is the build's own Tart home. It lies inside the operator's, so that the
 // finished image can leave it by a rename.
-func (b Builder) home() string { return filepath.Join(b.TartHome, "image-build") }
+func (b Builder) home() string { return filepath.Join(b.TartHome, buildHome) }
 
 func (b Builder) vm(name string) string { return filepath.Join(b.home(), "vms", name) }
 
