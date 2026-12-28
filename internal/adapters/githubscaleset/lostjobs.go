@@ -2,6 +2,7 @@ package githubscaleset
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -24,13 +25,18 @@ func NewRunReader(c GitHubAppAdminConfig) (*Observer, error) {
 	return NewObserver(ObserverConfig{BaseURL: base, HTTP: http.DefaultClient, Tokens: tokens})
 }
 
-// LostJobs names the runners of a run, over all its attempts, whose job GitHub gave
-// up on: it ended the job while the runner still had steps to report. Such a step
-// stays unfinished, or ends after the job did when the runner comes back and
+// LostJobs says for each runner of a run, over all its attempts, whether GitHub gave
+// up on its job: it ended the job while the runner still had steps to report. Such a
+// step stays unfinished, or ends after the job did when the runner comes back and
 // uploads what it has. A runner that died at once reported no step at all. The
 // minute allows for the clocks of GitHub and the runner. The empty name stands for
-// a job that no runner took in time.
+// the jobs that no runner took in time. A runner whose job has not ended is left out.
+//
+// The report is optional work, so it stops at the reserve that CompletedRuns keeps.
 func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (map[string]bool, error) {
+	if o.budget.Scarce() {
+		return nil, errors.New("almost all requests of this hour are used, try again later")
+	}
 	var page struct {
 		Jobs []struct {
 			RunnerName  string    `json:"runner_name"`
@@ -42,25 +48,22 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			} `json:"steps"`
 		} `json:"jobs"`
 	}
-	lost := map[string]bool{}
+	lost := map[string]bool{"": false}
 	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?filter=all&per_page=100", url.PathEscape(repo.Owner),
 		url.PathEscape(repo.Name), runID)
 	err := o.pages(ctx, path, &page, func() {
 		for _, job := range page.Jobs {
-			if job.RunnerName == "" {
-				if job.CompletedAt.Sub(job.CreatedAt) >= operations.QueuedJobLimit {
-					lost[""] = true
-				}
+			if job.CompletedAt.IsZero() {
 				continue
 			}
-			if job.Conclusion == "failure" && len(job.Steps) == 0 {
-				lost[job.RunnerName] = true
+			silent := job.Conclusion == "failure" && len(job.Steps) == 0
+			if job.RunnerName == "" {
+				silent = job.CompletedAt.Sub(job.CreatedAt) >= operations.QueuedJobLimit
 			}
 			for _, step := range job.Steps {
-				if step.CompletedAt.IsZero() || step.CompletedAt.After(job.CompletedAt.Add(time.Minute)) {
-					lost[job.RunnerName] = true
-				}
+				silent = silent || step.CompletedAt.IsZero() || step.CompletedAt.After(job.CompletedAt.Add(time.Minute))
 			}
+			lost[job.RunnerName] = lost[job.RunnerName] || silent
 		}
 		page.Jobs = nil
 	})

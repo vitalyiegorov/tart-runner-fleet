@@ -29,7 +29,8 @@ no extra requests and stores nothing new. The daemon gains one read-only route, 
 
 **The cause is the node's record of the runner's end:** a drain phase, or `runner_silent` if the VM was
 still running when GitHub gave up. The fleet is to blame, with one exception: a job that ran past its
-profile's occupancy budget. The runner was alive then, and the limit is the operator's.
+profile's occupancy budget. The limit is the operator's, and a runner that had been silent for ten
+minutes by then would have been given up by GitHub first.
 
 The word on a job's end can get lost between GitHub and the node. A job whose runner is gone is therefore
 asked about as well.
@@ -46,7 +47,11 @@ A job that GitHub cancelled after 24 hours without a runner is listed as `never_
 
 ## Consequences
 
-The report takes about a quarter of a second for each run with a failed job.
+The report takes about a quarter of a second for each run with a failed job. It stops when the
+installation's requests for the hour are nearly used up, because the fleet needs them to read its queue.
+
+A job that GitHub does not list, or has not ended yet, is counted as unchecked. The report never takes a
+missing answer for a clean one.
 
 A network outage counts against the fleet, although the network may be the customer's. So does a
 cancelled job whose cleanup steps outlast GitHub's time limit; none was seen. The report links each run,

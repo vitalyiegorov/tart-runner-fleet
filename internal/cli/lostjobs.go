@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -24,8 +25,8 @@ type runReader interface {
 type lostJobs struct {
 	Since     time.Time `json:"since"`
 	Truncated bool      `json:"truncated"`
-	// Unchecked counts the failed jobs whose run GitHub no longer has, or whose
-	// repository is not in the configuration any more.
+	// Unchecked counts the failed jobs that GitHub no longer has or has not ended yet,
+	// and those whose repository is not in the configuration any more.
 	Unchecked int       `json:"unchecked"`
 	Jobs      []lostJob `json:"jobs"`
 }
@@ -98,7 +99,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 		if readers[scope.Name] == nil {
 			var installation int64
 			for _, candidate := range cfg.GitHub.Installations {
-				if candidate.Name == scope.Installation {
+				if strings.EqualFold(candidate.Name, scope.Installation) {
 					installation = candidate.InstallationID
 				}
 			}
@@ -117,9 +118,9 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 			lost[run] = names
 		}
-		if lost[run] == nil {
+		if gone, checked := lost[run][job.Instance]; !checked {
 			report.Unchecked++
-		} else if lost[run][job.Instance] {
+		} else if gone {
 			entry := lostJob{FailedJob: job, Cause: job.Drain, FleetCaused: job.Drain != "occupancy_budget"}
 			if job.Instance == "" {
 				entry.Cause = "never_started"
@@ -135,7 +136,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 // scopeOf is the configured scope whose App installation can read the repository.
 func scopeOf(cfg config.Config, repo string) (config.GitHubScope, bool) {
 	for _, scope := range cfg.GitHub.Scopes {
-		if strings.HasPrefix(strings.ToLower("https://github.com/"+repo+"/"), strings.ToLower(strings.TrimRight(scope.ConfigURL, "/")+"/")) {
+		if slices.ContainsFunc(scope.Targets, func(target string) bool { return strings.EqualFold(target, repo) }) {
 			return scope, true
 		}
 	}
@@ -147,7 +148,7 @@ func renderLostJobs(output io.Writer, report lostJobs) {
 		fmt.Fprintf(output, "truncated: only the newest %d failed jobs were checked\n", adminapi.MaxFailedJobs)
 	}
 	if report.Unchecked > 0 {
-		fmt.Fprintf(output, "%d failed jobs could not be checked: GitHub no longer has the run, or the repository left the configuration\n", report.Unchecked)
+		fmt.Fprintf(output, "%d failed jobs could not be checked: GitHub no longer has them or has not ended them yet, or their repository left the configuration\n", report.Unchecked)
 	}
 	caused := 0
 	for _, job := range report.Jobs {
