@@ -724,6 +724,31 @@ func TestADeadGuestNobodyProbesIsCaughtByTheReleaseBound(t *testing.T) {
 	}
 }
 
+// TestANodeThatCannotProbeStillGetsADeadGuestBack is a Tart node since ADR 0111.
+// No probe is safe there, so a dead guest is noticed later than above. It must
+// still not hold its vector forever: here GitHub never fails the job, and the
+// occupancy budget alone ends the hold.
+func TestANodeThatCannotProbeStillGetsADeadGuestBack(t *testing.T) {
+	t.Parallel()
+	cfg := defaultWorld()
+	cfg.Scheduler.GuestLiveness = domain.GuestLivenessPolicy{}
+	cfg.GuestDeathReleaseTicks = 0
+	trace := silentGuestTrace(cfg)
+	trace.Ticks = 240
+	w := newWorld(t, cfg, trace)
+	defer w.close()
+	if findings := w.run(); len(findings) > 0 {
+		t.Fatalf("a dead guest nobody can probe must violate nothing else: %s", findings[0])
+	}
+	if len(w.guestDiedAt) != 1 || len(w.guestDeathReclaims()) != 0 || len(w.occupancyReclaims()) != 1 {
+		t.Fatalf("died=%v liveness=%v occupancy=%v, want the occupancy budget to end one dead guest",
+			w.guestDiedAt, w.guestDeathReclaims(), w.occupancyReclaims())
+	}
+	if queued, live := w.jobs[1], w.liveInstanceCount(); queued.status != jobDone || live != 0 {
+		t.Fatalf("the queued job is %s with %d live instances, want it done and the fleet settled", queued.status, live)
+	}
+}
+
 // TestASaturatedButAliveGuestIsNeverReclaimed is the false-positive control, and
 // it is the risk the whole mechanism carries. A guest doing so much legitimate
 // work that its probe cannot complete must finish its job untouched, however

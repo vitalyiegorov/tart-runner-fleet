@@ -1501,18 +1501,17 @@ func (p execReadiness) Wait(ctx context.Context, instance operations.Instance) e
 
 // execGuestProbe asks a running guest to execute a trivial command, and
 // classifies the three outcomes that matter. It is the same `exec <instance>
-// true` verb `execReadiness` polls at boot, on the same neutral command runner,
-// so a second backend changes the wiring rather than this code.
+// true` verb `execReadiness` polls at boot, on the same neutral command runner.
+// Only container nodes wire it: on Tart the verb itself kills the guest (ADR
+// 0111).
 //
 // The classification is the whole safety argument of ADR 0040, and it is
 // deliberately made from the probe's OWN deadline rather than from anything the
 // backend said. A command that returned before the deadline and failed could not
-// reach the guest: on Tart that is `Failed to connect to the VM using its control
-// socket`, which is what a panicked kernel produces immediately and repeatedly. A
-// command that ran out of the deadline established nothing — a guest running a
-// monorepo build at full tilt is slow, and slow is not dead. Reading a backend's
-// error text to tell those apart would put a Tart string in a layer that must not
-// know which machine it is on.
+// reach the guest. A command that ran out of the deadline established nothing: a
+// guest running a monorepo build at full tilt is slow, and slow is not dead.
+// Reading a backend's error text to tell those apart would put a backend's string
+// in a layer that must not know which machine it is on.
 type execGuestProbe struct {
 	Runner  executor.CommandRunner
 	Timeout time.Duration

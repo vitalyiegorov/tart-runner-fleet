@@ -1078,6 +1078,10 @@ platform default of two hours on macOS and one hour on Linux.
 
 ### A guest that has stopped answering
 
+This check runs on container nodes only. On a Tart node the probe itself crashed
+the guest after a few hundred connections, so nothing is probed there and the
+`guestLiveness*` keys have no effect (ADR 0111, issue #478).
+
 `fleet doctor` reports `FAIL  guest liveness` when an instance's guest has
 refused a whole run of liveness probes: the VM is still enumerated as `running`,
 GitHub still reports its job `in_progress`, and nothing inside it is executing
@@ -1125,15 +1129,10 @@ machine executing it stopped minutes before the fleet said so. The remedy is on
 the consumer side — a `--privileged` container can panic the kernel it shares,
 and the fleet cannot take that away while granting privileged at all.
 
-**On this fleet the verdict cannot currently fire at all.** `tart` 2.32.1 waits
-thirty seconds on the guest control socket before failing, six times the probe's
-five-second deadline, so a dead guest classifies `unknown` exactly like a
-saturated one and the run of refusals never starts. Measured on a probe VM on the
-Mac mini against a saturated guest, a stopped guest agent and a panicked kernel;
-see ADR 0042's amendment. Treat `guest liveness` as informational until a probe
-deadline above tart's own connect timeout ships. The discrimination itself was
-confirmed correct by the same measurement — a saturated guest really is never
-mistaken for a dead one.
+**On a Tart node, a dead guest is noticed later.** GitHub fails its job after about
+sixteen minutes, and the occupancy budget ends the hold if GitHub never does. A
+base image with `kernel.panic = 10` reboots instead of hanging: see section 4b of
+[`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md).
 
 ### A power reading nobody corroborated
 

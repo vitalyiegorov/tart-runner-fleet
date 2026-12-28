@@ -64,7 +64,7 @@ type platform struct {
 	// guestProbe asks a running guest whether it is still executing anything. It
 	// is the same command runner readiness polls, under a much shorter deadline,
 	// because the question is not "has it booted yet" but "is it still there"
-	// (ADR 0040).
+	// (ADR 0040). It answers nil on a node that has no safe way to ask.
 	guestProbe func(config.Config) app.GuestProbe
 	// guestExec is the `exec <instance> ...` runner the end-of-job traffic sample
 	// uses, or nil on a node that does not exec into its guests for traffic (ADR
@@ -119,9 +119,9 @@ func applePlatform() platform {
 			return lifecycle.StdinBootstrapper{Runner: lifecycle.ExecStdinRunner{Binary: "tart"}, Timeout: cfg.Timeouts.Tart}
 		},
 		linuxImage: func(cfg config.Config) string { return cfg.Linux.BaseVM },
-		guestProbe: func(cfg config.Config) app.GuestProbe {
-			return execGuestProbe{Runner: tart.ExecRunner{}, Timeout: cfg.GuestLiveness.ProbeTimeout}
-		},
+		// No probe reaches a Tart guest without its vsock device, and a few hundred
+		// vsock connections crash the guest (ADR 0111, issue #478).
+		guestProbe:  func(config.Config) app.GuestProbe { return nil },
 		hostTraffic: func(config.Config) lifecycle.HostCounters { return tart.HostTraffic{} },
 	}
 }

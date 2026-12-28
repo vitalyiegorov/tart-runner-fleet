@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, and **amended by
+Accepted, and **no longer applied on Tart nodes since
+[ADR 0111](0111-a-tart-guest-is-not-asked-whether-it-is-alive.md)**: there the
+probe crashes the guest it asks. Also **amended by
 [ADR 0042](0042-a-destructive-premise-must-be-corroborated.md)**: measurement on
 this fleet's own host shows that `tart` 2.32.1 applies a thirty-second internal
 timeout to the control-socket connect, six times this probe's five-second

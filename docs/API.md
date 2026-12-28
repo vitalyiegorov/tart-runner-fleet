@@ -244,7 +244,7 @@ facts are exported as `fleet_instance_occupancy_seconds`,
 fields are additive and absent on daemons that measured no occupancy at all.
 
 `guestSilences` reports every instance whose guest has stopped answering the
-node's liveness probe, and `guestLivenessCheck` is the derived judgement `fleet
+node's liveness probe (container nodes only, ADR 0111), and `guestLivenessCheck` is the derived judgement `fleet
 doctor` renders:
 
 ```json
