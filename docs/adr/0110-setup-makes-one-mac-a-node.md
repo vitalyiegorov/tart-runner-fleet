@@ -26,7 +26,7 @@ Setup connects packages that exist: the image build, scale-set provisioning, the
 its updater. `fleet uninstall` is its inverse.
 
 **Setup knows its own installation by a record.** `state/setup.json` says what setup created: the
-scope, the App, the name of this node at GitHub, and whether it started an image build. It holds no
+scope, the App, the name of this node at GitHub, and the runner version of the image it started to build. It holds no
 secret. Without the record, a configuration, a database or a LaunchAgent on this account is
 somebody else's, and neither command changes anything. The same holds when the configuration names
 another session owner than the record. A controller that answers on the health

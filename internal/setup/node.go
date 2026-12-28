@@ -80,7 +80,7 @@ func nodeConfig(s size, r record, installation int64, repositories []repository,
 	}
 	burst := object{
 		"enabled": true, "admissionPolicy": config.MacOSAdmissionShared, "baseVm": r.own(imageName), "vmPrefix": "gha-macos",
-		"rootDiskOptions": "sync=none", "baseImageRunnerVersion": imagebuild.DefaultRunnerVersion,
+		"rootDiskOptions": "sync=none", "baseImageRunnerVersion": r.ImageRunner,
 		"baseImageCapabilities": imagebuild.Capabilities, "builder": profile(s.builder), "compact": profile(s.compact),
 	}
 	body, _ := json.Marshal(object{

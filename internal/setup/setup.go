@@ -32,6 +32,7 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/executor"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/hostpaths"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/imagebuild"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/provision"
 )
 
@@ -59,9 +60,10 @@ type record struct {
 	Node     string `json:"node"`
 	ClientID string `json:"clientId"`
 	Slug     string `json:"slug"`
-	// Building says that setup has started an image build, so what builds leave is its own.
-	// Scale sets come only after it.
-	Building bool `json:"building"`
+	// ImageRunner is the runner version of the image whose build setup has started, also
+	// when a later release of setup goes on. Without it no image build left anything, and
+	// no scale set exists.
+	ImageRunner string `json:"imageRunner"`
 }
 
 func (r record) organization() bool { return !strings.Contains(r.Scope, "/") }
@@ -147,6 +149,9 @@ func (s Setup) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	if !built {
+		r.ImageRunner = imagebuild.DefaultRunnerVersion
+	}
 	key, err := s.key(ctx)
 	if err != nil {
 		return err
@@ -170,7 +175,6 @@ func (s Setup) Run(ctx context.Context) error {
 	}
 	if !built {
 		s.say("\nThat was the last question. The macOS image comes first: a 65 GB download, then about ten minutes.\n")
-		r.Building = true
 		if err := s.write(*r); err != nil {
 			return err
 		}
@@ -250,7 +254,7 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error
 		}
 	}
 	// An interrupted build holds space that only the next one can free and count.
-	missing = append(missing, s.Missing(ctx, !built && (r == nil || !r.Building))...)
+	missing = append(missing, s.Missing(ctx, !built && (r == nil || r.ImageRunner == ""))...)
 	if built && machine.FreeGB < shapes.freeDiskGB {
 		missing = append(missing, fmt.Sprintf("%d GB of free disk space is required to start a VM; this Mac has %d GB", shapes.freeDiskGB, machine.FreeGB))
 	}
@@ -447,9 +451,17 @@ func (s Setup) Remove(ctx context.Context) error {
 	if err := s.confirm(ctx, removeWord, "nothing was changed"); err != nil {
 		return err
 	}
+	installation := found.installation
+	recheck := func() (presence, error) {
+		again, err := s.idle(ctx, *r, key)
+		if err == nil && again.installation != installation {
+			err = errors.New("GitHub's answer about the App's installation has changed")
+		}
+		return again, err
+	}
 	// The question may have been open for hours.
-	if _, err := s.idle(ctx, *r, key); err != nil {
-		return err
+	if _, err := recheck(); err != nil {
+		return fmt.Errorf("nothing was changed; run uninstall again: %w", err)
 	}
 	host, err := s.host()
 	if err != nil {
@@ -465,11 +477,7 @@ func (s Setup) Remove(ctx context.Context) error {
 	}
 	defer func() { _ = authority.Close() }()
 	// The service is gone, so what is here now is all there will be.
-	before := found.installation
-	found, err = s.idle(ctx, *r, key)
-	if err == nil && found.installation != before {
-		err = errors.New("GitHub's answer about the App's installation changed while the service stopped")
-	}
+	found, err = recheck()
 	if err != nil {
 		return fmt.Errorf("the service is stopped, but not removed; run uninstall again: %w\n"+
 			"A VM that has no job on GitHub's Actions page does not end by itself now; end it with `tart stop`", err)
@@ -482,7 +490,7 @@ func (s Setup) Remove(ctx context.Context) error {
 			return fmt.Errorf("delete the VM %s: %w", name, err)
 		}
 	}
-	if r.Building {
+	if r.ImageRunner != "" {
 		if err := s.CleanBuild(ctx); err != nil {
 			return fmt.Errorf("what the image build left: %w", err)
 		}
@@ -557,7 +565,7 @@ func (s Setup) idle(ctx context.Context, r record, key *githubscaleset.PrivateKe
 	place, err := s.installation(ctx, r, key)
 	// Before the image build there is no scale set, and GitHub shows none of a repository
 	// that was named by mistake.
-	if err != nil || place.ID == 0 || !r.Building {
+	if err != nil || place.ID == 0 || r.ImageRunner == "" {
 		return presence{vms: vms, installation: place.ID}, err
 	}
 	client, err := s.Retirer(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: "https://github.com/" + r.Scope, ClientID: r.ClientID,

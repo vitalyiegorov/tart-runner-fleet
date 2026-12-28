@@ -189,7 +189,7 @@ func (w *world) Run(_ context.Context, name string, args ...string) ([]byte, err
 	case strings.HasPrefix(call, "fleet status"):
 		return []byte(`{"data":{"controllerVersion":"` + testVersion + `","controllerMode":"authority","healthy":{"ok":true}}}`), nil
 	case strings.HasPrefix(call, "launchctl print gui/501/"):
-		return nil, errors.New("not loaded")
+		return nil, missingService{}
 	case strings.HasPrefix(call, "tart delete "):
 		w.vms = slices.DeleteFunc(w.vms, func(vm executor.Instance) bool { return vm.Name == args[1] })
 	}
@@ -651,9 +651,21 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	w.setErr = errors.New("GitHub is down")
 	mustFail(t, w.setup.Run(context.Background()), "register runners", "GitHub is down")
 	w.setErr = nil
+	// The release that goes on pins another runner than the image has.
+	r, err := w.setup.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ImageRunner = "2.300.0"
+	if err := w.setup.write(*r); err != nil {
+		t.Fatal(err)
+	}
 	w.answers(startWord)
 	w.fail["fleet status"] = errors.New("connection refused")
 	mustFail(t, w.setup.Run(context.Background()), "is not installed yet", "fleet-authority.stderr.log")
+	if got := w.config().MacOS.BaseImageRunnerVersion; got != r.ImageRunner {
+		t.Errorf("the configuration says that the image has runner %s", got)
+	}
 	delete(w.fail, "fleet status")
 	// That daemon may have taken a job since.
 	image := w.vms
@@ -886,14 +898,22 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	}
 	w.vms = image
 
-	// GitHub stops accepting the App while the service stops.
+	// GitHub stops accepting the App while the question is open, and then while the
+	// service stops.
+	w.setup.In = bufio.NewReader(answering(func() string { w.appStatus = 401; return removeWord + "\n" }))
+	stopped = len(w.calls)
+	mustFail(t, w.setup.Remove(context.Background()), "installation has changed", "nothing was changed")
+	if calls := strings.Join(w.calls[stopped:], "\n"); strings.Contains(calls, "launchctl") {
+		t.Errorf("the service was touched: %s", calls)
+	}
+	w.appStatus = 0
 	w.onCall = func(call string) {
 		if strings.HasPrefix(call, "launchctl bootout") {
 			w.appStatus = 401
 		}
 	}
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), "changed while the service stopped", "run uninstall again")
+	mustFail(t, w.setup.Remove(context.Background()), "the service is stopped", "installation has changed", "run uninstall again")
 	w.onCall, w.appStatus = nil, 0
 
 	w.fail["delete scale set"] = errors.New("GitHub is down")
@@ -986,6 +1006,12 @@ type answering func() string
 func (a answering) Read(p []byte) (int, error) { return copy(p, a()), nil }
 
 type sysctl string
+
+// missingService is launchctl's exit for a service it does not know.
+type missingService struct{}
+
+func (missingService) Error() string { return "not loaded" }
+func (missingService) ExitCode() int { return 113 }
 
 func (s sysctl) Run(context.Context, string, ...string) ([]byte, error) { return []byte(s), nil }
 

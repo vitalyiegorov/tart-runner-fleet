@@ -75,7 +75,7 @@ func TestLocalHostConstructionAndCurrentFailClosed(t *testing.T) {
 func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	host, command, _, candidate, canonical := hostFixture(t)
 	command.launchPrint = "missing"
-	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
+	command.fail = map[string]error{"launchctl print gui/501/": missingService(113)}
 	if err := os.RemoveAll(host.launchAgentsDir); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 		t.Fatalf("the generation still counts as installed: %v", err)
 	}
 	// The updater goes first, so that it cannot start what is being stopped.
-	if len(command.calls) != 10 || !strings.HasSuffix(command.calls[4], ".updater") || !strings.HasSuffix(command.calls[7], ".authority") {
+	if len(command.calls) != 7 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[5], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
 	}
 	// Half of a removal must not look like an installation, nor block the next one.
@@ -117,8 +117,15 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if _, err := os.Stat(installed); err != nil {
 		t.Fatalf("a removal that could not begin changed something: %v", err)
 	}
+	command.fail = map[string]error{"launchctl print gui/501/": errors.New("input/output error")}
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), "ask launchd about") {
+		t.Fatalf("a service that launchd could not look up counts as stopped: %v", err)
+	}
+	if err := os.WriteFile(installed, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// The updater stops and the daemon does not.
-	command.fail = map[string]error{".updater": errors.New("not loaded")}
+	command.fail = map[string]error{".updater": missingService(113)}
 	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), ".authority did not stop") {
 		t.Fatal(err)
 	}
@@ -142,7 +149,7 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if err := host.Remove(soon); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
-	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
+	command.fail = map[string]error{"launchctl print gui/501/": missingService(113)}
 	if err := os.MkdirAll(filepath.Join(canonical, "in the way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
