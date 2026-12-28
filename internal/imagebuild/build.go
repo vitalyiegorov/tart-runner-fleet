@@ -381,5 +381,5 @@ func copyFile(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(destination, body, 0o600) // #nosec G703 -- a fixed name in the build's own directory.
+	return os.WriteFile(destination, body, 0o600)
 }
