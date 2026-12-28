@@ -13,21 +13,24 @@ how ours were made by hand. Two of its steps fail without an error: a guest that
 not shut down is sealed half-written, and a script piped into `tart exec` does not run.
 
 Tart 2.32.1 checks a downloaded layer's digest only when it resumes a download. Pulling
-by digest therefore pins the manifest, not the disk.
+by digest therefore pins the manifest, not the disk. `tart rename` and `tart clone`
+replace a VM that already has the new name, and nearly every Tart command deletes
+unfinished downloads first.
 
 ## Decision
 
 1. `fleet image build` makes the image. The operator runs it; the daemon has no path to
    it, and it reads and changes no fleet state.
-2. Every input has a digest in the code. The command checks the disk itself: the pinned
-   digest covers the manifest, and the manifest lists the SHA-256 of every part of the
-   uncompressed disk. The runner may be replaced by a newer version, only together with
+2. Every input has a digest in the code. The command checks the image itself: the pinned
+   digest covers the manifest, and the manifest lists the SHA-256 of the VM's
+   configuration, its NVRAM and every part of the uncompressed disk. The runner may be replaced by a newer version, only together with
    its SHA-256.
-3. The image gets its name last, after a clone of it passed the check. A clone, because
-   that is what a job runs in, and because the check then leaves no trace in the image.
-4. A record written before the first VM says that `<name>-building` and
-   `<name>-checking` are this command's. With it, the next run deletes them. Without
-   it, a VM with such a name is somebody else's, and the command stops.
+3. The build has a Tart home of its own, `$TART_HOME/image-build`. Everything in it is
+   the build's, so cleaning up needs no record of what belongs to whom, and nothing
+   outside it is ever changed.
+4. The image leaves that directory last, after a clone of it passed the check. A clone,
+   because that is what a job runs in, and because the check then leaves no trace in the
+   image. It leaves by one rename of its directory, which fails if the name is taken.
 5. The guest must shut itself down. If it does not, the build fails.
 6. The first source is Cirrus Labs' public image, because it works today. We
    redistribute nothing.
@@ -35,9 +38,10 @@ by digest therefore pins the manifest, not the disk.
 ## Consequences
 
 - The build depends on an image whose publisher may stop providing it. Building from
-  Apple's restore image is its own issue.
-- The runner's pin ages. Someone has to raise it with each runner release, or operators
-  have to name the newer one.
+  Apple's restore image is #592.
+- An operator who already pulled the same image downloads it again.
+- The runner's pin ages. Someone has to raise it with each runner release (#593), or
+  operators have to name the newer one.
 - The command keeps the full Xcode and the iOS runtime. Making the image smaller is
   #331 and #355.
 

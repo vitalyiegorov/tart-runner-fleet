@@ -3,10 +3,14 @@
 Every macOS job runs in a fresh clone of one image on the Mac. One command builds it:
 
 ```sh
-"$HOME/Library/Application Support/tart-runner-fleet/current/fleet" image build
+"$RELEASE_DIR/fleet" image build
 ```
 
-It needs a fleet release on the Mac ([`INSTALL.md`](../INSTALL.md)) and:
+`RELEASE_DIR` is the release you unpacked in step 2 of [`INSTALL.md`](../INSTALL.md).
+Once the fleet runs, the same command is at
+`"$HOME/Library/Application Support/tart-runner-fleet/current/fleet"`.
+
+It needs:
 
 - an Apple silicon Mac on macOS 15 or 26;
 - [Tart](https://tart.run) 2.32.1 or later;
@@ -21,16 +25,17 @@ configuration: the image's name, its runner version and its capabilities.
 ## What it does
 
 1. Downloads the Actions runner and ccache and checks their SHA-256.
-2. Downloads macOS 15 with Xcode 26.4.1 by digest, then checks every byte of the disk
+2. Downloads macOS 15 with Xcode 26.4.1 by digest, then checks every byte of it
    against that digest. Tart does not check it.
-3. Installs the runner, the fleet's helper, ccache and Node into a VM named
-   `<name>-building`. Removes the tvOS, watchOS and visionOS simulators and the
+3. Installs the runner, the fleet's helper, ccache and Node into a VM. Removes the tvOS, watchOS and visionOS simulators and the
    Android SDK, and turns off updates, indexing and sleep. Boots the simulator once,
    so that jobs do not wait for its first launch.
-4. Shuts the VM down and checks a clone of it, `<name>-checking`, with the `PATH` a job
-   gets: the runner starts, Xcode compiles, a simulator boots, and Node, Java,
+4. Shuts the VM down and checks a clone of it with the `PATH` a job gets: the runner starts, Xcode compiles, a simulator boots, and Node, Java,
    CocoaPods and ccache run.
-5. Renames the VM to its final name, and deletes the download if this build made it.
+5. Moves the VM to your other VMs under its final name, and deletes the download.
+
+All of this happens in `~/.tart/image-build` (`$TART_HOME/image-build` if you set
+`TART_HOME`), apart from your own VMs and images. `tart list` does not show it.
 
 ## Where the software comes from
 
@@ -48,13 +53,14 @@ Apple's licences for macOS and Xcode apply to you as the operator of the Mac.
 ## When it stops early
 
 Run the same command again. An unfinished build never has the final name, and the next
-run deletes what it left behind. The 65 GB image is kept until a build succeeds. If the
-download itself was interrupted, Tart may have to start it again.
+run deletes what it left behind. The 65 GB download is kept until a build succeeds. If
+the download itself was interrupted, it may have to start again.
 
-The full output is in `image-build/<name>.log`, in the fleet's directory.
+The full output is in `~/.tart/image-build/build.log`. To give up instead, delete the
+`image-build` directory.
 
-The command never changes or deletes a VM it did not make. If the name is taken, it
-stops and says so.
+The command never changes or deletes a VM outside that directory. If the name is taken,
+it stops and says so.
 
 ## Update the runner in the image
 
