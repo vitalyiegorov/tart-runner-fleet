@@ -136,7 +136,7 @@ func (s Setup) Run(ctx context.Context) error {
 	if r, done, err = s.begin(); err != nil || done {
 		return err
 	}
-	machine, shapes, image, err := s.check(ctx, r)
+	machine, shapes, built, err := s.check(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -159,22 +159,21 @@ func (s Setup) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	base := cmp.Or(image, r.own(imageName))
-	cfg, err := nodeConfig(shapes, *r, installation, repositories, base, s.state(keyFile))
+	cfg, err := nodeConfig(shapes, *r, installation, repositories, s.state(keyFile))
 	if err != nil {
 		return fmt.Errorf("the configuration for this Mac: %w", err)
 	}
-	s.describe(*r, machine, shapes, repositories, image)
+	s.describe(*r, machine, shapes, repositories)
 	if err := s.confirm(ctx, startWord, "setup is not finished; run it again to go on, or undo it with:\n  "+s.uninstall()); err != nil {
 		return err
 	}
-	if image == "" {
+	if !built {
 		s.say("\nThat was the last question. The macOS image comes first: a 65 GB download, then about ten minutes.\n")
 		r.Building = true
 		if err := s.write(*r); err != nil {
 			return err
 		}
-		if err := s.BuildImage(ctx, base); err != nil {
+		if err := s.BuildImage(ctx, r.own(imageName)); err != nil {
 			return err
 		}
 	}
@@ -229,32 +228,29 @@ func (s Setup) fleet() string {
 	return ""
 }
 
-// check proves that this Mac can be a node before anything is created. It names the
-// image to use, or none when setup must build it.
-func (s Setup) check(ctx context.Context, r *record) (Machine, size, string, error) {
+// check proves that this Mac can be a node before anything is created. It says whether
+// an interrupted run has built the image.
+func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error) {
 	var missing []string
 	machine, err := s.Machine(ctx)
 	if err != nil {
-		return machine, size{}, "", fmt.Errorf("this Mac cannot be measured: %w", err)
+		return machine, size{}, false, fmt.Errorf("this Mac cannot be measured: %w", err)
 	}
 	shapes, err := fit(machine)
 	if err != nil {
 		missing = append(missing, err.Error())
 	}
 	vms, vmsErr := s.VMs(ctx)
-	image := ""
+	built := false
 	for _, vm := range vms {
-		ours := r != nil && r.owns(vm.Name)
-		switch {
-		case strings.HasPrefix(vm.Name, "trf-") && !ours:
+		built = built || r != nil && vm.Name == r.own(imageName)
+		if strings.HasPrefix(vm.Name, "trf-") && (r == nil || !r.owns(vm.Name)) {
 			missing = append(missing, "the VM "+vm.Name+" belongs to another fleet, and the service starts no job beside it; delete it with `tart delete`")
-		case vm.Name == imageName && image == "" || ours && vm.Name == r.own(imageName):
-			image = vm.Name
 		}
 	}
 	// An interrupted build holds space that only the next one can free and count.
-	missing = append(missing, s.Missing(ctx, image == "" && (r == nil || !r.Building))...)
-	if image != "" && machine.FreeGB < shapes.freeDiskGB {
+	missing = append(missing, s.Missing(ctx, !built && (r == nil || !r.Building))...)
+	if built && machine.FreeGB < shapes.freeDiskGB {
 		missing = append(missing, fmt.Sprintf("%d GB of free disk space is required to start a VM; this Mac has %d GB", shapes.freeDiskGB, machine.FreeGB))
 	}
 	if vmsErr != nil && len(missing) == 0 {
@@ -271,9 +267,9 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, string, err
 		}
 	}
 	if len(missing) > 0 {
-		return machine, shapes, image, errors.New("this Mac is not ready:\n  - " + strings.Join(missing, "\n  - "))
+		return machine, shapes, built, errors.New("this Mac is not ready:\n  - " + strings.Join(missing, "\n  - "))
 	}
-	return machine, shapes, image, nil
+	return machine, shapes, built, nil
 }
 
 // createApp asks whom to serve and creates the GitHub App for it.
@@ -315,6 +311,7 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 		err = s.write(r)
 	}
 	if err != nil {
+		_ = os.Remove(s.state(recordFile)) // it may be there although writing it failed
 		_ = os.Remove(s.state(keyFile))
 		return nil, fmt.Errorf("the App was created but could not be saved; delete it at %s: %w", app.URL, err)
 	}
@@ -322,7 +319,7 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 }
 
 // describe says what the operator is about to turn on.
-func (s Setup) describe(r record, machine Machine, shapes size, repositories []repository, image string) {
+func (s Setup) describe(r record, machine Machine, shapes size, repositories []repository) {
 	s.say("\nThis Mac (%d cores, %d GB) will run GitHub Actions jobs for:\n", machine.CPU, machine.MemoryGB)
 	public := false
 	for _, repository := range repositories {
@@ -344,9 +341,6 @@ func (s Setup) describe(r record, machine Machine, shapes size, repositories []r
 	s.say("Each job gets a new macOS VM, deleted after it:\n")
 	for _, shape := range []shape{shapes.builder, shapes.compact} {
 		s.say("  %-14s %d cores, %d GB, up to %d at once\n", shape.label, shape.cpu, shape.memoryGB, shape.n)
-	}
-	if image == imageName {
-		s.say("They start from %s, a VM that is already on this Mac.\n", imageName)
 	}
 	s.say("From then on the service registers runners at GitHub and creates and deletes its own VMs, without\n" +
 		"asking, whenever you are logged in.\n")
@@ -410,9 +404,16 @@ func (s Setup) Remove(ctx context.Context) error {
 		// Setup ended before it created anything. Only what install.sh made is deleted,
 		// because somebody may have begun to configure a node by hand here.
 		releases := filepath.Join(s.Layout.Root, "releases")
-		s.say("Setup has created nothing yet. This deletes the downloads in %s.\n", releases)
+		downloads, _ := os.ReadDir(releases)
+		s.say("Setup has created nothing yet. This deletes the downloads in %s:\n", releases)
+		for _, download := range downloads {
+			s.say("  %s\n", download.Name())
+		}
 		if err := s.confirm(ctx, removeWord, "nothing was changed"); err != nil {
 			return err
+		}
+		if s.fleet() != "" {
+			return absent // somebody configured one while the question was open
 		}
 		if err := os.RemoveAll(releases); err != nil {
 			return err
@@ -482,16 +483,8 @@ func (s Setup) Remove(ctx context.Context) error {
 	if err := os.RemoveAll(s.Layout.Root); err != nil {
 		return fmt.Errorf("everything else is gone; delete %s yourself: %w", s.Layout.Root, err)
 	}
-	s.browse(ctx, "This Mac is clean. GitHub lets only you delete the App itself, under Advanced", s.appSettings(*r))
+	s.browse(ctx, "This Mac is clean. GitHub lets only you delete the App itself, under Advanced", s.apps(*r)+"/"+r.Slug+"/advanced")
 	return nil
-}
-
-func (s Setup) appSettings(r record) string {
-	owner, _, _ := strings.Cut(r.Scope, "/")
-	if r.OwnedByOrganization {
-		return s.Web + "/organizations/" + owner + "/settings/apps/" + r.Slug + "/advanced"
-	}
-	return s.Web + "/settings/apps/" + r.Slug + "/advanced"
 }
 
 // leftovers names the VMs setup or its service created. One that runs, or whose
@@ -611,6 +604,12 @@ func (s Setup) host() (*autoupdate.LocalHost, error) {
 func (s Setup) lock() (*filelock.Lock, error) {
 	if err := os.MkdirAll(s.Layout.StateDir, 0o700); err != nil {
 		return nil, err
+	}
+	// Uninstall would delete a link and leave the key behind it.
+	for _, directory := range []string{s.Layout.Root, s.Layout.StateDir} {
+		if info, err := os.Lstat(directory); err != nil || !info.IsDir() {
+			return nil, cmp.Or(err, fmt.Errorf("%s must be a directory, not a link", directory))
+		}
 	}
 	lock, err := filelock.TryAcquire(s.state("setup.lock"))
 	if err != nil {

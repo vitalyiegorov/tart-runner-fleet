@@ -291,15 +291,18 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 			return
 		}
 		answer(200, map[string]any{"type": kind})
-	case path == "GET /api/orgs/acme/installation" || path == "GET /api/repos/ada/app/installation":
+	case path == "GET /api/app/installations":
 		if !asApp {
 			w.t.Error("the installation was asked for without the App's own token")
 		}
-		if w.appStatus != 0 || !w.installed {
-			answer(cmp.Or(w.appStatus, 404), map[string]any{})
-			return
+		found := []map[string]any{}
+		if w.installed {
+			found = append(found, map[string]any{"id": 99})
 		}
-		answer(200, map[string]any{"id": 99})
+		if w.appStatus != 0 {
+			found = nil
+		}
+		answer(cmp.Or(w.appStatus, 200), found)
 	case path == "POST /api/app/installations/99/access_tokens":
 		answer(201, map[string]any{"token": w.secret("installation-token"), "expires_at": time.Now().Add(time.Hour)})
 	case path == "GET /api/installation/repositories" && bearer == "installation-token":
@@ -476,7 +479,7 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	w.repositories = w.repositories[1:]
 	w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
 	w.install()
-	if w.form != "/settings/apps/new" || w.built != 0 {
+	if w.form != "/settings/apps/new" || w.built != 1 {
 		t.Errorf("form %s, built %d", w.form, w.built)
 	}
 	if scope := w.config().GitHub.Scopes[0]; scope.Kind != config.ScopeRepository || !slices.Equal(scope.Targets, []string{"Ada/App"}) {
@@ -488,9 +491,6 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	}
 	if len(w.vms) != 1 {
 		t.Error("the image that was there before setup was deleted")
-	}
-	if !strings.Contains(w.out.String(), "start from "+imageName) {
-		t.Error("setup did not say that it uses that image")
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, w.github.URL+"/settings/apps/unyoke-acme/advanced") {
 		t.Errorf("the App's own page was not opened: %s", last)
@@ -563,7 +563,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 				t.Errorf("size = %+v", s)
 			}
 			for _, r := range []record{{Scope: "acme", Node: "unyoke-acme-1", ClientID: "c"}, {Scope: "acme/app", Node: "unyoke-acme-1", ClientID: "c"}} {
-				cfg, err := nodeConfig(s, r, 1, []repository{{FullName: "acme/app"}}, imageName, "/key")
+				cfg, err := nodeConfig(s, r, 1, []repository{{FullName: "acme/app"}}, "/key")
 				if err != nil {
 					t.Fatalf("not a valid authority configuration: %v", err)
 				}
@@ -584,7 +584,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 			t.Errorf("%+v was accepted", small)
 		}
 	}
-	if _, err := nodeConfig(size{}, record{}, 0, nil, "", ""); err == nil {
+	if _, err := nodeConfig(size{}, record{}, 0, nil, ""); err == nil {
 		t.Error("an empty configuration was accepted")
 	}
 }
@@ -1000,6 +1000,9 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 		{"new key", func(w *world) {
 			w.onCall = func(string) { _ = os.MkdirAll(filepath.Join(w.setup.state(keyFile), "in the way"), 0o700) }
 		}, "delete it at"},
+		{"new state link", func(w *world) {
+			_ = errors.Join(os.RemoveAll(w.setup.Layout.StateDir), os.Symlink(w.t.TempDir(), w.setup.Layout.StateDir))
+		}, "not a link"},
 		{"another configuration", func(w *world) {
 			_ = os.WriteFile(w.setup.Layout.ConfigPath, []byte(`{"github":{"sessionOwner":"by-hand"}}`), 0o600)
 		}, "not the configuration that setup wrote"},
@@ -1009,7 +1012,7 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 			w.vms = []executor.Instance{{Name: "trf-macos-builder-0123456789abcdef", Power: domain.InstancePowerStopped}}
 		}, "trf-macos-builder-0123456789abcdef belongs to another fleet"},
 		{"disk", func(w *world) {
-			w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
+			w.vms = []executor.Instance{{Name: w.own(imageName), Power: domain.InstancePowerStopped}}
 			w.setup.Machine = func(context.Context) (Machine, error) {
 				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 30}, nil
 			}
@@ -1076,6 +1079,16 @@ func TestUninstallRemovesAReleaseThatSetNothingUp(t *testing.T) {
 	if err := os.Remove(byHand); err != nil {
 		t.Fatal(err)
 	}
+	w.setup.In = bufio.NewReader(answering(func() string {
+		_ = os.WriteFile(w.setup.Layout.ConfigPath, nil, 0o600)
+		return removeWord + "\n"
+	}))
+	_ = os.MkdirAll(w.setup.ReleaseDir, 0o700)
+	mustFail(t, w.setup.Remove(context.Background()), "did not install")
+	if !exists(w.setup.ReleaseDir) || !strings.Contains(w.out.String(), "\n  "+testVersion+"\n") {
+		t.Error("the release of a fleet configured meanwhile was deleted, or was not named")
+	}
+	_ = os.Remove(w.setup.Layout.ConfigPath)
 	w.answers(removeWord)
 	if err := w.setup.Remove(context.Background()); err != nil || exists(w.setup.Layout.Root) {
 		t.Errorf("the empty directory is left: %v", err)
@@ -1113,7 +1126,7 @@ func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 			return func() { w.chmod(w.setup.state(keyFile), 0o600) }
 		}, "0600"},
 		{"installation", func(w *world) func() { w.appStatus = 500; return func() { w.appStatus = 0 } }, "GitHub answered 500"},
-		{"empty installation", func(w *world) func() { w.appStatus = 200; return func() { w.appStatus = 0 } }, "named no installation"},
+		{"empty installation", func(w *world) func() { w.appStatus = 200; return func() { w.appStatus = 0 } }, "names no installation"},
 		{"client", func(w *world) func() {
 			open := w.setup.Retirer
 			w.setup.Retirer = func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) {

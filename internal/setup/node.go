@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	// imageName is what `fleet image build` calls its image. Setup uses one that is there,
-	// and gives its own the name of the node.
+	// imageName is the base image's, with the end of the node's name.
 	imageName = "macos-runner-base"
 	// The two shapes a job can ask for. The names are the same on every Mac, so a
 	// workflow does not change when the Mac does.
@@ -61,7 +60,7 @@ func (s size) shape(label string, cpu, memoryGB int) shape {
 }
 
 // nodeConfig is the whole configuration of a Mac that serves one GitHub scope.
-func nodeConfig(s size, r record, installation int64, repositories []repository, image, keyPath string) (config.Config, error) {
+func nodeConfig(s size, r record, installation int64, repositories []repository, keyPath string) (config.Config, error) {
 	type object = map[string]any
 	kind, name := config.ScopeRepository, "github"
 	if r.organization() {
@@ -80,7 +79,7 @@ func nodeConfig(s size, r record, installation int64, repositories []repository,
 		return object{"id": r.own(p.label), "label": p.label, "cpu": p.cpu, "memoryMb": p.memoryGB * 1024, "maxActive": p.n}
 	}
 	burst := object{
-		"enabled": true, "admissionPolicy": config.MacOSAdmissionShared, "baseVm": image, "vmPrefix": "gha-macos",
+		"enabled": true, "admissionPolicy": config.MacOSAdmissionShared, "baseVm": r.own(imageName), "vmPrefix": "gha-macos",
 		"rootDiskOptions": "sync=none", "baseImageRunnerVersion": imagebuild.DefaultRunnerVersion,
 		"baseImageCapabilities": imagebuild.Capabilities, "builder": profile(s.builder), "compact": profile(s.compact),
 	}

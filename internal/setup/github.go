@@ -74,10 +74,6 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 		"default_permissions": permissions(r.organization()),
 	}) // strings and a boolean always encode
 	owner, _, _ := strings.Cut(r.Scope, "/")
-	form := s.Web + "/settings/apps/new"
-	if r.OwnedByOrganization {
-		form = s.Web + "/organizations/" + owner + "/settings/apps/new"
-	}
 	state := random(16)
 	type result struct {
 		app registration
@@ -87,7 +83,7 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 	var answered atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		_ = page.Execute(w, map[string]string{"Action": form + "?state=" + state, "Manifest": string(manifest)})
+		_ = page.Execute(w, map[string]string{"Action": s.apps(r) + "/new?state=" + state, "Manifest": string(manifest)})
 	})
 	mux.HandleFunc("GET /created", func(w http.ResponseWriter, req *http.Request) {
 		// The code works once, so a reloaded page must not try it again.
@@ -134,6 +130,15 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 	case result := <-results:
 		return result.app, result.err
 	}
+}
+
+// apps is where the account that owns the App keeps its Apps.
+func (s Setup) apps(r record) string {
+	owner, _, _ := strings.Cut(r.Scope, "/")
+	if r.OwnedByOrganization {
+		return s.Web + "/organizations/" + owner + "/settings/apps"
+	}
+	return s.Web + "/settings/apps"
 }
 
 // browse opens a page, and names it for the operator whose browser did not.
@@ -186,28 +191,29 @@ func (s Setup) organization(ctx context.Context, owner string) (bool, error) {
 	return account.Type == "Organization", err
 }
 
-// installation finds where the App is installed. Zero means that it is not, or
-// that the App itself is gone.
+// installation finds where the App is installed. A private App can be installed only on
+// the account that owns it, so there is one at most, whatever repositories it covers.
+// Zero means that there is none, or that the App itself is gone.
 func (s Setup) installation(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (int64, error) {
 	token, err := key.AppJWT(r.ClientID, time.Now())
 	if err != nil {
 		return 0, err
 	}
-	path := "/repos/" + r.Scope + "/installation"
-	if r.organization() {
-		path = "/orgs/" + r.Scope + "/installation"
-	}
-	var found struct {
+	var found []struct {
 		ID int64 `json:"id"`
 	}
-	status, err := s.call(ctx, http.MethodGet, path, token, &found)
-	if status == http.StatusNotFound || status == http.StatusUnauthorized {
+	status, err := s.call(ctx, http.MethodGet, "/app/installations", token, &found)
+	switch {
+	case status == http.StatusNotFound || status == http.StatusUnauthorized:
+		return 0, nil
+	case err != nil:
+		return 0, err
+	case found == nil || len(found) > 0 && found[0].ID <= 0:
+		return 0, errors.New("GitHub's answer names no installation")
+	case len(found) == 0:
 		return 0, nil
 	}
-	if err == nil && found.ID <= 0 {
-		err = errors.New("GitHub named no installation")
-	}
-	return found.ID, err
+	return found[0].ID, nil
 }
 
 // awaitInstallation waits until the operator has installed the App.
