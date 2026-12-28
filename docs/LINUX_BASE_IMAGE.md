@@ -9,7 +9,7 @@ copy another node's disk, or reconstruct the recipe from a script in a
 different repository that was written for a control plane this daemon
 replaced.
 
-The fleet never builds images. It clones a stopped base, sizes the clone
+The fleet never builds Linux images. It clones a stopped base, sizes the clone
 ([ADR 0006](adr/0006-per-profile-disk-floors.md)), starts one runner in it, and
 deletes it. Image construction is an operator activity, performed once per node
 and repeated only for maintenance.

@@ -18,11 +18,9 @@ bring-up sequence: [`INSTALL-linux.md`](INSTALL-linux.md).
 - an authenticated GitHub CLI (`gh auth status`) for release downloads;
 - a GitHub App installed on every repository or organization the fleet serves;
 - one GitHub Actions runner scale set per profile variant each scope exposes;
-- immutable Linux and macOS Tart bases containing `$HOME/actions-runner/run.sh`
-  and the matching released `tart-runner-fleet-bootstrap` helper — to build one
-  from a pinned public image, follow
-  [`docs/BASE_IMAGE.md`](docs/BASE_IMAGE.md) for macOS and
-  [`docs/LINUX_BASE_IMAGE.md`](docs/LINUX_BASE_IMAGE.md) for Linux;
+- a macOS image for macOS jobs, which `fleet image build` makes once the release of
+  step 2 is on the Mac ([`docs/BASE_IMAGE.md`](docs/BASE_IMAGE.md)), and a Linux image
+  for Linux jobs ([`docs/LINUX_BASE_IMAGE.md`](docs/LINUX_BASE_IMAGE.md));
 - enough host capacity for the configured resource envelope and disk guard.
 
 Run the daemon as an unprivileged logged-in user. Do not use `sudo` for the

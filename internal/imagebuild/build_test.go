@@ -581,7 +581,10 @@ func TestTheStateDirectoryMustBeUsable(t *testing.T) {
 
 func TestDefaultInputsArePinned(t *testing.T) {
 	t.Parallel()
-	builder := Builder{}.WithDefaults()
+	builder, err := ForThisHost(t.TempDir(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.HasPrefix(builder.image.Digest, "sha256:") || !sha256Grammar.MatchString(builder.image.Digest[7:]) {
 		t.Errorf("image digest %q", builder.image.Digest)
 	}
@@ -591,6 +594,16 @@ func TestDefaultInputsArePinned(t *testing.T) {
 	request := Request{Name: "base", RunnerVersion: DefaultRunnerVersion, RunnerSHA256: DefaultRunnerSHA256}
 	if err := request.validate(); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestFreeBytesMeasuresTheNearestExistingDirectory(t *testing.T) {
+	free, err := freeBytes(filepath.Join(t.TempDir(), "not", "there"))
+	if err != nil || free == 0 {
+		t.Fatalf("free %d, error %v", free, err)
+	}
+	if _, err := freeBytes(strings.Repeat("a", 5000)); err == nil {
+		t.Fatal("an impossible path was measured")
 	}
 }
 

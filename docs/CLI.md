@@ -22,6 +22,7 @@ GitHub, shell, and SQL passthroughs do not exist.
 | `traffic [--since 24h]` | Bytes each repository's workflow moved per profile, from each podman guest's own interface counters read at the end of its job, or, on Tart, from the host's counters for the guest's virtual NIC (unsampled guests have no row); per-job rows in `--output json` (ADR 0080) |
 | `config validate PATH...` | Decode and validate one configuration without starting the daemon; with more than one path, additionally check the cross-node rules |
 | `config policy PATH...` | Print the load-bearing policy one node runs with; with more than one path, the keys on which they disagree |
+| `image build` | Build the macOS base image from pinned downloads and check it in a clone; an operator command that asks the daemon nothing ([`BASE_IMAGE.md`](BASE_IMAGE.md), ADR 0109) |
 | `scale-sets provision --config PATH` | Plan drift-free scoped runner scale sets; explicit guards are required to apply and persist IDs |
 | `scale-sets audit --config PATH` | Read the scale sets GitHub holds for each configured scope and classify each as bound or parked; a parked set holding work is printed as evidence, and exits 5 only with `--strict` |
 | `update adopt` | Adopt one already-running exact generation and install its reboot-safe automatic updater |
@@ -323,6 +324,10 @@ fleet doctor --output json
 Exit 4 and 5 are evidence, not permission to assume zero demand or delete VMs.
 
 ## Mutation boundary
+
+`image build` creates one Tart image and needs no confirmation, because it changes nothing
+that exists: it stops if the name is taken, and it deletes only VMs that its own record
+names.
 
 `scale-sets provision` is plan-only unless `--apply --write`, an exact
 confirmation phrase, and a non-empty reason are supplied. `update adopt` and

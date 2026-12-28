@@ -21,6 +21,7 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/credentials"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/hostpaths"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/imagebuild"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/provision"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
@@ -73,6 +74,7 @@ type dependencies struct {
 	// and delete, never create (issue #475).
 	openRetire  func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error)
 	writeConfig func(string, config.Config) error
+	buildImage  func(context.Context, imagebuild.Request, io.Writer) error
 	command     autoupdate.Command
 	version     string
 }
@@ -144,6 +146,7 @@ func defaultDependencies() dependencies {
 			return githubscaleset.NewRetirer(cfg)
 		},
 		writeConfig: atomicWriteConfig,
+		buildImage:  buildImage,
 		command:     execCommand{},
 		version:     defaultVersion,
 	}
@@ -183,6 +186,8 @@ func executeWith(ctx context.Context, args []string, stdout, stderr io.Writer, d
 		return exitSuccess
 	case "config":
 		return runConfig(args[1:], stdout, stderr, deps)
+	case "image":
+		return runImage(ctx, args[1:], stdout, stderr, deps)
 	case "scale-sets":
 		return runScaleSets(ctx, args[1:], stdout, stderr, deps)
 	case "update":
@@ -1579,6 +1584,12 @@ READ-ONLY COMMANDS (observe/shadow safe)
     beside it, which is what --endpoint reaches; without it they are reported as
     unjudged.
   fleet version | api-version
+
+MACOS IMAGE
+  fleet image build [--name NAME] [--runner-version X.Y.Z --runner-sha256 SHA256]
+    Build the macOS base image for this Mac's runners from pinned downloads, and
+    check it in a clone before it gets its name. Safe to run again after an
+    interruption; it never changes an existing VM (ADR 0109).
 
 GUARDED BOOTSTRAP
   fleet scale-sets provision --config path

@@ -100,13 +100,6 @@ type Builder struct {
 	bootTimeout, haltTimeout, poll time.Duration
 }
 
-// WithDefaults fills in the pinned inputs and the timings.
-func (b Builder) WithDefaults() Builder {
-	b.image, b.ccache = defaultImage, ccacheDownload
-	b.settle, b.bootTimeout, b.haltTimeout, b.poll = 3*time.Minute, 10*time.Minute, 5*time.Minute, 2*time.Second
-	return b
-}
-
 // Build makes the image or leaves nothing under its name.
 func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if err := request.validate(); err != nil {
@@ -304,7 +297,7 @@ func exists(path string) bool {
 func (b Builder) step(text string) { _, _ = fmt.Fprintf(b.Out, "\n==> %s\n", text) }
 
 func (b Builder) command(ctx context.Context, args ...string) *exec.Cmd {
-	command := exec.CommandContext(ctx, b.Tart, args...) // #nosec G204 -- fixed verbs, validated names, no shell.
+	command := exec.CommandContext(ctx, b.Tart, args...) // #nosec G204 G702 -- fixed verbs, validated names, no shell.
 	// Tart would otherwise make room by deleting images it was not asked about.
 	command.Env = append(os.Environ(), "TART_NO_AUTO_PRUNE=1", "TART_HOME="+b.TartHome)
 	command.WaitDelay = 5 * time.Second
@@ -400,5 +393,5 @@ func copyFile(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(destination, body, 0o600)
+	return os.WriteFile(destination, body, 0o600) // #nosec G703 -- a fixed name in the private state directory.
 }

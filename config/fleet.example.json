@@ -26,7 +26,7 @@
   "macosBurst": {
     "enabled": true,
     "admissionPolicy": "shared",
-    "baseVm": "macos-tartelet-base",
+    "baseVm": "macos-runner-base",
     "vmPrefix": "gha-macos",
     "rootDiskOptions": "sync=none",
     "sharedDirectoryPath": "/Users/runner/ci-shared",
