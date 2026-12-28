@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/filelock"
@@ -147,13 +148,20 @@ func (w world) names(directory string) []string {
 
 type transport map[string]string
 
+// brokenOff is the body of a download whose connection is lost.
+const brokenOff = "broken off"
+
 func (t transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	body, ok := t[filepath.Base(request.URL.Path)]
 	status := http.StatusOK
 	if !ok {
 		status = http.StatusNotFound
 	}
-	return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	content := io.Reader(strings.NewReader(body))
+	if body == brokenOff {
+		content = io.MultiReader(content, iotest.ErrReader(io.ErrUnexpectedEOF))
+	}
+	return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(content), Request: request}, nil
 }
 
 func readyHost() Host {
@@ -245,6 +253,35 @@ func TestBuildMakesACheckedImageAndRemovesWhatItNeeded(t *testing.T) {
 		t.Error("the check's output reached neither the operator nor the log")
 	}
 }
+
+// The image is finished by then, so space that cannot be freed is worth a word but
+// no failure.
+func TestSpaceThatCannotBeFreedDoesNotFailTheBuild(t *testing.T) {
+	t.Parallel()
+	w := arrange(t, "fail", 0)
+	builder := w.builder()
+	var out bytes.Buffer
+	builder.Out = writerFunc(func(text []byte) (int, error) {
+		if strings.Contains(string(text), "Built ") {
+			_ = os.Chmod(w.path(home, "inputs"), 0o500)
+		}
+		return out.Write(text)
+	})
+	t.Cleanup(func() { _ = os.Chmod(w.path(home, "inputs"), 0o700) })
+	if err := builder.Build(context.Background(), testRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(w.path("tart/vms", testImageName)) {
+		t.Fatal("no image")
+	}
+	if os.Geteuid() != 0 && !strings.Contains(out.String(), "could not free the space") {
+		t.Fatalf("no word about it: %s", out.String())
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(text []byte) (int, error) { return f(text) }
 
 // TestBuildSurvivesEveryInterruption breaks the build at each Tart call in turn,
 // once with an error and once by killing the whole build, and then runs it again.
@@ -486,6 +523,16 @@ func TestAGuestThatNeverAnswersFailsTheBuild(t *testing.T) {
 	}
 }
 
+func TestAVMThatCannotStartIsAnError(t *testing.T) {
+	t.Parallel()
+	w := arrange(t, "fail", 0)
+	builder := w.builder()
+	builder.Tart = w.path("absent")
+	if _, err := builder.boot(context.Background(), building, nil); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestDownloadsAreReusedOnlyWhenVerified(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()
@@ -509,6 +556,16 @@ func TestDownloadsAreReusedOnlyWhenVerified(t *testing.T) {
 	}
 	if err := fetch(context.Background(), good, download{URL: ":"}, directory); err == nil {
 		t.Fatal("an unusable URL passed")
+	}
+	broken := &http.Client{Transport: transport{"tool.tar.gz": brokenOff}}
+	if err := fetch(context.Background(), broken, tool, t.TempDir()); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("a download that broke off gave %v", err)
+	}
+	if _, err := fileSHA256(directory); err == nil {
+		t.Fatal("a directory has a checksum")
+	}
+	if err := copyFile(filepath.Join(directory, "absent"), filepath.Join(directory, "copy")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("copying nothing gave %v", err)
 	}
 	refused := &http.Client{Transport: refusing{}}
 	if err := fetch(context.Background(), refused, tool, t.TempDir()); err == nil {
@@ -617,7 +674,12 @@ func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 			w.write(t, home+"/vms/"+building+"/config.json", "{}")
 			w.failAt(t, "fail", 2)
 		},
-		"log is a directory": func(_ *testing.T, w world) { _ = os.MkdirAll(w.path(home, "build.log"), 0o700) },
+		"inputs are a file": func(t *testing.T, w world) {
+			_ = os.Mkdir(w.path(home), 0o700)
+			w.write(t, home+"/inputs", "")
+		},
+		"the helper's place is taken": func(_ *testing.T, w world) { _ = os.MkdirAll(w.path(home, "inputs", helperAsset), 0o700) },
+		"log is a directory":          func(_ *testing.T, w world) { _ = os.MkdirAll(w.path(home, "build.log"), 0o700) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

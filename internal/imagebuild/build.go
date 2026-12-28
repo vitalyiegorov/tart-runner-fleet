@@ -194,11 +194,8 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		return err
 	}
 	defer guest.kill()
-	manifest, err := json.Marshal(map[string]any{"schemaVersion": guestbootstrap.CapabilityManifestSchema,
-		"image": request.Name, "sealedAt": time.Now().UTC().Format(time.RFC3339), "capabilities": Capabilities})
-	if err != nil {
-		return err
-	}
+	manifest, _ := json.Marshal(map[string]any{"schemaVersion": guestbootstrap.CapabilityManifestSchema,
+		"image": request.Name, "sealedAt": time.Now().UTC().Format(time.RFC3339), "capabilities": Capabilities}) // strings and a number always encode
 	if err := b.script(ctx, provisionTimeout, building, []string{
 		"XCODE_APP=" + b.image.XcodeApp, "SIMULATOR=" + b.image.Simulator,
 		"RUNNER_FILE=" + runner.file(), "HELPER_FILE=" + helperAsset,
