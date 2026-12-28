@@ -278,6 +278,9 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, string, err
 
 // createApp asks whom to serve and creates the GitHub App for it.
 func (s Setup) createApp(ctx context.Context) (*record, error) {
+	if exists(s.state(keyFile)) {
+		return nil, fmt.Errorf("setup did not write %s and would replace it; move it away first", s.state(keyFile))
+	}
 	s.say("Which GitHub organization or repository should this Mac run jobs for?\nName an organization, or one repository as owner/name: ")
 	scope, err := s.answer(ctx)
 	if err != nil {
@@ -312,6 +315,7 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 		err = s.write(r)
 	}
 	if err != nil {
+		_ = os.Remove(s.state(keyFile))
 		return nil, fmt.Errorf("the App was created but could not be saved; delete it at %s: %w", app.URL, err)
 	}
 	return &r, nil
@@ -403,17 +407,20 @@ func (s Setup) Remove(ctx context.Context) error {
 		return err
 	}
 	if r == nil {
-		// Setup ended before it created anything. What install.sh put here is left, unless
-		// somebody has begun to configure a node by hand.
-		state, err := os.ReadDir(s.Layout.StateDir)
-		if err != nil || len(state) != 1 {
-			return cmp.Or(err, absent)
-		}
-		s.say("Setup has created nothing yet. This deletes the downloaded release in %s.\n", s.Layout.Root)
+		// Setup ended before it created anything. Only what install.sh made is deleted,
+		// because somebody may have begun to configure a node by hand here.
+		releases := filepath.Join(s.Layout.Root, "releases")
+		s.say("Setup has created nothing yet. This deletes the downloads in %s.\n", releases)
 		if err := s.confirm(ctx, removeWord, "nothing was changed"); err != nil {
 			return err
 		}
-		return os.RemoveAll(s.Layout.Root)
+		if err := os.RemoveAll(releases); err != nil {
+			return err
+		}
+		for _, path := range []string{filepath.Join(s.Layout.Root, autoupdate.CurrentGenerationLink), s.state("setup.lock"), s.Layout.StateDir, s.Layout.Root} {
+			_ = os.Remove(path) // a directory goes only when it is empty
+		}
+		return nil
 	}
 	key, err := s.key(ctx)
 	if err != nil {
@@ -450,7 +457,11 @@ func (s Setup) Remove(ctx context.Context) error {
 	}
 	defer func() { _ = authority.Close() }()
 	// The service is gone, so what is here now is all there will be.
+	before := found.installation
 	found, err = s.idle(ctx, *r, key)
+	if err == nil && found.installation != before {
+		err = errors.New("GitHub no longer names the App's installation that it named before")
+	}
 	if err != nil {
 		return fmt.Errorf("the service is stopped, but not removed; run uninstall again: %w\n"+
 			"A VM that has no job on GitHub's Actions page does not end by itself now; end it with `tart stop`", err)
@@ -484,8 +495,12 @@ func (s Setup) appSettings(r record) string {
 }
 
 // leftovers names the VMs setup or its service created. One that runs, or whose
-// state is not known, may be doing a job, so it stops the removal.
+// state is not known, may be doing a job, so it stops the removal. So does a fleet that
+// somebody configured by hand since setup last looked.
 func (s Setup) leftovers(ctx context.Context, r record) ([]string, error) {
+	if _, err := s.read(); err != nil {
+		return nil, err
+	}
 	vms, err := s.VMs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list the VMs: %w", err)

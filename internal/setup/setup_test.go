@@ -866,6 +866,16 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	}
 	w.vms = image
 
+	// GitHub stops accepting the App while the service stops.
+	w.onCall = func(call string) {
+		if strings.HasPrefix(call, "launchctl bootout") {
+			w.appStatus = 401
+		}
+	}
+	w.answers(removeWord)
+	mustFail(t, w.setup.Remove(context.Background()), "no longer names", "run uninstall again")
+	w.onCall, w.appStatus = nil, 0
+
 	w.fail["delete scale set"] = errors.New("GitHub is down")
 	w.answers(removeWord)
 	mustFail(t, w.setup.Remove(context.Background()), "run uninstall again", "GitHub is down")
@@ -1050,20 +1060,25 @@ func TestUninstallRemovesAReleaseThatSetNothingUp(t *testing.T) {
 	mustFail(t, w.setup.Run(context.Background()), "names no organization")
 	w.answers("no")
 	mustFail(t, w.setup.Remove(context.Background()), "nothing was changed")
-	byHand := w.setup.state("github-app.pem")
-	if err := os.WriteFile(byHand, nil, 0o600); err != nil {
+	// Somebody has begun to configure a node by hand.
+	byHand := w.setup.state(keyFile)
+	if err := os.WriteFile(byHand, []byte("theirs"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	mustFail(t, w.setup.Run(context.Background()), byHand, "move it away")
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), "did not install")
-	if err := os.Remove(byHand); err != nil {
-		t.Fatal(err)
-	}
 	if err := w.setup.Remove(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if left := w.tree(); len(left) != 0 {
+	if left := w.tree(); len(left) != 1 || left[byHand] != "theirs" {
 		t.Errorf("left behind: %v", left)
+	}
+	if err := os.Remove(byHand); err != nil {
+		t.Fatal(err)
+	}
+	w.answers(removeWord)
+	if err := w.setup.Remove(context.Background()); err != nil || exists(w.setup.Layout.Root) {
+		t.Errorf("the empty directory is left: %v", err)
 	}
 	mustFail(t, w.setup.Remove(context.Background()), "did not install")
 }

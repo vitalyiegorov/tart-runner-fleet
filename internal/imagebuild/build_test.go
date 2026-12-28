@@ -509,8 +509,8 @@ func TestOnlyOneBuildRunsAtATime(t *testing.T) {
 	}
 }
 
+// Not parallel: a process that another test starts holds a copy of the lock until it runs.
 func TestCleanRemovesWhatBuildsLeft(t *testing.T) {
-	t.Parallel()
 	w := arrange(t, "fail", 0)
 	builder := w.builder()
 	clean := func(want string) {
@@ -531,6 +531,17 @@ func TestCleanRemovesWhatBuildsLeft(t *testing.T) {
 	_ = lock.Close()
 	clean("not made by a build")
 	_ = os.Remove(w.path(home, "vms", "mine"))
+	// A link would lead the cleaning to another Tart home.
+	theirs := t.TempDir()
+	_ = os.Mkdir(filepath.Join(theirs, building), 0o700)
+	if err := errors.Join(os.RemoveAll(w.path(home, "vms")), os.Symlink(theirs, w.path(home, "vms"))); err != nil {
+		t.Fatal(err)
+	}
+	clean("not a link")
+	if !exists(filepath.Join(theirs, building)) {
+		t.Fatal("a VM behind a link was deleted")
+	}
+	_ = os.Remove(w.path(home, "vms"))
 	clean("")
 	if exists(w.path(home)) {
 		t.Fatalf("left behind: %q", w.names(home))

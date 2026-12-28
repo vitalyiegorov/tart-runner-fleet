@@ -107,20 +107,8 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if exists(destination) {
 		return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name.\nIf no build is running, %s can be deleted", request.Name, b.home())
 	}
-	// The build deletes the VMs in its own directory, so none of these may be a link to
-	// another. It renames one out of it, which works only within a volume.
-	var volume syscall.Stat_t
-	for index, directory := range []string{filepath.Dir(destination), b.home(), b.vm("")} {
-		var stat syscall.Stat_t
-		if err := errors.Join(os.MkdirAll(directory, 0o700), syscall.Lstat(directory, &stat)); err != nil {
-			return err
-		}
-		if index == 0 {
-			volume = stat
-		}
-		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != volume.Dev {
-			return fmt.Errorf("%s must be a directory on the same volume as %s, not a link", directory, b.TartHome)
-		}
+	if err := b.directories(); err != nil {
+		return err
 	}
 	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
 	if err != nil {
@@ -242,20 +230,41 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	return nil
 }
 
+// directories makes the directories of a build. It deletes the VMs in its own, so none
+// of these may be a link to another. It renames one out of it, which works only within a
+// volume.
+func (b Builder) directories() error {
+	var volume syscall.Stat_t
+	for index, directory := range []string{filepath.Join(b.TartHome, "vms"), b.home(), b.vm("")} {
+		var stat syscall.Stat_t
+		if err := errors.Join(os.MkdirAll(directory, 0o700), syscall.Lstat(directory, &stat)); err != nil {
+			return err
+		}
+		if index == 0 {
+			volume = stat
+		}
+		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != volume.Dev {
+			return fmt.Errorf("%s must be a directory on the same volume as %s, not a link", directory, b.TartHome)
+		}
+	}
+	return nil
+}
+
 // Clean deletes everything builds keep beside the images they made.
 func (b Builder) Clean(ctx context.Context) error {
 	if !exists(b.home()) {
 		return nil
+	}
+	if err := b.directories(); err != nil {
+		return err
 	}
 	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
 	if err != nil {
 		return fmt.Errorf("an image build is running: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
-	if exists(b.vm("")) {
-		if err := b.discard(ctx); err != nil {
-			return err
-		}
+	if err := b.discard(ctx); err != nil {
+		return err
 	}
 	return os.RemoveAll(b.home())
 }
