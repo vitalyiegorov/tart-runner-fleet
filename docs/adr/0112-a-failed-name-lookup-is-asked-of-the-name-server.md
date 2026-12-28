@@ -15,11 +15,10 @@ failures in one hour on 2026-12-20.
 
 ## Decision
 
-**When the system cannot resolve a GitHub host, the daemon asks the network's name server itself.**
+**When the system says that a GitHub host does not exist, the daemon asks the network's name server.**
 Go has its own resolver, which reads `/etc/resolv.conf` and keeps no memory of failures. The dialer
-under the daemon's GitHub clients (REST, message sessions and the scale-set audit) uses it after a lookup error and
-only then. If neither finds the name, the system's error is the one reported, so the log still says
-`cause=dns`, or `cause=timeout` if the lookup timed out.
+under the daemon's GitHub clients (REST, message sessions and the scale-set audit) uses it after
+that answer and only then. If neither finds the name, the system's error is the one reported.
 
 The system's resolver stays first. It knows a VPN's private names and encrypted DNS profiles, which
 `/etc/resolv.conf` does not. A node whose lookups work behaves exactly as before.
@@ -46,5 +45,6 @@ would use up their deadline of 15 seconds, and the refusal would read as a timeo
 
 A virtual machine asks its host's resolver, so a job may still fail to find a host that the Mac
 remembers as missing. [`OPERATIONS.md`](../OPERATIONS.md) has the command that clears it.
-During a real outage each attempt to connect takes up to five seconds longer to fail, within the deadline
-of its request.
+
+During a real outage each attempt to connect takes up to two seconds longer to fail. A request that has
+15 seconds may then end with `cause=timeout` instead of `cause=dns`.

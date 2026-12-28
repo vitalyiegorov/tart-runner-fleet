@@ -30,6 +30,7 @@ func TestANodeReachesGitHubWhileTheSystemResolverRemembersAnOutage(t *testing.T)
 		return func(context.Context, string, string) (net.Conn, error) { return nil, err }
 	}
 	remembered := &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "api.github.test", IsNotFound: true}}
+	timedOut := &net.OpError{Op: "dial", Err: &net.DNSError{Err: "server misbehaving", Name: "api.github.test", IsTemporary: true}}
 	refused := &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
 	connects := func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, github.Listener.Addr().String())
@@ -56,6 +57,7 @@ func TestANodeReachesGitHubWhileTheSystemResolverRemembersAnOutage(t *testing.T)
 	}{
 		"nobody resolves the name":   {fallbackDialer{fails(remembered), fails(&net.DNSError{IsTimeout: true})}, remembered, CauseDNS},
 		"resolved, then refused":     {fallbackDialer{fails(remembered), fails(refused)}, refused, CauseRefused},
+		"no answer is not a memory":  {fallbackDialer{fails(timedOut), connects}, timedOut, CauseDNS},
 		"refused is not tried again": {fallbackDialer{fails(refused), connects}, refused, CauseRefused},
 	} {
 		githubDialer = test.dialer
