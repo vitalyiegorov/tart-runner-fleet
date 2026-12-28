@@ -48,13 +48,12 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			} `json:"steps"`
 		} `json:"jobs"`
 	}
-	lost := map[string]time.Time{"": {}}
+	lost := map[string]time.Time{}
 	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs?filter=all&per_page=100", url.PathEscape(repo.Owner),
 		url.PathEscape(repo.Name), runID)
-	defer clear(o.cache) // a run is read once, and a report covers hundreds
 	err := o.pages(ctx, path, &page, func() {
 		for _, job := range page.Jobs {
-			if job.CompletedAt.IsZero() {
+			if job.CompletedAt.IsZero() || job.Conclusion == "skipped" {
 				continue
 			}
 			silent := job.Conclusion == "failure" && len(job.Steps) == 0
@@ -71,6 +70,7 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			}
 		}
 		page.Jobs = nil
+		clear(o.cache) // a run is read once, and a report covers hundreds
 	})
 	if err != nil {
 		return nil, err

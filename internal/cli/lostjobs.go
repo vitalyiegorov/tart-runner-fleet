@@ -97,14 +97,14 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			report.Unchecked++
 			continue
 		}
-		if readers[scope.Name] == nil {
+		if readers[scope.Installation] == nil {
 			var installation int64
 			for _, candidate := range cfg.GitHub.Installations {
 				if strings.EqualFold(candidate.Name, scope.Installation) {
 					installation = candidate.InstallationID
 				}
 			}
-			if readers[scope.Name], err = deps.openRunReader(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: scope.ConfigURL,
+			if readers[scope.Installation], err = deps.openRunReader(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: scope.ConfigURL,
 				ClientID: cfg.GitHub.App.ClientID, InstallationID: installation, PrivateKey: key}); err != nil {
 				return report, fmt.Errorf("open GitHub scope %q: %w", scope.Name, err)
 			}
@@ -114,7 +114,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			owner, name, _ := strings.Cut(job.Repo, "/")
 			// One dropped connection among hundreds must not cost the whole report.
 			for try := 1; ; try++ {
-				names, err := readers[scope.Name].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
+				names, err := readers[scope.Installation].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
 				var api *githubscaleset.APIError
 				if err == nil || errors.As(err, &api) && api.Kind == githubscaleset.NotFound {
 					lost[run] = names
@@ -127,7 +127,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 		}
 		gaveUp, checked := lost[run][job.Instance]
 		switch {
-		case !checked, gaveUp.IsZero() && job.Instance == "" && job.Result == "unknown":
+		case !checked, gaveUp.IsZero() && job.Instance == "" && job.Result != "canceled":
 			report.Unchecked++
 		case gaveUp.After(failed.Since):
 			job.EndedAt = gaveUp

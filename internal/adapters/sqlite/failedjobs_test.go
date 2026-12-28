@@ -32,6 +32,7 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{"given to this node", "", operations.DemandJobAssigned, "", time.Minute, at},
 		{"retired in the queue", "", operations.DemandJobAvailable, "", 48 * time.Hour, at.Add(-time.Second)},
 		{"cancelled in the queue", "", completed, "canceled", time.Hour, at},
+		{"failed on an unnamed runner", "", completed, "failed", time.Minute, at.Add(-3 * time.Second)},
 		{"too old", "trf-old", completed, "failed", time.Minute, at.Add(-48 * time.Hour)},
 	} {
 		if _, err := store.db.Exec(`INSERT INTO runner_demands(scale_set_id,runner_request_id,status,status_rank,owner,
@@ -64,6 +65,7 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{Name: "never reported", Result: "unknown", InstanceID: "trf-e", EndedAt: at},
 		{Name: "retired in the queue", Result: "unknown", EndedAt: at.Add(-time.Second)},
 		{Name: "given to this node, then silence", Result: "unknown", EndedAt: at.Add(-2 * time.Second)},
+		{Name: "failed on an unnamed runner", Result: "failed", EndedAt: at.Add(-3 * time.Second)},
 	}
 	if err != nil || len(jobs) != len(want) {
 		t.Fatalf("FailedJobs() = %+v, %v; want %d jobs", jobs, err, len(want))

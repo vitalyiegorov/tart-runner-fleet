@@ -23,6 +23,7 @@ func TestLostJobsAreTheOnesGitHubStoppedWaitingFor(t *testing.T) {
 		{"runner_name":"trf-cancelled-before-a-step","conclusion":"cancelled","completed_at":"2026-12-28T12:33:22Z","steps":[]},
 		{"runner_name":"trf-died-at-once","conclusion":"failure","completed_at":"2026-12-28T12:33:22Z","steps":[]},
 		{"runner_name":null,"conclusion":"cancelled","created_at":"2026-12-28T12:00:00Z","completed_at":"2026-12-28T12:33:22Z","steps":[]},
+		{"runner_name":null,"conclusion":"skipped","created_at":null,"completed_at":"2026-12-28T12:00:00Z","steps":[]},
 		{"runner_name":"trf-still-running","completed_at":null,"steps":[{"completed_at":null}]}%s]}`
 	status, waited, limits := http.StatusOK, "", http.Header{}
 	observer, err := NewObserver(ObserverConfig{BaseURL: "https://api.github.test", Tokens: actionToken{}, HTTP: doerFunc(func(r *http.Request) (*http.Response, error) {
