@@ -17,7 +17,7 @@ failures in one hour on 2026-12-20.
 
 **When the system cannot resolve a GitHub host, the daemon asks the network's name server itself.**
 Go has its own resolver, which reads `/etc/resolv.conf` and keeps no memory of failures. The dialer
-under both of the daemon's GitHub clients, REST and message sessions, uses it after a lookup error and
+under the daemon's GitHub clients (REST, message sessions and the scale-set audit) uses it after a lookup error and
 only then. If neither finds the name, the system's error is the one reported, so the log still says
 `cause=dns`.
 
