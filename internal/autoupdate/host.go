@@ -121,7 +121,7 @@ func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 }
 
 // Remove stops the updater and then the authority daemon, and deletes their
-// LaunchAgents. A bootout fails for a service that is not loaded and returns before
+// LaunchAgents and the record of the installed generation. A bootout fails for a service that is not loaded and returns before
 // the process has ended, so what counts is that launchd no longer knows it.
 func (h *LocalHost) Remove(ctx context.Context) error {
 	if _, err := h.command.Run(ctx, "launchctl", "print", h.domain); err != nil {
@@ -148,8 +148,10 @@ func (h *LocalHost) Remove(ctx context.Context) error {
 			}
 		}
 	}
-	for _, plist := range []string{UpdaterHandoffPlist, UpdaterPlist, CanonicalPlist} {
-		if err := os.Remove(filepath.Join(h.launchAgentsDir, plist)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// Without its generation the node counts as not installed, so it can be installed again.
+	for _, path := range []string{filepath.Join(h.launchAgentsDir, UpdaterHandoffPlist), filepath.Join(h.launchAgentsDir, UpdaterPlist),
+		filepath.Join(h.launchAgentsDir, CanonicalPlist), filepath.Join(h.stateDir, InstalledGenerationFile)} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

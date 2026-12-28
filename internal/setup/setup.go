@@ -405,19 +405,20 @@ func (s Setup) Remove(ctx context.Context) error {
 		return err
 	}
 	defer key.Destroy()
-	if _, err := s.leftovers(ctx, *r); err != nil {
-		return err
-	}
-	known, err := s.known(ctx, *r, key)
+	found, err := s.idle(ctx, *r, key)
 	if err != nil {
 		return err
 	}
-	if known.installation == 0 {
+	if found.installation == 0 {
 		s.say("GitHub does not accept the App of this Mac on %s: it is not installed there, it was deleted, or this Mac's clock is wrong.\n"+
 			"So nothing can be deleted at GitHub. If its Actions settings still list runners named %s, delete them there.\n", r.Scope, r.Node)
 	}
 	s.say("This stops the service, deletes its runners at GitHub, and deletes its VMs and %s.\n", s.Layout.Root)
 	if err := s.confirm(ctx, removeWord, "nothing was changed"); err != nil {
+		return err
+	}
+	// The question may have been open for hours.
+	if _, err := s.idle(ctx, *r, key); err != nil {
 		return err
 	}
 	host, err := s.host()
@@ -433,14 +434,15 @@ func (s Setup) Remove(ctx context.Context) error {
 	}
 	defer func() { _ = authority.Close() }()
 	// The service is gone, so what is here now is all there will be.
-	vms, err := s.leftovers(ctx, *r)
+	found, err = s.idle(ctx, *r, key)
 	if err != nil {
-		return err
+		return fmt.Errorf("the service is stopped, but not removed; run uninstall again: %w\n"+
+			"A VM that has no job on GitHub's Actions page does not end by itself now; end it with `tart stop`", err)
 	}
-	if err := s.leaveGitHub(ctx, *r, key); err != nil {
+	if err := s.leaveGitHub(ctx, *r, key, found); err != nil {
 		return fmt.Errorf("the service is stopped, but GitHub still knows this Mac; run uninstall again: %w", err)
 	}
-	for _, name := range vms {
+	for _, name := range found.vms {
 		if _, err := s.Command.Run(ctx, "tart", "delete", name); err != nil {
 			return fmt.Errorf("delete the VM %s: %w", name, err)
 		}
@@ -504,27 +506,33 @@ func (s Setup) awaitStop(ctx context.Context) (*filelock.Lock, error) {
 	}
 }
 
-// presence is what GitHub knows about this node. Without an installation the rest
-// is empty.
+// presence is what is left of this node on the Mac and at GitHub. Without an
+// installation GitHub's part is empty.
 type presence struct {
+	vms          []string
 	installation int64
 	client       provision.Retirer
 	sets         []int
 }
 
-// known reads this node's scale sets. A job that GitHub gave one of them has no other
-// Mac to run on, so it stops the removal.
-func (s Setup) known(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (presence, error) {
+// idle proves that this node has no job, and says what there is to remove. A job that
+// GitHub gave one of its scale sets has no other Mac to run on, so it stops the removal
+// even before it has a VM.
+func (s Setup) idle(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) (presence, error) {
+	vms, err := s.leftovers(ctx, r)
+	if err != nil {
+		return presence{}, err
+	}
 	installation, err := s.installation(ctx, r, key)
 	if err != nil || installation == 0 {
-		return presence{}, err
+		return presence{vms: vms}, err
 	}
 	client, err := s.Retirer(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: "https://github.com/" + r.Scope, ClientID: r.ClientID,
 		InstallationID: installation, PrivateKey: key, System: "tart-runner-fleet", Version: s.Version, Subsystem: "setup"})
 	if err != nil {
 		return presence{}, err
 	}
-	found := presence{installation: installation, client: client}
+	found := presence{vms: vms, installation: installation, client: client}
 	sets, err := client.List(ctx, "")
 	if err != nil {
 		return presence{}, err
@@ -546,13 +554,12 @@ func (s Setup) known(ctx context.Context, r record, key *githubscaleset.PrivateK
 }
 
 // leaveGitHub deletes this node's scale sets and uninstalls its App.
-func (s Setup) leaveGitHub(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret) error {
-	known, err := s.known(ctx, r, key)
-	if err != nil || known.installation == 0 {
-		return err
+func (s Setup) leaveGitHub(ctx context.Context, r record, key *githubscaleset.PrivateKeySecret, found presence) error {
+	if found.installation == 0 {
+		return nil
 	}
-	for _, id := range known.sets {
-		if err := known.client.Delete(ctx, id); err != nil {
+	for _, id := range found.sets {
+		if err := found.client.Delete(ctx, id); err != nil {
 			return err
 		}
 	}
@@ -560,7 +567,7 @@ func (s Setup) leaveGitHub(ctx context.Context, r record, key *githubscaleset.Pr
 	if err != nil {
 		return err
 	}
-	_, err = s.call(ctx, http.MethodDelete, fmt.Sprintf("/app/installations/%d", known.installation), token, nil)
+	_, err = s.call(ctx, http.MethodDelete, fmt.Sprintf("/app/installations/%d", found.installation), token, nil)
 	return err
 }
 

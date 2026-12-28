@@ -840,8 +840,27 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 		}
 	}
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), w.guest("macos-builder"))
+	mustFail(t, w.setup.Remove(context.Background()), w.guest("macos-builder"), "the service is stopped", "tart stop")
 	w.onCall, w.vms = nil, image
+
+	// The operator changed their mind.
+	w.answers(startWord)
+	w.install()
+	if !exists(w.setup.state(autoupdate.InstalledGenerationFile)) {
+		t.Error("the node was not installed again")
+	}
+
+	// A job that started while the question was open.
+	w.setup.In = bufio.NewReader(answering(func() string {
+		w.vms = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
+		return removeWord + "\n"
+	}))
+	stopped := len(w.calls)
+	mustFail(t, w.setup.Remove(context.Background()), w.guest("macos-builder"))
+	if calls := strings.Join(w.calls[stopped:], "\n"); strings.Contains(calls, "launchctl") {
+		t.Errorf("the service was touched: %s", calls)
+	}
+	w.vms = image
 
 	w.fail["delete scale set"] = errors.New("GitHub is down")
 	w.answers(removeWord)
@@ -926,6 +945,11 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 	_, err = ForThisHost(strings.NewReader(""), w.out, w, testVersion)
 	mustFail(t, err, "not an absolute path")
 }
+
+// answering is a terminal at which something happens before the answer.
+type answering func() string
+
+func (a answering) Read(p []byte) (int, error) { return copy(p, a()), nil }
 
 type sysctl string
 

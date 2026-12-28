@@ -96,6 +96,9 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if left, err := os.ReadDir(host.launchAgentsDir); err != nil || len(left) != 0 {
 		t.Fatalf("left %v, %v", left, err)
 	}
+	if _, err := host.Current(context.Background()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the generation still counts as installed: %v", err)
+	}
 	// The updater goes first, so that it cannot start what is being stopped.
 	if len(command.calls) != 7 || !strings.HasSuffix(command.calls[3], ".updater") || !strings.HasSuffix(command.calls[5], ".authority") {
 		t.Fatalf("calls = %q", command.calls)
