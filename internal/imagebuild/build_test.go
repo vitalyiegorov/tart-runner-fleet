@@ -78,7 +78,7 @@ func testManifest() string {
 	return string(body)
 }
 
-var testImage = Image{Repository: "example.test/macos", Digest: "sha256:" + sum(testManifest()),
+var testImage = image{Repository: "example.test/macos", Digest: "sha256:" + sum(testManifest()),
 	XcodeApp: "/Applications/Xcode.app", Simulator: "iPhone"}
 
 func testRequest() Request {
@@ -109,8 +109,8 @@ func arrange(t *testing.T, mode string, failAt int) world {
 			t.Fatal(err)
 		}
 	}
-	w.write(t, "release/"+HelperAsset, "helper")
-	w.write(t, "release/SHA256SUMS", sum("helper")+"  "+HelperAsset+"\n")
+	w.write(t, "release/"+helperAsset, "helper")
+	w.write(t, "release/SHA256SUMS", sum("helper")+"  "+helperAsset+"\n")
 	if err := os.Symlink(fakeTartScript, w.path("bin")); err != nil {
 		t.Fatal(err)
 	}
@@ -279,8 +279,8 @@ func TestBuildSurvivesEveryInterruption(t *testing.T) {
 				} else if err == nil {
 					t.Fatal("the build reported success without an image")
 				}
-				if mode == "fail" && err != nil && len(w.names(home+"/vms")) != 0 {
-					t.Fatalf("a failed build left VMs: %q", w.names(home+"/vms"))
+				if mode == "fail" && (err == nil || exists(w.path("tart/vms", testImageName)) || len(w.names(home+"/vms")) != 0) {
+					t.Fatalf("a failed step gave error %v and left VMs %q", err, w.names(home+"/vms"))
 				}
 				w.failAt(t, "fail", 0)
 				if err != nil {
@@ -320,7 +320,7 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 			builder, request := w.builder(), testRequest()
 			change(&builder, &request)
 			err := builder.Build(context.Background(), request)
-			if !errors.Is(err, ErrChecksum) && !errors.Is(err, fs.ErrNotExist) {
+			if !errors.Is(err, errChecksum) && !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("got %v", err)
 			}
 			if got := w.names(home + "/vms"); len(got) != 0 {
@@ -334,8 +334,8 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 	t.Run("helper", func(t *testing.T) {
 		t.Parallel()
 		w := arrange(t, "fail", 0)
-		w.write(t, "release/"+HelperAsset, "another helper")
-		if err := w.builder().Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), HelperAsset) {
+		w.write(t, "release/"+helperAsset, "another helper")
+		if err := w.builder().Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), helperAsset) {
 			t.Fatalf("got %v", err)
 		}
 		if got := w.read("calls"); got != "" {
@@ -489,29 +489,29 @@ func TestAGuestThatNeverAnswersFailsTheBuild(t *testing.T) {
 func TestDownloadsAreReusedOnlyWhenVerified(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()
-	download := Download{URL: "https://example.test/tool.tar.gz", SHA256: sum("tool")}
+	tool := download{URL: "https://example.test/tool.tar.gz", SHA256: sum("tool")}
 	good, gone := &http.Client{Transport: transport{"tool.tar.gz": "tool"}}, &http.Client{Transport: transport{}}
-	if err := fetch(context.Background(), gone, download, directory); err == nil {
+	if err := fetch(context.Background(), gone, tool, directory); err == nil {
 		t.Fatal("a 404 passed")
 	}
 	path := filepath.Join(directory, "tool.tar.gz")
 	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := fetch(context.Background(), good, download, directory); err != nil {
+	if err := fetch(context.Background(), good, tool, directory); err != nil {
 		t.Fatal(err)
 	}
-	if err := fetch(context.Background(), gone, download, directory); err != nil {
+	if err := fetch(context.Background(), gone, tool, directory); err != nil {
 		t.Fatalf("the verified copy was not reused: %v", err)
 	}
-	if err := fetch(context.Background(), good, download, filepath.Join(directory, "absent")); err == nil {
+	if err := fetch(context.Background(), good, tool, filepath.Join(directory, "absent")); err == nil {
 		t.Fatal("a missing directory passed")
 	}
-	if err := fetch(context.Background(), good, Download{URL: ":"}, directory); err == nil {
+	if err := fetch(context.Background(), good, download{URL: ":"}, directory); err == nil {
 		t.Fatal("an unusable URL passed")
 	}
 	refused := &http.Client{Transport: refusing{}}
-	if err := fetch(context.Background(), refused, download, t.TempDir()); err == nil {
+	if err := fetch(context.Background(), refused, tool, t.TempDir()); err == nil {
 		t.Fatal("a refused connection passed")
 	}
 }
@@ -603,6 +603,11 @@ func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 	for name, spoil := range map[string]func(*testing.T, world){
 		"a file": func(t *testing.T, w world) { w.write(t, home, "") },
 		"a link": func(_ *testing.T, w world) { _ = os.Symlink(w.path("tart"), w.path(home)) },
+		"VMs that link back": func(_ *testing.T, w world) {
+			_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
+			_ = os.Remove(w.path("tart/vms"))
+			_ = os.Symlink(w.path(home, "vms"), w.path("tart/vms"))
+		},
 		"linked VMs": func(_ *testing.T, w world) {
 			_ = os.Mkdir(w.path(home), 0o700)
 			_ = os.Symlink(w.path("tart/vms"), w.path(home, "vms"))

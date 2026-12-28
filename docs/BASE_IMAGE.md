@@ -62,7 +62,8 @@ run deletes what it left behind. The 65 GB download is kept until a build succee
 the download itself was interrupted, it may have to start again.
 
 The full output is in `~/.tart/image-build/build.log`. To give up instead, delete the
-`image-build` directory.
+`image-build` directory. Do the same if space is short after a fleet update: the new
+release may need another image, and the old download only takes room.
 
 The command never changes or deletes a VM outside that directory. If the name is taken,
 it stops and says so.

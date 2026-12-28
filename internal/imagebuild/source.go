@@ -16,12 +16,12 @@ import (
 	"strings"
 )
 
-// ErrChecksum reports an input whose content is not the pinned one.
-var ErrChecksum = errors.New("content does not match its pinned SHA-256")
+// errChecksum reports an input whose content is not the pinned one.
+var errChecksum = errors.New("content does not match its pinned SHA-256")
 
-// Image is the public image a build starts from, with the two facts about its
+// image is the public image a build starts from, with the two facts about its
 // content the guest scripts need.
-type Image struct {
+type image struct {
 	Repository string
 	Digest     string
 	XcodeApp   string
@@ -30,28 +30,28 @@ type Image struct {
 
 // partialPath is where Tart 2.32.1 keeps an unfinished pull. Should that change, a
 // partial download no longer counts as free space, and nothing else happens.
-func (i Image) partialPath(tartHome string) string {
+func (i image) partialPath(tartHome string) string {
 	sum := md5.Sum([]byte(i.reference())) // #nosec G401 -- Tart's choice of a file name, not a check.
 	return filepath.Join(tartHome, "tmp", hex.EncodeToString(sum[:]))
 }
 
-func (i Image) reference() string { return i.Repository + "@" + i.Digest }
+func (i image) reference() string { return i.Repository + "@" + i.Digest }
 
 // cachePath is where Tart keeps the pulled image under its home directory.
-func (i Image) cachePath(tartHome string) string {
+func (i image) cachePath(tartHome string) string {
 	return filepath.Join(tartHome, "cache", "OCIs", filepath.FromSlash(i.Repository), i.Digest)
 }
 
-// Download is one file fetched by the host and handed to the guest read-only.
-type Download struct {
+// download is one file fetched by the host and handed to the guest read-only.
+type download struct {
 	URL    string
 	SHA256 string
 }
 
-func (d Download) file() string { return d.URL[strings.LastIndex(d.URL, "/")+1:] }
+func (d download) file() string { return d.URL[strings.LastIndex(d.URL, "/")+1:] }
 
 // defaultImage is Cirrus Labs' macOS 15 image with Xcode 26.4.1, tag 26.4.1.
-var defaultImage = Image{
+var defaultImage = image{
 	Repository: "ghcr.io/cirruslabs/macos-sequoia-xcode",
 	Digest:     "sha256:31413f28df83c37b94e76f8feea8046fb1950b3ed42195523408477189a3f76d",
 	XcodeApp:   "/Applications/Xcode_26.4.1.app",
@@ -65,8 +65,8 @@ const (
 	DefaultRunnerSHA256  = "7858ee3f0b31047857e4d2a5ab1858ac57dc585152033cc3c806434376826962"
 )
 
-func runnerDownload(version, sum string) Download {
-	return Download{
+func runnerDownload(version, sum string) download {
+	return download{
 		URL: "https://github.com/actions/runner/releases/download/v" + version +
 			"/actions-runner-osx-arm64-" + version + ".tar.gz",
 		SHA256: sum,
@@ -75,12 +75,12 @@ func runnerDownload(version, sum string) Download {
 
 // fetch downloads into directory unless a verified copy is already there. The file
 // gets its name only after its checksum matched.
-func fetch(ctx context.Context, client *http.Client, download Download, directory string) error {
-	destination := filepath.Join(directory, download.file())
-	if sum, err := fileSHA256(destination); err == nil && sum == download.SHA256 {
+func fetch(ctx context.Context, client *http.Client, input download, directory string) error {
+	destination := filepath.Join(directory, input.file())
+	if sum, err := fileSHA256(destination); err == nil && sum == input.SHA256 {
 		return nil
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, download.URL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, input.URL, nil)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func fetch(ctx context.Context, client *http.Client, download Download, director
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", download.URL, response.Status)
+		return fmt.Errorf("download %s: %s", input.URL, response.Status)
 	}
 	partial := destination + ".partial"
 	file, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- fixed name in the build's own directory.
@@ -100,11 +100,11 @@ func fetch(ctx context.Context, client *http.Client, download Download, director
 	hash := sha256.New()
 	_, err = io.Copy(io.MultiWriter(file, hash), response.Body)
 	if err = errors.Join(err, file.Close()); err != nil {
-		return fmt.Errorf("download %s: %w", download.URL, err)
+		return fmt.Errorf("download %s: %w", input.URL, err)
 	}
-	if got := hex.EncodeToString(hash.Sum(nil)); got != download.SHA256 {
+	if got := hex.EncodeToString(hash.Sum(nil)); got != input.SHA256 {
 		_ = os.Remove(partial)
-		return fmt.Errorf("%s: %w: expected %s, got %s", download.URL, ErrChecksum, download.SHA256, got)
+		return fmt.Errorf("%s: %w: expected %s, got %s", input.URL, errChecksum, input.SHA256, got)
 	}
 	return os.Rename(partial, destination)
 }
@@ -144,7 +144,7 @@ func verifyImage(ctx context.Context, directory, digest string) error {
 		return fmt.Errorf("read image manifest: %w", err)
 	}
 	if sum := sha256.Sum256(body); "sha256:"+hex.EncodeToString(sum[:]) != digest {
-		return fmt.Errorf("image manifest: %w", ErrChecksum)
+		return fmt.Errorf("image manifest: %w", errChecksum)
 	}
 	var manifest struct {
 		Layers []struct {
@@ -166,7 +166,7 @@ func verifyImage(ctx context.Context, directory, digest string) error {
 	for _, layer := range manifest.Layers {
 		if name, ok := fileLayers[layer.MediaType]; ok {
 			if sum, err := fileSHA256(filepath.Join(directory, name)); err != nil || "sha256:"+sum != layer.Digest {
-				return fmt.Errorf("image %s: %w", name, errors.Join(err, ErrChecksum))
+				return fmt.Errorf("image %s: %w", name, errors.Join(err, errChecksum))
 			}
 		}
 		if layer.MediaType != diskLayerType {
@@ -182,12 +182,12 @@ func verifyImage(ctx context.Context, directory, digest string) error {
 		hash := sha256.New()
 		if _, err := io.CopyN(hash, disk, size); err != nil ||
 			"sha256:"+hex.EncodeToString(hash.Sum(nil)) != layer.Annotations[layerDigestAnnotation] {
-			return fmt.Errorf("image disk at byte %d: %w", offset, errors.Join(err, ErrChecksum))
+			return fmt.Errorf("image disk at byte %d: %w", offset, errors.Join(err, errChecksum))
 		}
 		offset += size
 	}
 	if info, err := disk.Stat(); err != nil || info.Size() != offset || offset == 0 {
-		return fmt.Errorf("image disk size: %w", errors.Join(err, ErrChecksum))
+		return fmt.Errorf("image disk size: %w", errors.Join(err, errChecksum))
 	}
 	return nil
 }

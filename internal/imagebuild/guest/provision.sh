@@ -46,7 +46,6 @@ done
 # The first boot of a simulator indexes and migrates for minutes. Paying for it
 # here is what makes the first boot in a job quick.
 echo "-- booting $SIMULATOR once so jobs do not wait for its first launch"
-xcrun simctl shutdown all
 xcrun simctl bootstatus "$SIMULATOR" -b
 sleep "$SETTLE_SECONDS"
 xcrun simctl shutdown "$SIMULATOR"

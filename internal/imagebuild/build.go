@@ -36,8 +36,8 @@ var provisionScript string
 var checkScript string
 
 const (
-	// HelperAsset is the guest helper a macOS release carries beside `fleet`.
-	HelperAsset = "tart-runner-fleet-bootstrap-darwin-arm64"
+	// helperAsset is the guest helper a macOS release carries beside `fleet`.
+	helperAsset = "tart-runner-fleet-bootstrap-darwin-arm64"
 
 	buildHome = "image-build"
 
@@ -91,7 +91,7 @@ type Builder struct {
 	Client     *http.Client
 	Out        io.Writer
 
-	image  Image
+	image  image
 	settle time.Duration
 	// bootTimeout bounds a guest's start and haltTimeout its shutdown.
 	bootTimeout, haltTimeout, poll time.Duration
@@ -117,8 +117,8 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		if err := errors.Join(syscall.Stat(vms, &target), syscall.Lstat(own, &stat)); err != nil {
 			return err
 		}
-		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != target.Dev {
-			return fmt.Errorf("%s must be a directory on the same volume as %s, not a link", own, vms)
+		if stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || stat.Dev != target.Dev || stat.Ino == target.Ino {
+			return fmt.Errorf("%s must be a directory of its own on the same volume as %s, not a link", own, vms)
 		}
 	}
 	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
@@ -130,11 +130,11 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if err := b.discard(ctx); err != nil {
 		return err
 	}
-	image := b.image.cachePath(b.home())
+	cached := b.image.cachePath(b.home())
 	missing := b.Host.missing(ctx)
-	if err := autoupdate.VerifyNamedChecksum(filepath.Join(b.ReleaseDir, "SHA256SUMS"), b.ReleaseDir, HelperAsset); err != nil {
+	if err := autoupdate.VerifyNamedChecksum(filepath.Join(b.ReleaseDir, "SHA256SUMS"), b.ReleaseDir, helperAsset); err != nil {
 		missing = append(missing, fmt.Sprintf("run fleet from an installed release (INSTALL.md); %s in %s: %v",
-			HelperAsset, b.ReleaseDir, err))
+			helperAsset, b.ReleaseDir, err))
 	}
 	if len(missing) > 0 {
 		return errors.New("this host is not ready to build an image:\n  - " + strings.Join(missing, "\n  - "))
@@ -161,7 +161,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	if err := fetch(ctx, b.Client, runner, inputs); err != nil {
 		return err
 	}
-	if err := copyFile(filepath.Join(b.ReleaseDir, HelperAsset), filepath.Join(inputs, HelperAsset)); err != nil {
+	if err := copyFile(filepath.Join(b.ReleaseDir, helperAsset), filepath.Join(inputs, helperAsset)); err != nil {
 		return err
 	}
 
@@ -170,10 +170,10 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		return err
 	}
 	b.step("Verifying the download")
-	if err := verifyImage(ctx, image, b.image.Digest); err != nil {
+	if err := verifyImage(ctx, cached, b.image.Digest); err != nil {
 		if ctx.Err() == nil {
 			// Tart would take the damaged copy for a finished download next time.
-			err = errors.Join(err, os.RemoveAll(image))
+			err = errors.Join(err, os.RemoveAll(cached))
 		}
 		return err
 	}
@@ -200,7 +200,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	}
 	if err := b.script(ctx, provisionTimeout, building, []string{
 		"XCODE_APP=" + b.image.XcodeApp, "SIMULATOR=" + b.image.Simulator,
-		"RUNNER_FILE=" + runner.file(), "HELPER_FILE=" + HelperAsset,
+		"RUNNER_FILE=" + runner.file(), "HELPER_FILE=" + helperAsset,
 		"SETTLE_SECONDS=" + strconv.Itoa(int(b.settle.Seconds())),
 		"MANIFEST=" + string(manifest), "MANIFEST_PATH=" + guestbootstrap.CapabilityManifestPath,
 	}, "/bin/bash", "-lc", provisionScript); err != nil {
