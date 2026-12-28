@@ -29,14 +29,15 @@ configuration: the image's name, its runner version and its capabilities.
 
 ## What it does
 
-1. Downloads the Actions runner and ccache and checks their SHA-256.
+1. Downloads the Actions runner and checks its SHA-256.
 2. Downloads macOS 15 with Xcode 26.4.1 by digest, then checks every byte of it
    against that digest. Tart does not check it.
-3. Installs the runner, the fleet's helper, ccache and Node into a VM. Removes the tvOS, watchOS and visionOS simulators and the
-   Android SDK, and turns off updates, indexing and sleep. Boots the simulator once,
-   so that jobs do not wait for its first launch.
-4. Shuts the VM down and checks a clone of it with the `PATH` a job gets: the runner starts, Xcode compiles, a simulator boots, and Node, Java,
-   CocoaPods and ccache run.
+3. Installs the runner and the fleet's helper into a VM and puts Node on the runner's
+   `PATH`. Removes the tvOS, watchOS and visionOS simulators and the Android SDK, and
+   turns off updates, indexing and sleep. Boots the simulator once, so that jobs do not
+   wait for its first launch.
+4. Shuts the VM down and checks a clone of it with the `PATH` a job gets: the runner
+   starts, Xcode compiles, a simulator boots, and Node, Java and CocoaPods run.
 5. Moves the VM to your other VMs under its final name, and deletes the download.
 
 All of this happens in `~/.tart/image-build` (`$TART_HOME/image-build` if you set
@@ -50,7 +51,6 @@ We publish no macOS or Xcode image. Your Mac downloads each part from its publis
 | --- | --- |
 | macOS 15 and Xcode 26.4.1 | Cirrus Labs, `ghcr.io/cirruslabs/macos-sequoia-xcode`, tag 26.4.1 |
 | Actions runner | GitHub, `actions/runner` releases |
-| ccache | `ccache/ccache` releases |
 | Runner helper | the fleet release you installed |
 
 Apple's licences for macOS and Xcode apply to you as the operator of the Mac.

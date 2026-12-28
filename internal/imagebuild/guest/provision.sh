@@ -3,9 +3,10 @@
 set -euo pipefail
 inputs="/Volumes/My Shared Files/inputs"
 
+# Only the host's user may read the share, and the guest's may have another number.
 echo "-- waiting for the shared inputs"
-for _ in $(seq 60); do [ -r "$inputs/$HELPER_FILE" ] && break; sleep 1; done
-test -r "$inputs/$HELPER_FILE"
+for _ in $(seq 60); do sudo test -r "$inputs/$HELPER_FILE" && break; sleep 1; done
+sudo test -r "$inputs/$HELPER_FILE"
 
 echo "-- finishing the Xcode install"
 sudo xcode-select -s "$XCODE_APP/Contents/Developer"
@@ -24,17 +25,13 @@ rm -rf "$HOME/android-sdk"
 echo "-- installing the Actions runner"
 rm -rf "$HOME/actions-runner"
 mkdir "$HOME/actions-runner"
-tar -xzf "$inputs/$RUNNER_FILE" -C "$HOME/actions-runner"
+sudo cat "$inputs/$RUNNER_FILE" | tar -xz -C "$HOME/actions-runner"
 
 echo "-- installing the runner bootstrap helper"
 sudo install -d -m 0755 -o root -g wheel /usr/local/libexec
 sudo install -m 0755 -o root -g wheel "$inputs/$HELPER_FILE" /usr/local/libexec/tart-runner-fleet-bootstrap
 
-echo "-- installing ccache and putting Node on the runner's PATH"
-unpacked=$(mktemp -d)
-tar -xzf "$inputs/$CCACHE_FILE" -C "$unpacked" --strip-components=1
-sudo install -m 0755 -o root -g wheel "$unpacked/ccache" /usr/local/bin/ccache
-rm -rf "$unpacked"
+echo "-- putting Node on the runner's PATH"
 node_bin="$(brew --prefix node@24)/bin"
 for tool in node npm npx; do sudo ln -sfn "$node_bin/$tool" "/usr/local/bin/$tool"; done
 

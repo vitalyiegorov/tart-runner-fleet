@@ -24,12 +24,11 @@ test "$(helper_status not-in-this-image)" = "$CAPABILITY_MISSING"
 test "$(helper_status "$CAPABILITIES")" = 1
 echo "accepts $CAPABILITIES"
 
-echo "-- Node, Java, CocoaPods, ccache"
+echo "-- Node, Java, CocoaPods"
 node --version
 npm --version
 java -version 2>&1
 pod --version
-ccache --version
 
 echo "-- Xcode"
 xcodebuild -version

@@ -52,11 +52,6 @@ var defaultImage = Image{
 	Simulator:  "iPhone 17 Pro",
 }
 
-var ccacheDownload = Download{
-	URL:    "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz",
-	SHA256: "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72",
-}
-
 // The pinned runner. GitHub stops giving jobs to a runner 30 days after a newer
 // release (ADR 0041), so an operator may name a newer version and its SHA-256.
 const (

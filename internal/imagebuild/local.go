@@ -38,8 +38,7 @@ func ForThisHost(out io.Writer) (Builder, error) {
 		},
 		Tart: "tart", TartHome: home, ReleaseDir: filepath.Dir(executable),
 		Client: &http.Client{Timeout: 30 * time.Minute}, Out: out,
-		image: defaultImage, ccache: ccacheDownload,
-		settle: 3 * time.Minute, bootTimeout: 10 * time.Minute, haltTimeout: 5 * time.Minute, poll: 2 * time.Second,
+		image: defaultImage, settle: 3 * time.Minute, bootTimeout: 10 * time.Minute, haltTimeout: 5 * time.Minute, poll: 2 * time.Second,
 	}, nil
 }
 

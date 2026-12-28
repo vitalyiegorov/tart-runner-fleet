@@ -93,7 +93,6 @@ type Builder struct {
 	Out        io.Writer
 
 	image  Image
-	ccache Download
 	settle time.Duration
 	// bootTimeout bounds a guest's start and haltTimeout its shutdown.
 	bootTimeout, haltTimeout, poll time.Duration
@@ -106,7 +105,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	}
 	destination := filepath.Join(b.TartHome, "vms", request.Name)
 	if exists(destination) {
-		return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name", request.Name)
+		return fmt.Errorf("a VM named %s already exists and was not changed; use it, or build another with --name.\nIf no build is running, %s can be deleted", request.Name, b.home())
 	}
 	inputs := filepath.Join(b.home(), "inputs")
 	if err := os.MkdirAll(inputs, 0o700); err != nil {
@@ -148,12 +147,10 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		}
 	}()
 
-	b.step("Downloading the runner and tools")
+	b.step("Downloading the runner")
 	runner := runnerDownload(request.RunnerVersion, request.RunnerSHA256)
-	for _, download := range []Download{runner, b.ccache} {
-		if err := fetch(ctx, b.Client, download, inputs); err != nil {
-			return err
-		}
+	if err := fetch(ctx, b.Client, runner, inputs); err != nil {
+		return err
 	}
 	if err := copyFile(filepath.Join(b.ReleaseDir, HelperAsset), filepath.Join(inputs, HelperAsset)); err != nil {
 		return err
@@ -191,7 +188,7 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	}
 	if err := b.script(ctx, provisionTimeout, building, []string{
 		"XCODE_APP=" + b.image.XcodeApp, "SIMULATOR=" + b.image.Simulator,
-		"RUNNER_FILE=" + runner.file(), "CCACHE_FILE=" + b.ccache.file(), "HELPER_FILE=" + HelperAsset,
+		"RUNNER_FILE=" + runner.file(), "HELPER_FILE=" + HelperAsset,
 		"SETTLE_SECONDS=" + strconv.Itoa(int(b.settle.Seconds())),
 		"MANIFEST=" + string(manifest), "MANIFEST_PATH=" + guestbootstrap.CapabilityManifestPath,
 	}, "/bin/bash", "-lc", provisionScript); err != nil {

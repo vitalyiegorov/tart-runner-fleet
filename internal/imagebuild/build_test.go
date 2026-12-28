@@ -163,8 +163,7 @@ func readyHost() Host {
 func (w world) builder() Builder {
 	return Builder{Host: readyHost(), Tart: w.path("bin"), TartHome: w.path("tart"),
 		ReleaseDir: w.path("release"), Out: io.Discard, image: testImage,
-		Client:      &http.Client{Transport: transport{"actions-runner-osx-arm64-2.0.0.tar.gz": "runner", "ccache.tar.gz": "ccache"}},
-		ccache:      Download{URL: "https://example.test/ccache.tar.gz", SHA256: sum("ccache")},
+		Client:      &http.Client{Transport: transport{"actions-runner-osx-arm64-2.0.0.tar.gz": "runner"}},
 		bootTimeout: 20 * time.Second, haltTimeout: 2 * time.Second, poll: 5 * time.Millisecond}
 }
 
@@ -297,7 +296,6 @@ func TestBuildStopsOnAnUnpinnedInput(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*Builder, *Request){
 		"runner": func(_ *Builder, r *Request) { r.RunnerSHA256 = sum("another runner") },
-		"ccache": func(b *Builder, _ *Request) { b.ccache.SHA256 = sum("another ccache") },
 		"image": func(b *Builder, _ *Request) {
 			pullImage(world{root: filepath.Dir(b.TartHome)})
 			_ = os.WriteFile(filepath.Join(b.image.cachePath(b.home()), "manifest.json"), []byte("another manifest"), 0o600)
@@ -624,9 +622,6 @@ func TestDefaultInputsArePinned(t *testing.T) {
 	}
 	if !strings.HasPrefix(builder.image.Digest, "sha256:") || !sha256Grammar.MatchString(builder.image.Digest[7:]) {
 		t.Errorf("image digest %q", builder.image.Digest)
-	}
-	if !sha256Grammar.MatchString(builder.ccache.SHA256) {
-		t.Errorf("ccache checksum %q", builder.ccache.SHA256)
 	}
 	request := Request{Name: "base", RunnerVersion: DefaultRunnerVersion, RunnerSHA256: DefaultRunnerSHA256}
 	if err := request.validate(); err != nil {
