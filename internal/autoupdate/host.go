@@ -111,9 +111,6 @@ func (h *LocalHost) Install(ctx context.Context, candidate Generation) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(h.launchAgentsDir, 0o700); err != nil {
-		return err
-	}
 	if err := h.boot(ctx, prepared, candidate.Mode); err != nil {
 		return err
 	}

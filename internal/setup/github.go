@@ -71,7 +71,7 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 	manifest, _ := json.Marshal(map[string]any{
 		"name": r.Node, "url": "https://github.com/" + repositoryName, "redirect_url": home + "/created", "public": false,
 		"description":         "Lets one Mac run GitHub Actions jobs for " + r.Scope,
-		"default_permissions": permissions(r.Organization),
+		"default_permissions": permissions(r.organization()),
 	}) // strings and a boolean always encode
 	owner, _, _ := strings.Cut(r.Scope, "/")
 	form := s.Web + "/settings/apps/new"
@@ -194,7 +194,7 @@ func (s Setup) installation(ctx context.Context, r record, key *githubscaleset.P
 		return 0, err
 	}
 	path := "/repos/" + r.Scope + "/installation"
-	if r.Organization {
+	if r.organization() {
 		path = "/orgs/" + r.Scope + "/installation"
 	}
 	var found struct {
@@ -255,7 +255,7 @@ func (s Setup) repositories(ctx context.Context, r record, installation int64, k
 	}
 	settings := fmt.Sprintf("change them at %s/apps/%s/installations/new and run setup again", s.Web, r.Slug)
 	// For one repository the App may administer what it sees.
-	if !r.Organization && slices.ContainsFunc(all, func(found repository) bool { return !strings.EqualFold(found.FullName, r.Scope) }) {
+	if !r.organization() && slices.ContainsFunc(all, func(found repository) bool { return !strings.EqualFold(found.FullName, r.Scope) }) {
 		return nil, fmt.Errorf("the App can change more repositories than %s; choose \"Only select repositories\" and only that one: %s", r.Scope, settings)
 	}
 	all = slices.DeleteFunc(all, func(found repository) bool { return found.Archived })

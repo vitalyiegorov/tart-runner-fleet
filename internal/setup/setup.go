@@ -48,13 +48,12 @@ const (
 
 // scopePattern is an organization, or an owner and a repository, as GitHub allows
 // them to be named.
-var scopePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9._-]{1,100})?$`)
+var scopePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}(/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*)?$`)
 
 // record is what setup created. It holds no secret.
 type record struct {
-	// Scope is `organization` or `owner/repository`, and Organization says which.
+	// Scope is `organization` or `owner/repository`.
 	Scope               string `json:"scope"`
-	Organization        bool   `json:"organization"`
 	OwnedByOrganization bool   `json:"ownedByOrganization"`
 	// Node names this installation in GitHub: its App and its scale sets.
 	Node     string `json:"node"`
@@ -63,6 +62,8 @@ type record struct {
 	// Building says that setup has started an image build, so what builds leave is its own.
 	Building bool `json:"building"`
 }
+
+func (r record) organization() bool { return !strings.Contains(r.Scope, "/") }
 
 // scaleSet names one of this node's scale sets.
 func (r record) scaleSet(label string) string { return r.Node + "-" + label }
@@ -126,10 +127,6 @@ func (s Setup) Run(ctx context.Context) error {
 	if err != nil || done {
 		return err
 	}
-	machine, shapes, image, err := s.check(ctx, r)
-	if err != nil {
-		return err
-	}
 	lock, err := s.lock()
 	if err != nil {
 		return err
@@ -137,6 +134,10 @@ func (s Setup) Run(ctx context.Context) error {
 	defer func() { _ = lock.Close() }()
 	// Another setup may have finished before the lock was free.
 	if r, done, err = s.begin(); err != nil || done {
+		return err
+	}
+	machine, shapes, image, err := s.check(ctx, r)
+	if err != nil {
 		return err
 	}
 
@@ -294,10 +295,10 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 	if !repository && !organization {
 		return nil, fmt.Errorf("%s is a personal account, and GitHub gives those no shared runners; name one repository, like %s/app", owner, owner)
 	}
-	r := record{Scope: scope, Organization: !repository, OwnedByOrganization: organization}
+	r := record{Scope: scope, OwnedByOrganization: organization}
 	// GitHub allows 34 characters, and App names are unique across GitHub.
 	r.Node = strings.TrimSuffix(fmt.Sprintf("unyoke-%.20s", strings.ToLower(owner)), "-") + "-" + random(3)
-	if !r.Organization {
+	if !r.organization() {
 		s.say("\nWhen GitHub asks where to install the App, choose \"Only select repositories\" and only %s.\n", r.Scope)
 	}
 	app, err := s.register(ctx, r)
@@ -331,7 +332,7 @@ func (s Setup) describe(r record, machine Machine, shapes size, repositories []r
 		s.say("Anyone can open a pull request on a public repository, and its code would run here. In the\n" +
 			"repository's Actions settings, require approval for all outside contributors.\n")
 	}
-	if r.Organization {
+	if r.organization() {
 		s.say("Which repositories can use this Mac is decided by the organization's Default runner group\n" +
 			"(Settings > Actions > Runner groups). A job of any repository it allows can take a runner here, so\n" +
 			"limit it to the ones above. It keeps public repositories out until you allow them.\n")

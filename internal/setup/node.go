@@ -64,7 +64,7 @@ func (s size) shape(label string, cpu, memoryGB int) shape {
 func nodeConfig(s size, r record, installation int64, repositories []repository, image, keyPath string) (config.Config, error) {
 	type object = map[string]any
 	kind, name := config.ScopeRepository, "github"
-	if r.Organization {
+	if r.organization() {
 		kind = config.ScopeOrganization
 	}
 	var targets []object

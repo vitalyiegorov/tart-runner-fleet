@@ -562,7 +562,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 			if s.builder != tc.builder || s.compact != tc.compact || s.freeDiskGB != tc.freeDisk {
 				t.Errorf("size = %+v", s)
 			}
-			for _, r := range []record{{Scope: "acme", Organization: true, Node: "unyoke-acme-1", ClientID: "c"}, {Scope: "acme/app", Node: "unyoke-acme-1", ClientID: "c"}} {
+			for _, r := range []record{{Scope: "acme", Node: "unyoke-acme-1", ClientID: "c"}, {Scope: "acme/app", Node: "unyoke-acme-1", ClientID: "c"}} {
 				cfg, err := nodeConfig(s, r, 1, []repository{{FullName: "acme/app"}}, imageName, "/key")
 				if err != nil {
 					t.Fatalf("not a valid authority configuration: %v", err)
@@ -694,6 +694,7 @@ func TestSetupRefusesAnAnswerItCannotServe(t *testing.T) {
 	}{
 		{answer: "acme/app/tree", want: "names no organization or repository"},
 		{answer: "../acme", want: "names no organization or repository"},
+		{answer: "acme/..", want: "names no organization or repository"},
 		{answer: "nobody", want: "no account named nobody"},
 		{answer: "ada", want: "ada/app"},
 		{answer: "acme", want: "no repository that is not archived"},
