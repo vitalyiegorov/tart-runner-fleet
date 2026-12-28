@@ -523,7 +523,7 @@ declaration that was true until someone rebuilt the image.
 
 | `code` | Meaning | Action |
 | --- | --- | --- |
-| `bootstrap:guest_capability_missing` | The image answered, and it does not provide something a scale set requires. | Rebuild the base through the seal step of [`BASE_IMAGE.md`](BASE_IMAGE.md) or [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), or stop advertising the label. The guest names the missing capability on the helper's standard error inside the guest; the scale set's own `requiresCapabilities` names the candidate set. |
+| `bootstrap:guest_capability_missing` | The image answered, and it does not provide something a scale set requires. | Rebuild the base with `fleet image build` ([`BASE_IMAGE.md`](BASE_IMAGE.md)) or the seal step of [`LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), or stop advertising the label. The guest names the missing capability on the helper's standard error inside the guest; the scale set's own `requiresCapabilities` names the candidate set. |
 | `bootstrap:guest_capability_unverifiable` | The image could not answer: the manifest is absent, unparsable, empty, or a schema this release does not read. | Re-seal the image with a manifest. An image that cannot answer is failed closed on purpose — treating silence as consent would catch nothing. |
 
 ### macOS VM quota exhaustion (`host_quota`)
@@ -1548,10 +1548,11 @@ python3 -c 'import json;print(json.load(open("/tmp/img/Users/admin/actions-runne
 diskutil unmount /tmp/img && hdiutil detach diskN
 ```
 
-**When it fires, the remedy is a rebuild, and only a rebuild.** Refresh the runner
-payload per [`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md) or
-[`docs/BASE_IMAGE.md`](BASE_IMAGE.md), update `runner_version=` in the image's
-`$HOME/.ci-base-manifest`, then update `baseImageRunnerVersion` in that node's
+**When it fires, the remedy is a rebuild, and only a rebuild.** On macOS run
+`fleet image build` with a new `--name` and the newer runner
+([`docs/BASE_IMAGE.md`](BASE_IMAGE.md)). On Linux refresh the runner payload per
+[`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md) and update `runner_version=` in the
+image's `$HOME/.ci-base-manifest`. Then update `baseImageRunnerVersion` in that node's
 configuration to what was actually sealed. There is no runtime fix and no
 restart that helps.
 
