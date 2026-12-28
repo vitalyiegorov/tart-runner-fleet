@@ -21,7 +21,7 @@ goes into one 65 GB download.
 
 On a Mac that already runs jobs, build while no macOS jobs are running or waiting. The
 command does not check this. Apple allows two macOS VMs at a time: the build fails if
-two jobs are running, and a second job cannot start while the build's VM runs. The fleet
+two jobs are running, and a second job's VM fails to start while the build's VM runs. The fleet
 also starts no new jobs while free space is below the node's `minFreeDiskGb`.
 
 When it is done it prints three lines for the `macosBurst` section of the node's

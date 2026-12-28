@@ -29,12 +29,13 @@ func ForThisHost(out io.Writer) (Builder, error) {
 		return Builder{}, err
 	}
 	home := tart.TartHome()
+	own := filepath.Join(home, buildHome)
 	return Builder{
 		Host: Host{
 			Platform:     runtime.GOOS + "/" + runtime.GOARCH,
 			MacOSVersion: app.HostProductVersion,
 			TartVersion:  tartVersion,
-			FreeBytes:    func() (uint64, error) { return freeBytes(home, filepath.Join(home, buildHome)) },
+			FreeBytes:    func() (uint64, error) { return freeBytes(home, defaultImage.cachePath(own), filepath.Join(own, "tmp")) },
 		},
 		Tart: "tart", TartHome: home, ReleaseDir: filepath.Dir(executable),
 		Client: &http.Client{Timeout: 30 * time.Minute}, Out: out,
@@ -47,20 +48,24 @@ func tartVersion(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(output)), err
 }
 
-// freeBytes is the free space of a directory's volume, plus what is stored under held,
-// up to the size of one download: clones count their shared blocks again.
-func freeBytes(directory, held string) (uint64, error) {
+// freeBytes is the free space of a directory's volume, plus what a finished or partial
+// download already takes, up to its full size: clones count their shared blocks again.
+func freeBytes(directory string, downloads ...string) (uint64, error) {
 	var volume syscall.Statfs_t
 	if err := syscall.Statfs(directory, &volume); err != nil {
 		return 0, err
 	}
 	var stored uint64
-	err := filepath.WalkDir(held, func(path string, _ fs.DirEntry, err error) error {
-		var file syscall.Stat_t
-		if err = errors.Join(err, syscall.Lstat(path, &file)); err == nil {
-			stored += uint64(file.Blocks) * 512 // #nosec G115 -- a block count is positive.
+	for _, download := range downloads {
+		if err := filepath.WalkDir(download, func(path string, _ fs.DirEntry, err error) error {
+			var file syscall.Stat_t
+			if err = errors.Join(err, syscall.Lstat(path, &file)); err == nil {
+				stored += uint64(file.Blocks) * 512 // #nosec G115 -- a block count is positive.
+			}
+			return err
+		}); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return 0, err
 		}
-		return err
-	})
-	return volume.Bavail*uint64(volume.Bsize) + min(stored, downloadBytes), err // #nosec G115 -- a block size is positive.
+	}
+	return volume.Bavail*uint64(volume.Bsize) + min(stored, downloadBytes), nil // #nosec G115 -- a block size is positive.
 }

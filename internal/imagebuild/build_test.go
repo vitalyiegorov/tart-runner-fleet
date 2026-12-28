@@ -648,8 +648,11 @@ func TestFreeBytesCountsWhatTheBuildAlreadyHolds(t *testing.T) {
 	if err != nil || free < volume.Bavail*uint64(volume.Bsize)+size/2 {
 		t.Fatalf("free %d of %d, error %v", free, volume.Bavail*uint64(volume.Bsize), err)
 	}
-	if _, err := freeBytes(home, filepath.Join(home, "absent")); err == nil {
-		t.Fatal("an unreadable directory counted as empty")
+	if _, err := freeBytes(home, filepath.Join(home, "absent")); err != nil {
+		t.Fatalf("no download yet: %v", err)
+	}
+	if _, err := freeBytes(home, strings.Repeat("a", 5000)); err == nil {
+		t.Fatal("an unreadable download counted as absent")
 	}
 	if _, err := freeBytes(filepath.Join(home, "absent"), held); err == nil {
 		t.Fatal("an absent volume was measured")
