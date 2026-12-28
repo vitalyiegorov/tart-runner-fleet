@@ -360,15 +360,30 @@ func (s *Store) RunnerActiveJob(ctx context.Context, scaleSetID int64, runnerNam
 	return active > 0, nil
 }
 
+// projectionReads bounds how often one delivery is projected from a fresh read.
+const projectionReads = 3
+
 // ProjectDemandEvent advances the owned VM from the highest durable demand
 // rank, not merely from the delivered event. This makes redelivery monotonic.
-func (s *Store) ProjectDemandEvent(ctx context.Context, scaleSetID int64, event operations.DemandEvent) (err error) {
-	defer func() {
-		var detail *operations.DemandConflict
-		if errors.As(err, &detail) {
-			detail.MessageType, detail.RequestID, detail.JobID, detail.Runner = event.Kind, event.RunnerRequestID, event.JobID, event.RunnerName
+//
+// The projection reads the instance and then writes it, and the operation worker
+// writes the same row in between. The refused write is not a contradiction, so the
+// projection reads again (issue #502). One that repeats is reported.
+func (s *Store) ProjectDemandEvent(ctx context.Context, scaleSetID int64, event operations.DemandEvent) error {
+	var err error
+	for range projectionReads {
+		if err = s.projectDemandEvent(ctx, scaleSetID, event); !errors.Is(err, operations.ErrConflict) {
+			return err
 		}
-	}()
+	}
+	var detail *operations.DemandConflict
+	if errors.As(err, &detail) {
+		detail.MessageType, detail.RequestID, detail.JobID, detail.Runner = event.Kind, event.RunnerRequestID, event.JobID, event.RunnerName
+	}
+	return err
+}
+
+func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event operations.DemandEvent) error {
 	if scaleSetID <= 0 || !event.Valid() {
 		return operations.ErrInvalid
 	}
