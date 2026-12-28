@@ -591,8 +591,7 @@ func (s *Store) rebindRunnerDemand(ctx context.Context, target operations.Instan
 	now := s.instant()
 	// The same compare-and-set the swap uses: state, version, and the exact prior
 	// metadata. A row that moved between the read and this write keeps its old
-	// binding and the next redelivery retries, which is what at-least-once
-	// delivery is for.
+	// binding, and the projection reads it again.
 	result, err := s.dbExec(ctx, "runner-demand.rebind", `UPDATE instances SET scheduling_metadata=?,updated_at=?
 		WHERE id=? AND state=? AND version=? AND scheduling_metadata=?`, after, now.UnixNano(), target.ID, target.State, target.Version, before)
 	if err != nil {
