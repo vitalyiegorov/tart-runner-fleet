@@ -8,6 +8,7 @@ package setup
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -94,9 +95,8 @@ type Setup struct {
 	Poll          time.Duration
 	// ReadyAttempts, Poll apart, is how long a new daemon may take to be healthy.
 	ReadyAttempts int
-	// WriteConfig and Doctor are the operator interface's own.
-	WriteConfig func(string, config.Config) error
-	Doctor      func(context.Context)
+	// Doctor is the operator interface's own.
+	Doctor func(context.Context)
 }
 
 func (s Setup) say(format string, args ...any) { _, _ = fmt.Fprintf(s.Out, format, args...) }
@@ -153,7 +153,7 @@ func (s Setup) Run(ctx context.Context) error {
 		return fmt.Errorf("the configuration for this Mac: %w", err)
 	}
 	s.describe(*r, machine, shapes, repositories, image)
-	if err := s.confirm(ctx, startWord, "nothing runs yet; run setup again to go on, or undo it with:\n  "+s.uninstall()); err != nil {
+	if err := s.confirm(ctx, startWord, "setup is not finished; run it again to go on, or undo it with:\n  "+s.uninstall()); err != nil {
 		return err
 	}
 	if !image {
@@ -325,7 +325,11 @@ func (s Setup) provision(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("register runners: %w", err)
 	}
-	return s.WriteConfig(s.Layout.ConfigPath, result.Config)
+	var body bytes.Buffer
+	if err := config.Encode(&body, result.Config); err != nil {
+		return err
+	}
+	return writePrivate(s.Layout.ConfigPath, body.Bytes())
 }
 
 // finish gives the operator a first workflow.

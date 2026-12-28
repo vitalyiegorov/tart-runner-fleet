@@ -28,7 +28,8 @@ type shape struct {
 	cpu, memoryGB, n int
 }
 
-// size is how much of a Mac its runners get.
+// size is how much of a Mac its runners get. No VM starts below freeDiskGB. The image
+// build asks for 130 GB and leaves 50.
 type size struct {
 	cpu, memoryGB, freeDiskGB int
 	builder, compact          shape
@@ -36,15 +37,16 @@ type size struct {
 
 // fit leaves two cores and at least 7 GB to macOS, 1 GB of which is the reserve
 // without which the daemon starts no VM. The builder takes what one
-// Xcode build can use of the rest. The compact shape is the smallest that runs a
+// Xcode build can use of the rest, but no more than 60% of the memory: a VM starts
+// only while its memory is free, and a Mac someone is logged in to rarely has more. The compact shape is the smallest that runs a
 // simulator well, so that two fit on a larger Mac.
 func fit(m Machine) (size, error) {
 	if m.CPU < 8 || m.MemoryGB < 16 {
 		return size{}, fmt.Errorf("a Mac with at least 8 cores and 16 GB of memory is required; this one has %d and %d GB", m.CPU, m.MemoryGB)
 	}
-	s := size{cpu: m.CPU - 2, memoryGB: m.MemoryGB - max(7, m.MemoryGB/8), freeDiskGB: min(60, max(30, m.DiskGB/10))}
+	s := size{cpu: m.CPU - 2, memoryGB: m.MemoryGB - max(7, m.MemoryGB/8), freeDiskGB: min(40, max(30, m.DiskGB/10))}
 	cpu := min(10, s.cpu)
-	s.builder = s.shape(builderLabel, cpu, min(2*cpu, s.memoryGB))
+	s.builder = s.shape(builderLabel, cpu, min(2*cpu, s.memoryGB, m.MemoryGB*6/10))
 	s.compact = s.shape(compactLabel, 4, 7)
 	if s.memoryGB >= 16 {
 		s.compact = s.shape(compactLabel, 4, 8)
@@ -84,8 +86,10 @@ func nodeConfig(s size, r record, installation int64, repositories []repository,
 		"vmPrefix": "gha-linux", "pollSeconds": 20, "linuxReservationAgeSeconds": 300,
 		// The three settings named after Linux bound macOS guests too (ADR 0012).
 		"maxLinuxWhenMacosIdle": maxGuests, "maxLinuxCpu": s.cpu, "maxLinuxMemoryMb": s.memoryGB * 1024,
-		"hostBudget":    object{"cpu": s.cpu, "memoryMb": s.memoryGB * 1024},
-		"minFreeDiskGb": s.freeDiskGB, "maxLoadAverage": s.cpu + 2, "macosBurst": burst, "targets": targets,
+		"hostBudget": object{"cpu": s.cpu, "memoryMb": s.memoryGB * 1024},
+		// The other measure takes the file cache for memory in use.
+		"pressureMemoryAccounting": true,
+		"minFreeDiskGb":            s.freeDiskGB, "maxLoadAverage": s.cpu + 2, "macosBurst": burst, "targets": targets,
 		"github": object{
 			"sessionOwner": r.Node, "canonicalJobInventory": true,
 			"app":           object{"clientId": r.ClientID, "privateKeyFile": keyPath},

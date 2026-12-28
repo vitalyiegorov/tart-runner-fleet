@@ -36,7 +36,9 @@ what an interrupted run left, so the same command continues.
 **GitHub makes the App and its key.** Setup serves one page on a loopback port. The page posts a
 manifest to GitHub, GitHub returns a one-time code with setup's random `state`, and setup trades
 the code for the App. The key goes to a file with mode `0600`: a LaunchAgent cannot answer a
-Keychain prompt. The App is private to its owner, has no webhook, and asks for the permissions that
+Keychain prompt. The App must
+belong to the account the operator named, because GitHub installs a private App nowhere else; another
+owner is a wrong login or somebody else's App. It is private to its owner, has no webhook, and asks for the permissions that
 `docs/SECURITY.md` explains. Setup waits for the installation by asking GitHub. A setup URL would
 stay in the App and point at a port that is closed.
 
@@ -49,9 +51,11 @@ protections do not change: the kernel lock, the exact configuration, the healthy
 adoption requires. A node that replaces a controller still follows ADR 0001.
 
 **The configuration is computed from the Mac.** macOS keeps two cores and at least 7 GB,
-1 GB of which is the reserve without which the daemon starts no VM. The
-builder gets up to 10 cores of the rest, with 2 GB for each. The compact shape is 4 cores with 7
-or 8 GB. Two VMs run at once where both fit. The labels are the same on every Mac, so a workflow
+1 GB of which is the reserve without which the daemon starts no VM. The builder gets up to 10 cores
+of the rest, with 2 GB for each, but at most 60% of the memory. The compact shape is 4 cores with 7
+or 8 GB. Two VMs run at once where both fit. Free memory is the kernel's pressure level: the page
+count that is still the default elsewhere saw 13 of 24 GB on an idle Mac whose level said 20. The
+floor for free disk is at most 40 GB, because the image build leaves 50 of the 130 it asks for. The labels are the same on every Mac, so a workflow
 does not depend on the hardware.
 
 **A node without a login still updates.** If `gh` fails, the updater reads the public release with

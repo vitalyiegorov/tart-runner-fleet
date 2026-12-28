@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
@@ -45,6 +46,9 @@ type registration struct {
 	Slug     string `json:"slug"`
 	URL      string `json:"html_url"`
 	Key      string `json:"pem"`
+	Owner    struct {
+		Login string `json:"login"`
+	} `json:"owner"`
 }
 
 var page = template.Must(template.New("").Parse(`<!DOCTYPE html><meta charset="utf-8"><title>Unyoke setup</title>
@@ -80,12 +84,14 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 		err error
 	}
 	results := make(chan result, 1)
+	var answered atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		_ = page.Execute(w, map[string]string{"Action": form + "?state=" + state, "Manifest": string(manifest)})
 	})
 	mux.HandleFunc("GET /created", func(w http.ResponseWriter, req *http.Request) {
-		if req.FormValue("state") != state || req.FormValue("code") == "" {
+		// The code works once, so a reloaded page must not try it again.
+		if req.FormValue("state") != state || req.FormValue("code") == "" || answered.Swap(true) {
 			http.Error(w, "This is not the answer to this setup. Start again from the address in the terminal.", http.StatusBadRequest)
 			return
 		}
@@ -94,15 +100,18 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 		if err == nil && (app.ClientID == "" || app.Slug == "" || app.Key == "") {
 			err = errors.New("GitHub described the new App incompletely")
 		}
+		// GitHub installs a private App only on the account that owns it. Another
+		// account is a wrong login, or somebody who sent their own App here.
+		if err == nil && !strings.EqualFold(app.Owner.Login, owner) {
+			err = fmt.Errorf("the App belongs to %q, not to %s; delete it at %s, sign in to GitHub as %s and run setup again",
+				app.Owner.Login, owner, app.URL, owner)
+		}
 		if err != nil {
 			http.Error(w, "GitHub did not finish the App. The terminal says why.", http.StatusBadGateway)
 		} else {
 			http.Redirect(w, req, s.Web+"/apps/"+url.PathEscape(app.Slug)+"/installations/new", http.StatusFound)
 		}
-		select {
-		case results <- result{app, err}:
-		default: // a reload of the page after the answer
-		}
+		results <- result{app, err}
 	})
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// Another site can point its own name at this address, but not change this header.

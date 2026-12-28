@@ -69,6 +69,7 @@ type world struct {
 	form         string
 	secrets      []string
 	conversion   string
+	callback     string
 	apps         int
 	installed    bool
 	appStatus    int
@@ -116,14 +117,7 @@ func newWorld(t *testing.T, answers ...string) *world {
 		BuildImage: w.build, HealthAddress: address, Poll: time.Millisecond, ReadyAttempts: 3,
 		Provision: func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error) { return w, nil },
 		Retirer:   func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) { return w, nil },
-		WriteConfig: func(path string, cfg config.Config) error {
-			var body bytes.Buffer
-			if err := config.Encode(&body, cfg); err != nil {
-				return err
-			}
-			return os.WriteFile(path, body.Bytes(), 0o600)
-		},
-		Doctor: func(context.Context) { w.doctored++ },
+		Doctor:    func(context.Context) { w.doctored++ },
 	}
 	w.answers(answers...)
 	return w
@@ -268,9 +262,18 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 			w.t.Error(err)
 		}
 		code := w.secret("temporary-code")
-		http.Redirect(rw, req, w.manifest["redirect_url"].(string)+"?code="+code+"&state="+req.FormValue("state"), http.StatusFound)
+		w.callback = w.manifest["redirect_url"].(string) + "?code=" + code + "&state=" + req.FormValue("state")
+		http.Redirect(rw, req, w.callback, http.StatusFound)
 	case path == "POST /api/app-manifests/temporary-code/conversions":
 		w.apps++
+		// The operator reloads the page before GitHub has answered.
+		if again, err := http.Get(w.callback); err != nil || again.StatusCode != http.StatusBadRequest {
+			w.t.Errorf("a reloaded page: %v, %v", again, err)
+		}
+		owner := "Ada" // the account of the browser
+		if strings.HasPrefix(w.form, "/organizations/acme/") {
+			owner = "Acme"
+		}
 		if w.conversion != "" {
 			answer(201, json.RawMessage(w.conversion))
 			return
@@ -278,7 +281,7 @@ func (w *world) serveGitHub(rw http.ResponseWriter, req *http.Request) {
 		w.secret(testKey())
 		w.secret(strings.Split(testKey(), "\n")[1])
 		answer(201, map[string]any{"id": 7, "client_id": "Iv1.client", "slug": "unyoke-acme", "html_url": w.github.URL + "/apps/unyoke-acme",
-			"pem": testKey(), "webhook_secret": w.secret("webhook-secret"), "client_secret": w.secret("client-secret")})
+			"pem": testKey(), "owner": map[string]string{"login": owner}, "webhook_secret": w.secret("webhook-secret"), "client_secret": w.secret("client-secret")})
 	case path == "GET /apps/unyoke-acme/installations/new":
 		w.installed = true
 	case strings.HasPrefix(path, "GET /api/users/"):
@@ -537,10 +540,10 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 	}{
 		{"M1 mini", Machine{8, 16, 256, 0}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
 		{"M4 mini", Machine{10, 16, 256, 0}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M3 Pro", Machine{11, 18, 512, 0}, shape{builderLabel, 9, 11, 1}, shape{compactLabel, 4, 7, 1}, 51},
-		{"M4 mini 24", Machine{10, 24, 512, 0}, shape{builderLabel, 8, 16, 1}, shape{compactLabel, 4, 8, 2}, 51},
-		{"M4 Pro mini", Machine{14, 48, 1000, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 60},
-		{"M2 Ultra", Machine{24, 192, 8000, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 60},
+		{"M3 Pro", Machine{11, 18, 512, 0}, shape{builderLabel, 9, 10, 1}, shape{compactLabel, 4, 7, 1}, 40},
+		{"M4 mini 24", Machine{10, 24, 512, 0}, shape{builderLabel, 8, 14, 1}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M4 Pro mini", Machine{14, 48, 1000, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M2 Ultra", Machine{24, 192, 8000, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 40},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, err := fit(tc.machine)
@@ -557,6 +560,12 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 				}
 				if cfg.HostBudget.CPU >= tc.machine.CPU || cfg.HostBudget.MemoryMiB > (tc.machine.MemoryGB-7)*1024 {
 					t.Errorf("macOS keeps too little of %+v: %+v", tc.machine, cfg.HostBudget)
+				}
+				// A Mac with two thirds of its memory free starts the larger shape.
+				free := executor.HostSnapshot{Freshness: executor.Fresh, FreeDiskGB: 50, AvailableMemoryMB: int64(tc.machine.MemoryGB) * 1024 * 2 / 3}
+				guards := executor.Guardrails{MinFreeDiskGB: int64(cfg.Guards.MinFreeDiskGiB), MinAvailableMemoryMB: int64(cfg.Guards.MinAvailableMemoryMiB)}
+				if got := guards.Evaluate(free, executor.AdmissionRequest{MemoryMB: int64(cfg.MacOS.Builder.MemoryMiB)}); !got.Allowed || !cfg.Guards.PressureMemoryAccounting {
+					t.Errorf("no VM starts on an idle %+v: %+v", tc.machine, got)
 				}
 			}
 		})
@@ -594,7 +603,7 @@ func TestSetupLeavesAnotherInstallationAlone(t *testing.T) {
 
 func TestAnInterruptedSetupContinues(t *testing.T) {
 	w := newWorld(t, "acme", "no")
-	mustFail(t, w.setup.Run(context.Background()), "nothing runs yet", "/current/fleet\" uninstall")
+	mustFail(t, w.setup.Run(context.Background()), "setup is not finished", "/current/fleet\" uninstall")
 	if exists(w.setup.Layout.ConfigPath) || len(w.sets) != 1 || w.built != 0 {
 		t.Fatal("something was created before the operator agreed")
 	}
@@ -690,7 +699,10 @@ func TestSetupRefusesAnAnswerItCannotServe(t *testing.T) {
 }
 
 func TestTheAppIsCreatedOnlyByGitHubsAnswer(t *testing.T) {
-	for conversion, want := range map[string]string{`{"slug":"x"}`: "incompletely", `[`: "could not be read"} {
+	for conversion, want := range map[string]string{
+		`{"slug":"x"}`: "incompletely", `[`: "could not be read",
+		`{"slug":"x","client_id":"c","pem":"p","html_url":"https://github.com/apps/x","owner":{"login":"mallory"}}`: `belongs to "mallory", not to acme; delete it at https://github.com/apps/x`,
+	} {
 		w := newWorld(t, "acme")
 		w.conversion = conversion
 		mustFail(t, w.setup.Run(context.Background()), want)
@@ -899,7 +911,7 @@ func (s sysctl) Run(context.Context, string, ...string) ([]byte, error) { return
 func interrupted(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t, "acme", "not yet")
-	mustFail(t, w.setup.Run(context.Background()), "nothing runs yet")
+	mustFail(t, w.setup.Run(context.Background()), "setup is not finished")
 	w.browser.Wait()
 	w.answers(startWord)
 	return w
@@ -933,9 +945,9 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 		{"disk", func(w *world) {
 			w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
 			w.setup.Machine = func(context.Context) (Machine, error) {
-				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 40}, nil
+				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 30}, nil
 			}
-		}, "49 GB of free disk space is required to start a VM; this Mac has 40 GB"},
+		}, "40 GB of free disk space is required to start a VM; this Mac has 30 GB"},
 		{"key mode", func(w *world) { w.chmod(w.setup.state(keyFile), 0o644) }, "0600"},
 		{"key", func(w *world) { _ = os.WriteFile(w.setup.state(keyFile), []byte("x"), 0o600) }, "parse GitHub App private key"},
 		{"token", func(w *world) { w.refuse = "/access_tokens" }, "503"},

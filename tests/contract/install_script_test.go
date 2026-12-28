@@ -146,6 +146,7 @@ func TestInstallScriptKeepsNothingItCannotVerify(t *testing.T) {
 		"unlisted archive":    {func(h installHost) { h.write(filepath.Join(h.served, "SHA256SUMS"), "00  other\n") }, "does not list its own archive"},
 		"another release":     {func(h installHost) { h.publish("v0.1.6") }, "holds another release"},
 		"unusable version":    {func(h installHost) { h.write(filepath.Join(h.served, "RELEASE_VERSION"), "v1/../..\n") }, "no usable version"},
+		"root":                {func(h installHost) { h.write(filepath.Join(h.served, "bin/id"), "#!/bin/sh\necho 0\n") }, "without sudo"},
 		"another machine":     {func(h installHost) { h.write(filepath.Join(h.served, "bin/uname"), "#!/bin/sh\necho Linux\n") }, "Apple silicon"},
 		"download that fails": {func(h installHost) { _ = os.Remove(filepath.Join(h.served, archive)) }, archive},
 	} {
@@ -166,6 +167,7 @@ func TestInstallScriptKeepsNothingItCannotVerify(t *testing.T) {
 func TestInstallScriptLeavesAnInstallationAlone(t *testing.T) {
 	for _, files := range [][]string{
 		{"Library/Application Support/tart-runner-fleet/state/fleet.json"},
+		{"Library/Application Support/tart-runner-fleet/state/fleet.db"},
 		{"Library/LaunchAgents/com.vitalyiegorov.tart-runner-fleet.plist"},
 		{"Library/Application Support/tart-runner-fleet/state/setup.json", "Library/Application Support/tart-runner-fleet/state/installed-generation.json"},
 	} {

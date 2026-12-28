@@ -15,8 +15,10 @@ main() {
   plist="$HOME/Library/LaunchAgents/com.vitalyiegorov.tart-runner-fleet.plist"
 
   [ "$(uname -s)/$(uname -m)" = Darwin/arm64 ] || fail 'An Apple silicon Mac is required.'
+  [ "$(id -u)" != 0 ] || fail 'Run this without sudo, as the user who will stay logged in.'
   if [ -e "$ROOT/state/installed-generation.json" ] ||
-    { [ ! -e "$ROOT/state/setup.json" ] && { [ -e "$ROOT/state/fleet.json" ] || [ -e "$plist" ]; }; }; then
+    { [ ! -e "$ROOT/state/setup.json" ] &&
+      { [ -e "$ROOT/state/fleet.json" ] || [ -e "$ROOT/state/fleet.db" ] || [ -e "$plist" ]; }; }; then
     printf 'Unyoke is already installed on this account. Nothing was changed.\n'
     return 0
   fi

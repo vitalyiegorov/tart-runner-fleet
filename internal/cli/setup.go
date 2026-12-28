@@ -22,7 +22,6 @@ func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 		return exitFailure
 	}
 	code := exitSuccess
-	node.WriteConfig = deps.writeConfig
 	node.Doctor = setupDoctor(deps, stdout, stderr, &code)
 	action := node.Run
 	if args[0] == "uninstall" {
