@@ -23,11 +23,11 @@ unfinished downloads first.
    it, and it reads and changes no fleet state.
 2. Every input has a digest in the code. The command checks the image itself: the pinned
    digest covers the manifest, and the manifest lists the SHA-256 of the VM's
-   configuration, its NVRAM and every part of the uncompressed disk. The runner may be replaced by a newer version, only together with
-   its SHA-256.
-3. The build has a Tart home of its own, `$TART_HOME/fleet-image-build`. Everything in it is
-   the build's, so cleaning up needs no record of what belongs to whom, and nothing
-   outside it is ever changed.
+   configuration, its NVRAM and every part of the uncompressed disk. The runner may be
+   replaced by a newer version, only together with its SHA-256.
+3. The build has a Tart home of its own, `$TART_HOME/fleet-image-build`. Everything in it
+   is the build's, so cleaning up needs no record of what belongs to whom, and nothing
+   outside it is ever changed. A VM there whose name no build gives stops the build.
 4. The image leaves that directory last, after a clone of it passed the check. A clone,
    because that is what a job runs in, and because the check then leaves no trace in the
    image. It leaves by one rename of its directory, which fails if the name is taken.

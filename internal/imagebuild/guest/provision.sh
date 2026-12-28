@@ -29,7 +29,8 @@ node_bin="$(brew --prefix node@24)/bin"
 for tool in node npm npx; do sudo ln -sfn "$node_bin/$tool" "/usr/local/bin/$tool"; done
 
 echo "-- registering Java, so that /usr/bin/java and Gradle find it"
-sudo ln -sfn "$(brew --prefix openjdk@17)/libexec/openjdk.jdk" /Library/Java/JavaVirtualMachines/openjdk-17.jdk
+java_home="$(brew --prefix openjdk@17)/libexec/openjdk.jdk"
+sudo ln -sfn "$java_home" /Library/Java/JavaVirtualMachines/openjdk-17.jdk
 
 # These only save time in a job, so a guest that refuses one is still a good image.
 echo "-- turning off updates, indexing and sleep"

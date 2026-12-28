@@ -61,7 +61,7 @@ Run the same command again. An unfinished build never has the final name, and th
 run deletes what it left behind. The 65 GB download is kept until a build succeeds. If
 the download itself was interrupted, it may have to start again.
 
-The full output is in `~/.tart/fleet-image-build/build.log`.
+The full output is in `build.log` in the `fleet-image-build` directory.
 
 To give up instead, make sure that nothing of a build still runs, then delete the
 `fleet-image-build` directory. This must print nothing:
@@ -72,7 +72,7 @@ pgrep -fl "fleet image build|tart pull|tart .*(building|checking)-"
 
 A `tart pull` of yours for something else may show up too. If a VM is left without its
 build, stop it with
-`TART_HOME="$HOME/.tart/fleet-image-build" tart stop <its name from that output>`.
+`TART_HOME="${TART_HOME:-$HOME/.tart}/fleet-image-build" tart stop <its name from that output>`.
 
 Delete the directory also if space is short after a fleet update. The new release may
 need another image, and the old download only takes room.

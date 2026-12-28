@@ -138,8 +138,11 @@ func (w world) read(name string) string {
 }
 
 func (w world) names(directory string) []string {
-	entries, _ := os.ReadDir(w.path(directory))
+	entries, err := os.ReadDir(w.path(directory))
 	names := []string{}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		names = append(names, err.Error()) // unknown is not empty
+	}
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
@@ -420,6 +423,20 @@ func TestVerifyImageReadsTheWholeDisk(t *testing.T) {
 	}
 	if err := verifyImage(context.Background(), t.TempDir(), testImage.Digest); err == nil {
 		t.Fatal("a missing manifest passed")
+	}
+}
+
+// Someone may use the build's directory as a Tart home of its own.
+func TestAVMThatNoBuildMadeStopsTheBuild(t *testing.T) {
+	t.Parallel()
+	w := arrange(t, "fail", 0)
+	_ = os.MkdirAll(w.path(home, "vms", testImageName), 0o700)
+	w.write(t, home+"/vms/"+testImageName+"/config.json", "{}")
+	if err := w.builder().Build(context.Background(), testRequest()); err == nil || !strings.Contains(err.Error(), "not made by a build") {
+		t.Fatalf("got %v", err)
+	}
+	if !exists(w.path(home, "vms", testImageName, "config.json")) || w.read("calls") != "" {
+		t.Fatalf("the VM was touched: %q", w.read("calls"))
 	}
 }
 

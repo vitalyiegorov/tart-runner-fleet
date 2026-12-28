@@ -256,6 +256,9 @@ func (b Builder) discard(ctx context.Context) error {
 			continue
 		}
 		name := vm.Name()
+		if !strings.HasPrefix(name, "building-") && !strings.HasPrefix(name, "checking-") {
+			return fmt.Errorf("%s was not made by a build; move it to another Tart directory first", b.vm(name))
+		}
 		// It fails for a VM that is not running, which is the usual case.
 		_ = b.quiet(ctx, "stop", name)
 		// Tart refuses to delete a VM that still runs. It also refuses what is left of
