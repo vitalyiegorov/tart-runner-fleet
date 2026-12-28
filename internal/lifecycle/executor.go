@@ -437,9 +437,9 @@ type DrainExecutor struct {
 	ConfirmationTimeout      time.Duration
 	ConfirmationPollInterval time.Duration
 	// Guest re-verifies the one premise a guest-liveness reclaim rests on, at the
-	// moment it is about to act. A nil probe fails that phase closed: a drain that
-	// cannot re-check a premise this destructive must not proceed on the strength
-	// of an observation the scheduler made a tick ago (ADR 0040).
+	// moment it is about to act: it must not proceed on the strength of an
+	// observation the scheduler made a tick ago (ADR 0040). On a node without a
+	// probe the VM's power decides instead (ADR 0111).
 	Guest GuestLivenessProbe
 	// OnAbort, when set, is told about every drain the executor cancelled because
 	// fresh evidence disproved its premise. It is called only after the rollback
