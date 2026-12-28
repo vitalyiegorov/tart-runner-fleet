@@ -25,7 +25,7 @@ unfinished downloads first.
    digest covers the manifest, and the manifest lists the SHA-256 of the VM's
    configuration, its NVRAM and every part of the uncompressed disk. The runner may be replaced by a newer version, only together with
    its SHA-256.
-3. The build has a Tart home of its own, `$TART_HOME/image-build`. Everything in it is
+3. The build has a Tart home of its own, `$TART_HOME/fleet-image-build`. Everything in it is
    the build's, so cleaning up needs no record of what belongs to whom, and nothing
    outside it is ever changed.
 4. The image leaves that directory last, after a clone of it passed the check. A clone,

@@ -1552,7 +1552,8 @@ diskutil unmount /tmp/img && hdiutil detach diskN
 
 **When it fires, the remedy is a rebuild, and only a rebuild.** On macOS follow
 [`docs/BASE_IMAGE.md`](BASE_IMAGE.md#update-the-runner-in-the-image): it builds an image
-under a new name and changes three lines of the configuration. On Linux refresh the
+under a new name and changes three lines of the configuration, and says what to do on a
+node that needs the Android SDK. On Linux refresh the
 runner payload per [`docs/LINUX_BASE_IMAGE.md`](LINUX_BASE_IMAGE.md), update
 `runner_version=` in the image's `$HOME/.ci-base-manifest`, then update
 `baseImageRunnerVersion` in that node's configuration to what was actually sealed. There is no runtime fix and no

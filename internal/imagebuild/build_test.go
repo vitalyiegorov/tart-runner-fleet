@@ -89,7 +89,7 @@ func testRequest() Request {
 type world struct{ root string }
 
 // home is the build's own Tart home.
-const home = "tart/image-build"
+const home = "tart/" + buildHome
 
 // building is a VM that an earlier build left.
 const building = "building-1"
@@ -236,7 +236,7 @@ func TestBuildMakesACheckedImageAndRemovesWhatItNeeded(t *testing.T) {
 	}
 	w.assertBuilt(t)
 	for _, call := range w.calls() {
-		if !strings.HasSuffix(call, " prune=off home=image-build") {
+		if !strings.HasSuffix(call, " prune=off home="+buildHome) {
 			t.Errorf("Tart may touch the operator's images during %q", call)
 		}
 	}

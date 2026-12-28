@@ -40,8 +40,8 @@ configuration: the image's name, its runner version and its capabilities.
    starts, Xcode compiles, a simulator boots, and Node, Java and CocoaPods run.
 5. Moves the VM to your other VMs under its final name, and deletes the download.
 
-All of this happens in `~/.tart/image-build` (`$TART_HOME/image-build` if you set
-`TART_HOME`), apart from your own VMs and images. `tart list` does not show it.
+All of this happens in `~/.tart/fleet-image-build` (`$TART_HOME/fleet-image-build` if
+you set `TART_HOME`), apart from your own VMs and images. `tart list` does not show it.
 
 ## Where the software comes from
 
@@ -61,18 +61,20 @@ Run the same command again. An unfinished build never has the final name, and th
 run deletes what it left behind. The 65 GB download is kept until a build succeeds. If
 the download itself was interrupted, it may have to start again.
 
-The full output is in `~/.tart/image-build/build.log`.
+The full output is in `~/.tart/fleet-image-build/build.log`.
 
 To give up instead, make sure that nothing of a build still runs, then delete the
-`image-build` directory. This must print nothing:
+`fleet-image-build` directory. This must print nothing:
 
 ```sh
-pgrep -fl "fleet image build|tart run (building|checking)-"
+pgrep -fl "fleet image build|tart pull|tart .*(building|checking)-"
 ```
 
-If only a VM is left, run the build again: it stops the VM first. Delete the directory
-also if space is short after a fleet update. The new release may need another image, and
-the old download only takes room.
+A `tart pull` of yours for something else may show up too. If a VM is left without its
+build, run the build again: it stops the VM first.
+
+Delete the directory also if space is short after a fleet update. The new release may
+need another image, and the old download only takes room.
 
 The command never changes or deletes a VM outside that directory. If the name is taken,
 it stops and says so.
@@ -98,7 +100,10 @@ fleet image build --name macos-runner-base-2 \
 Put the three printed lines into the configuration and check it with
 `fleet config validate <file>`. It refuses an image that lacks something a scale set
 requires. This one has no Android SDK, so a node whose macOS jobs need
-`android-build-sdk` must keep the image it has.
+`android-build-sdk` cannot use it. Refresh the runner in a clone of that node's present
+image instead: install the runner payload as in
+[step 3 of the hand-made recipe](BASE_IMAGE_HISTORY.md#3-provision), then
+[seal and verify](BASE_IMAGE_HISTORY.md#seal-and-verify).
 
 Then restart the daemon, and delete the old image once jobs pass on the new one.
 

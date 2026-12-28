@@ -327,7 +327,7 @@ Exit 4 and 5 are evidence, not permission to assume zero demand or delete VMs.
 
 `image build` creates one Tart image and needs no confirmation, because it changes nothing
 that exists: it stops if the name is taken, and it deletes only what is in its own directory,
-`$TART_HOME/image-build`.
+`$TART_HOME/fleet-image-build`.
 
 `scale-sets provision` is plan-only unless `--apply --write`, an exact
 confirmation phrase, and a non-empty reason are supplied. `update adopt` and

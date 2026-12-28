@@ -39,7 +39,8 @@ const (
 	// helperAsset is the guest helper a macOS release carries beside `fleet`.
 	helperAsset = "tart-runner-fleet-bootstrap-darwin-arm64"
 
-	buildHome = "image-build"
+	// Everything in it is deleted, so the name says whose it is.
+	buildHome = "fleet-image-build"
 
 	pullTimeout      = 24 * time.Hour
 	tartTimeout      = 10 * time.Minute
