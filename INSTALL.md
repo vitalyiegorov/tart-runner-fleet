@@ -27,7 +27,8 @@ downloads the latest release, checks it against its published checksums, and sta
    `fleet doctor` and prints a first workflow.
 
 You edit no file. If it is interrupted, run it again and it goes on. If a fleet is already
-installed on the account, it changes nothing. To remove everything it created, also after a setup that did not finish:
+installed on the account, it changes nothing. To remove everything it created, also after a
+setup that did not finish:
 
 ```sh
 "$HOME/Library/Application Support/tart-runner-fleet/current/fleet" uninstall
@@ -35,9 +36,10 @@ installed on the account, it changes nothing. To remove everything it created, a
 
 The service runs only while you are logged in, so turn on automatic login and keep the Mac
 from sleeping. The App must be able to see every repository whose jobs the Mac should run,
-and at most 20; for one repository, only that one. Setup reads that list once: a repository you let the App see later must also be
-added to `targets` and to the scope's `targets` in `state/fleet.json`, and the service
-restarted. On a Mac with 16 GB, close other apps: a VM starts only while its memory is free.
+and at most 20; for one repository, only that one. Setup reads that list once: a repository
+you let the App see later must also be added to `targets` and to the scope's `targets` in
+`state/fleet.json`, and the service restarted. On a Mac with 16 GB, close other apps: a VM
+starts only while its memory is free.
 
 The rest of this guide is the same installation by hand, for a node with several scopes,
 Linux guests, or an earlier controller to replace.
