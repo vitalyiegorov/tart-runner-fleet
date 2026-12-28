@@ -114,6 +114,11 @@ func TestInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if err := host.Remove(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+	soon, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	if err := host.Remove(soon); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
 	command.fail = map[string]error{"launchctl print gui/501/": errors.New("not loaded")}
 	if err := os.MkdirAll(filepath.Join(canonical, "in the way"), 0o700); err != nil {
 		t.Fatal(err)

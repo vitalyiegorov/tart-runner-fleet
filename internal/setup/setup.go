@@ -261,8 +261,8 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, string, err
 	if s.ReleaseDir != filepath.Join(s.Layout.Root, "releases", s.Version) {
 		missing = append(missing, "run setup from an installed release, which install.sh does; this one is "+s.ReleaseDir)
 	}
-	// Only an interrupted setup has a record and a daemon of its own.
-	if r == nil {
+	// Until setup installed a service, a daemon that answers is not its own.
+	if !exists(filepath.Join(s.Layout.UnitsDir, autoupdate.CanonicalPlist)) {
 		if connection, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", s.HealthAddress); err == nil {
 			_ = connection.Close()
 			missing = append(missing, "another fleet, perhaps of another account, answers on "+s.HealthAddress+"; one Mac runs one")
@@ -387,18 +387,19 @@ The service starts when you log in, so turn on automatic login, and keep the Mac
 
 // Remove takes away everything Run created.
 func (s Setup) Remove(ctx context.Context) error {
-	r, err := s.read()
-	if err != nil {
-		return err
-	}
-	if r == nil {
-		return errors.New("`fleet setup` did not install a fleet on this account; nothing was changed")
+	absent := errors.New("`fleet setup` did not install a fleet on this account; nothing was changed")
+	if !exists(s.state(recordFile)) {
+		return absent
 	}
 	lock, err := s.lock()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
+	r, err := s.read()
+	if r == nil {
+		return cmp.Or(err, absent)
+	}
 	key, err := s.key(ctx)
 	if err != nil {
 		return err

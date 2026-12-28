@@ -131,7 +131,11 @@ func (h *LocalHost) Remove(ctx context.Context) error {
 		service := h.domain + "/com.vitalyiegorov.tart-runner-fleet" + suffix
 		_, _ = h.command.Run(ctx, "launchctl", "bootout", service)
 		for attempt := 1; ; attempt++ {
-			if _, err := h.command.Run(ctx, "launchctl", "print", service); err != nil {
+			_, err := h.command.Run(ctx, "launchctl", "print", service)
+			if ctx.Err() != nil {
+				return ctx.Err() // it ends the question too, which is no answer
+			}
+			if err != nil {
 				break
 			}
 			if attempt >= h.readyAttempts {
