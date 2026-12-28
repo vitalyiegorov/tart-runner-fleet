@@ -249,7 +249,7 @@ func TestBuildSurvivesEveryInterruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	steps := reference.calls()
-	if len(steps) < 10 {
+	if len(steps) < 9 {
 		t.Fatalf("only %d Tart calls: %q", len(steps), steps)
 	}
 	for index, step := range steps {
@@ -589,10 +589,6 @@ func TestTheBuildsOwnDirectoryMustBeUsable(t *testing.T) {
 	for name, spoil := range map[string]func(*testing.T, world){
 		"a file":             func(t *testing.T, w world) { w.write(t, home, "") },
 		"log is a directory": func(_ *testing.T, w world) { _ = os.MkdirAll(w.path(home, "build.log"), 0o700) },
-		"undeletable leftover": func(t *testing.T, w world) {
-			_ = os.MkdirAll(w.path(home, "vms", building), 0o700)
-			w.failAt(t, "fail", 2)
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -785,11 +781,6 @@ func fakeTart(root string, args []string) int {
 		for running(args[1]) {
 			time.Sleep(2 * time.Millisecond)
 		}
-	case "delete":
-		if running(args[1]) {
-			return fail("still running")
-		}
-		_ = os.RemoveAll(vm(args[1]))
 	default:
 		return fail("unexpected tart " + args[0])
 	}

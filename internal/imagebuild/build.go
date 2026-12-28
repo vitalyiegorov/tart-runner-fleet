@@ -212,9 +212,6 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 		return fmt.Errorf("the image failed its check: %w", err)
 	}
 	clone.kill()
-	if err := b.tart(ctx, tartTimeout, "delete", checking); err != nil {
-		return err
-	}
 
 	// `tart rename` would replace a VM that took the name in the meantime. This fails.
 	if err := errors.Join(os.MkdirAll(filepath.Dir(destination), 0o700), os.Rename(b.vm(building), destination)); err != nil {
@@ -234,18 +231,14 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 func (b Builder) discard(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	var failed error
 	for _, name := range []string{building, checking} {
-		if !exists(b.vm(name)) {
-			continue
-		}
-		// It fails for a VM that is not running, which is the usual case.
-		_ = b.quiet(ctx, "stop", name)
-		if err := b.tart(ctx, cleanupTimeout, "delete", name); err != nil {
-			failed = errors.Join(failed, fmt.Errorf("could not delete %s: %w", b.vm(name), err))
+		if exists(b.vm(name)) {
+			// It fails for a VM that is not running, which is the usual case.
+			_ = b.quiet(ctx, "stop", name)
 		}
 	}
-	return failed
+	// `tart delete` refuses what is left of a VM whose deletion was interrupted.
+	return os.RemoveAll(filepath.Join(b.home(), "vms"))
 }
 
 // home is the build's own Tart home. It lies inside the operator's, so that the
