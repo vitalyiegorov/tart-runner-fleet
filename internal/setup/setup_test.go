@@ -79,6 +79,8 @@ type world struct {
 	vms      []executor.Instance
 	built    int
 	buildErr error
+	cleaned  int
+	cleanErr error
 	doctored int
 }
 
@@ -99,8 +101,14 @@ func newWorld(t *testing.T, answers ...string) *world {
 	_ = free.Close()
 	w.setup = Setup{Layout: layout, ReleaseDir: release, Version: testVersion, Out: w.out, Web: w.github.URL, API: w.github.URL + "/api",
 		HTTP: w.github.Client(), Command: w, Machine: func(context.Context) (Machine, error) { return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494}, nil },
-		Missing:    func(context.Context, bool) []string { return nil },
-		VMs:        func(context.Context) ([]executor.Instance, error) { return slices.Clone(w.vms), nil },
+		Missing: func(context.Context, bool) []string { return nil },
+		VMs:     func(context.Context) ([]executor.Instance, error) { return slices.Clone(w.vms), nil },
+		CleanBuild: func(context.Context) error {
+			if w.cleanErr == nil {
+				w.cleaned++
+			}
+			return w.cleanErr
+		},
 		BuildImage: w.build, HealthAddress: address, Poll: time.Millisecond, ReadyAttempts: 3,
 		Provision: func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error) { return w, nil },
 		Remover:   func(githubscaleset.GitHubAppAdminConfig) (Remover, error) { return w, nil },
@@ -426,7 +434,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	if left := w.tree(); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	if len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || w.vms[0].Name != "mine" {
+	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || w.vms[0].Name != "mine" {
 		t.Errorf("sets %v, uninstalled %t, VMs %v", w.sets, w.uninstalled, w.vms)
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, "/organizations/acme/settings/apps/unyoke-acme/advanced") {
@@ -507,9 +515,9 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 		builder, compact shape
 		freeDisk         int
 	}{
-		{"M1 mini", Machine{8, 16, 256}, shape{builderLabel, 6, 10, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M4 mini", Machine{10, 16, 256}, shape{builderLabel, 8, 10, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M3 Pro", Machine{11, 18, 512}, shape{builderLabel, 9, 12, 1}, shape{compactLabel, 4, 7, 1}, 51},
+		{"M1 mini", Machine{8, 16, 256}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M4 mini", Machine{10, 16, 256}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M3 Pro", Machine{11, 18, 512}, shape{builderLabel, 9, 11, 1}, shape{compactLabel, 4, 7, 1}, 51},
 		{"M4 mini 24", Machine{10, 24, 512}, shape{builderLabel, 8, 16, 1}, shape{compactLabel, 4, 8, 2}, 51},
 		{"M4 Pro mini", Machine{14, 48, 1000}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 60},
 		{"M2 Ultra", Machine{24, 192, 8000}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 60},
@@ -527,7 +535,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 				if err != nil {
 					t.Fatalf("not a valid authority configuration: %v", err)
 				}
-				if cfg.HostBudget.CPU >= tc.machine.CPU || cfg.HostBudget.MemoryMiB > (tc.machine.MemoryGB-6)*1024 {
+				if cfg.HostBudget.CPU >= tc.machine.CPU || cfg.HostBudget.MemoryMiB > (tc.machine.MemoryGB-7)*1024 {
 					t.Errorf("macOS keeps too little of %+v: %+v", tc.machine, cfg.HostBudget)
 				}
 			}
@@ -566,7 +574,7 @@ func TestSetupLeavesAnotherInstallationAlone(t *testing.T) {
 
 func TestAnInterruptedSetupContinues(t *testing.T) {
 	w := newWorld(t, "acme", "no")
-	mustFail(t, w.setup.Run(context.Background()), "nothing runs yet")
+	mustFail(t, w.setup.Run(context.Background()), "nothing runs yet", "/current/fleet\" uninstall")
 	if exists(w.setup.Layout.ConfigPath) || len(w.sets) != 1 || w.built != 0 {
 		t.Fatal("something was created before the operator agreed")
 	}
@@ -902,6 +910,19 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 	}
 }
 
+func TestCtrlCEndsAQuestion(t *testing.T) {
+	w := newWorld(t)
+	terminal, typing := io.Pipe()
+	defer func() { _ = typing.Close() }()
+	w.setup.In = bufio.NewReader(terminal)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	mustFail(t, w.setup.Run(ctx), context.Canceled.Error())
+	if w.apps != 0 {
+		t.Error("an App was created")
+	}
+}
+
 func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 	installed := newWorld(t, "acme", startWord)
 	installed.install()
@@ -937,6 +958,7 @@ func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 			w.setup.Remover = func(githubscaleset.GitHubAppAdminConfig) (Remover, error) { return nil, errors.New("no client") }
 			return func() { w.setup.Remover = open }
 		}, "no client"},
+		{"image build", func(w *world) func() { w.cleanErr = errors.New("still building"); return func() { w.cleanErr = nil } }, "still building"},
 		{"directory", func(w *world) func() {
 			locked := filepath.Join(w.setup.Layout.Root, "locked")
 			if err := os.MkdirAll(filepath.Join(locked, "child"), 0o700); err != nil {

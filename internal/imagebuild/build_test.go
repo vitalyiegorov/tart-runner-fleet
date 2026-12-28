@@ -509,6 +509,34 @@ func TestOnlyOneBuildRunsAtATime(t *testing.T) {
 	}
 }
 
+func TestCleanRemovesWhatBuildsLeft(t *testing.T) {
+	t.Parallel()
+	w := arrange(t, "fail", 0)
+	builder := w.builder()
+	clean := func(want string) {
+		t.Helper()
+		if err := builder.Clean(context.Background()); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Fatalf("got %v, want %q", err, want)
+		}
+	}
+	clean("") // nothing was built
+	for _, name := range []string{building, "mine"} {
+		_ = os.MkdirAll(w.path(home, "vms", name), 0o700)
+	}
+	lock, err := filelock.TryAcquire(w.path(home, "build.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean("an image build is running")
+	_ = lock.Close()
+	clean("not made by a build")
+	_ = os.Remove(w.path(home, "vms", "mine"))
+	clean("")
+	if exists(w.path(home)) {
+		t.Fatalf("left behind: %q", w.names(home))
+	}
+}
+
 func TestACancelledBuildCleansUp(t *testing.T) {
 	t.Parallel()
 	w := arrange(t, "hang", 5)

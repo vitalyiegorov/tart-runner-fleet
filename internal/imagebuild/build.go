@@ -242,6 +242,24 @@ func (b Builder) Build(ctx context.Context, request Request) (err error) {
 	return nil
 }
 
+// Clean deletes everything builds keep beside the images they made.
+func (b Builder) Clean(ctx context.Context) error {
+	if !exists(b.home()) {
+		return nil
+	}
+	lock, err := filelock.TryAcquire(filepath.Join(b.home(), "build.lock"))
+	if err != nil {
+		return fmt.Errorf("an image build is running: %w", err)
+	}
+	defer func() { _ = lock.Close() }()
+	if exists(b.vm("")) {
+		if err := b.discard(ctx); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(b.home())
+}
+
 // discard deletes the build's VMs. It outlives a cancelled build, because an
 // interrupted build must not leave 50 GB behind.
 func (b Builder) discard(ctx context.Context) error {

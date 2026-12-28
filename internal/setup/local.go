@@ -51,6 +51,7 @@ func ForThisHost(in io.Reader, out io.Writer, command autoupdate.Command, versio
 			return builder.Build(ctx, imagebuild.Request{Name: name, RunnerVersion: imagebuild.DefaultRunnerVersion,
 				RunnerSHA256: imagebuild.DefaultRunnerSHA256})
 		},
+		CleanBuild: builder.Clean,
 		Provision: func(cfg githubscaleset.GitHubAppAdminConfig) (provision.Client, error) {
 			return githubscaleset.NewProvisioner(cfg)
 		},

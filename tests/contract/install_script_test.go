@@ -120,6 +120,10 @@ func TestInstallScriptUnpacksAVerifiedReleaseOnce(t *testing.T) {
 	if output, err := exec.Command(filepath.Join(release, "fleet")).Output(); err != nil || string(output) != "started\n" {
 		t.Errorf("fleet: %q, %v", output, err)
 	}
+	// The documented uninstall command works before setup has finished.
+	if target, err := os.Readlink(filepath.Join(h.root, "current")); err != nil || target != release {
+		t.Errorf("current -> %q, %v", target, err)
+	}
 	log, _ := os.ReadFile(filepath.Join(h.served, "log"))
 	if count := strings.Count(string(log), "darwin-arm64.tar.gz"); count != 1 {
 		t.Errorf("the archive was downloaded %d times", count)

@@ -58,7 +58,6 @@ type record struct {
 	Node     string `json:"node"`
 	ClientID string `json:"clientId"`
 	Slug     string `json:"slug"`
-	URL      string `json:"url"`
 	// BuiltImage says that the base image is setup's to delete.
 	BuiltImage bool `json:"builtImage"`
 }
@@ -86,6 +85,8 @@ type Setup struct {
 	Missing    func(ctx context.Context, buildsImage bool) []string
 	VMs        func(context.Context) ([]executor.Instance, error)
 	BuildImage func(context.Context, string) error
+	// CleanBuild removes what image builds keep outside the image itself.
+	CleanBuild func(context.Context) error
 	Provision  func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error)
 	Remover    func(githubscaleset.GitHubAppAdminConfig) (Remover, error)
 	// HealthAddress is the daemon's fixed port. An answer on it is a controller.
@@ -99,6 +100,12 @@ type Setup struct {
 }
 
 func (s Setup) say(format string, args ...any) { _, _ = fmt.Fprintf(s.Out, format, args...) }
+
+// uninstall is the command that removes this installation. install.sh and every
+// update keep the link in it.
+func (s Setup) uninstall() string {
+	return `"` + filepath.Join(s.Layout.Root, autoupdate.CurrentGenerationLink, "fleet") + `" uninstall`
+}
 
 func (s Setup) state(name string) string { return filepath.Join(s.Layout.StateDir, name) }
 
@@ -153,7 +160,7 @@ func (s Setup) Run(ctx context.Context) error {
 		return fmt.Errorf("the configuration for this Mac: %w", err)
 	}
 	s.describe(*r, machine, shapes, repositories)
-	if err := s.confirm(startWord, "nothing runs yet; run setup again to go on"); err != nil {
+	if err := s.confirm(ctx, startWord, "nothing runs yet; run setup again to go on, or undo it with:\n  "+s.uninstall()); err != nil {
 		return err
 	}
 	if !image {
@@ -222,7 +229,7 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error
 // createApp asks whom to serve and creates the GitHub App for it.
 func (s Setup) createApp(ctx context.Context) (*record, error) {
 	s.say("Which GitHub organization or repository should this Mac run jobs for?\nName an organization, or one repository as owner/name: ")
-	scope, err := s.answer()
+	scope, err := s.answer(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +252,7 @@ func (s Setup) createApp(ctx context.Context) (*record, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.ClientID, r.Slug, r.URL = app.ClientID, app.Slug, app.URL
+	r.ClientID, r.Slug = app.ClientID, app.Slug
 	// The key goes first: a record without its key could not be continued.
 	if err := errors.Join(writePrivate(s.state(keyFile), []byte(app.Key+"\n")), s.write(r)); err != nil {
 		return nil, fmt.Errorf("the App was created but could not be saved; delete it at %s: %w", app.URL, err)
@@ -310,9 +317,9 @@ jobs:
 The service starts when you log in, so turn on automatic login, and keep the Mac from sleeping
 (System Settings > Energy). It installs new releases by itself.
   Status:    "%[3]s/current/fleet" doctor
-  Uninstall: "%[3]s/current/fleet" uninstall
+  Uninstall: %[4]s
 
-`, repositories[0].FullName, builderLabel, s.Layout.Root)
+`, repositories[0].FullName, builderLabel, s.Layout.Root, s.uninstall())
 }
 
 // Remove takes away everything Run created.
@@ -333,7 +340,7 @@ func (s Setup) Remove(ctx context.Context) error {
 		return err
 	}
 	s.say("This stops the service, deletes its runners at GitHub, and deletes its VMs and %s.\n", s.Layout.Root)
-	if err := s.confirm(removeWord, "nothing was changed"); err != nil {
+	if err := s.confirm(ctx, removeWord, "nothing was changed"); err != nil {
 		return err
 	}
 	host, err := s.host()
@@ -354,6 +361,11 @@ func (s Setup) Remove(ctx context.Context) error {
 	for _, name := range vms {
 		if _, err := s.Command.Run(ctx, "tart", "delete", name); err != nil {
 			return fmt.Errorf("delete the VM %s: %w", name, err)
+		}
+	}
+	if r.BuiltImage {
+		if err := s.CleanBuild(ctx); err != nil {
+			return fmt.Errorf("what the image build left: %w", err)
 		}
 	}
 	if err := os.RemoveAll(s.Layout.Root); err != nil {
@@ -482,17 +494,31 @@ func (s Setup) key(ctx context.Context) (*githubscaleset.PrivateKeySecret, error
 }
 
 // answer reads one line. An operator who left is not an operator who agreed.
-func (s Setup) answer() (string, error) {
-	line, err := s.In.ReadString('\n')
-	if err != nil {
-		return "", fmt.Errorf("no answer: %w", err)
+func (s Setup) answer(ctx context.Context) (string, error) {
+	type reply struct {
+		line string
+		err  error
 	}
-	return strings.TrimSpace(line), nil
+	// A read from a terminal cannot be cancelled, and Ctrl-C must end the wait.
+	replies := make(chan reply, 1)
+	go func() {
+		line, err := s.In.ReadString('\n')
+		replies <- reply{line, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r := <-replies:
+		if r.err != nil {
+			return "", fmt.Errorf("no answer: %w", r.err)
+		}
+		return strings.TrimSpace(r.line), nil
+	}
 }
 
-func (s Setup) confirm(word, otherwise string) error {
+func (s Setup) confirm(ctx context.Context, word, otherwise string) error {
 	s.say("\nType %s to go on: ", word)
-	line, err := s.answer()
+	line, err := s.answer(ctx)
 	if err != nil || line != word {
 		return errors.Join(errors.New(otherwise), err)
 	}

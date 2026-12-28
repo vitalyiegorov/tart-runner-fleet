@@ -47,7 +47,8 @@ goes on only after that word. It accepts no flag for it, and asks again after an
 protections do not change: the kernel lock, the exact configuration, the healthy generation that
 adoption requires. A node that replaces a controller still follows ADR 0001.
 
-**The configuration is computed from the Mac.** macOS keeps two cores and at least 6 GB. The
+**The configuration is computed from the Mac.** macOS keeps two cores and at least 7 GB,
+1 GB of which is the reserve without which the daemon starts no VM. The
 builder gets up to 10 cores of the rest, with 2 GB for each. The compact shape is 4 cores with 7
 or 8 GB. Two VMs run at once where both fit. The labels are the same on every Mac, so a workflow
 does not depend on the hardware.
@@ -58,7 +59,7 @@ does not depend on the hardware.
 **Uninstall ends what it started, and only that.** It stops while a VM of the fleet runs or cannot
 be read. It stops the service and waits until the kernel frees the authority lock, looks at the
 VMs again, and then deletes this node's scale sets, the App's installation, its stopped VMs, the
-image if setup built it, and the installation directory. GitHub lets only a person delete an App,
+image if setup built it with what an interrupted build left, and the installation directory. GitHub lets only a person delete an App,
 so it opens that page.
 
 ### Invariant

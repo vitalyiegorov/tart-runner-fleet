@@ -47,6 +47,8 @@ main() {
     rm -rf "$work"
     trap - EXIT HUP INT TERM
   fi
+  # The first link; from now on updates move it.
+  ln -sfn "$release" "$ROOT/current"
   # The script itself arrives on standard input, so the questions need the terminal.
   (: </dev/tty) 2>/dev/null || fail "Setup asks questions. Open Terminal and run: \"$release/fleet\" setup"
   exec "$release/fleet" setup </dev/tty

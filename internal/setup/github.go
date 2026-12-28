@@ -208,7 +208,7 @@ func (s Setup) awaitInstallation(ctx context.Context, r record, key *githubscale
 			return id, err
 		}
 		if !asked {
-			s.say("\nWaiting for the App to be installed on %s. If no page asks for it, open:\n  %s/apps/%s/installations/new\n", r.Scope, s.Web, r.Slug)
+			s.say("\nWaiting for the App to be installed on %[1]s. If no page asks for it, open:\n  %[2]s/apps/%[3]s/installations/new\nIf %[1]s is the wrong name, press Ctrl-C and start over with:\n  %[4]s\n", r.Scope, s.Web, r.Slug, s.uninstall())
 		}
 		select {
 		case <-ctx.Done():
