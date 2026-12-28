@@ -12,14 +12,7 @@ echo "-- finishing the Xcode install"
 sudo xcode-select -s "$XCODE_APP/Contents/Developer"
 sudo xcodebuild -runFirstLaunch
 
-echo "-- removing the tvOS, watchOS and visionOS simulators and the Android SDK"
-xcrun simctl runtime list -j | python3 -c '
-import json, sys
-for identifier, runtime in json.load(sys.stdin).items():
-    if ".iOS-" not in runtime["runtimeIdentifier"]:
-        print(identifier)' | while read -r runtime; do
-  xcrun simctl runtime delete "$runtime"
-done
+echo "-- removing the Android SDK"
 rm -rf "$HOME/android-sdk"
 
 echo "-- installing the Actions runner"

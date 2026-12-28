@@ -42,8 +42,8 @@ unfinished downloads first.
 - An operator who already pulled the same image downloads it again.
 - The runner's pin ages. Someone has to raise it with each runner release (#593), or
   operators have to name the newer one.
-- The command keeps the full Xcode and the iOS runtime. Making the image smaller is
-  #331 and #355.
+- The command keeps the full Xcode and all of its simulators, about 85 GB. Making the
+  image smaller is #331 and #355.
 
 ## Rejected
 
@@ -51,5 +51,8 @@ unfinished downloads first.
   disk check need tests that a fake `tart` can break at every step.
 - Resolving the newest runner during the build: the checksum would come from the same
   answer as the file, so it would pin nothing.
+- Deleting the tvOS, watchOS and visionOS simulators, which would save about 35 GB. The
+  deletion goes on in the background. In two of four runs with it, the iPhone simulator
+  shut down right after its first boot, and deleted ones were back a minute later.
 - Resuming in the middle of an installation: the download is what takes the time, and it
   is kept.
