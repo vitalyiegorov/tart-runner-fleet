@@ -71,8 +71,10 @@ To remove everything setup created, also after one that did not finish:
 "${XDG_DATA_HOME:-$HOME/.local/share}/tart-runner-fleet/current/fleet" uninstall
 ```
 
-Only an image build that was killed, for example by a power failure, can leave more: its working
-container, which `podman ps --all --external` lists, and the Ubuntu image.
+It keeps an image you built yourself, such as `linux-runner-base-2` above; delete that one with
+`podman image rm localhost/linux-runner-base-2`. An image build that was killed, for example by a
+power failure, can also leave its working container, which `podman ps --all --external` lists, and
+the Ubuntu image.
 
 Setup counts the free space for the images in your home directory. If Podman keeps them on another
 disk (`graphroot` in `storage.conf`) and the home directory is too small, use the installation by

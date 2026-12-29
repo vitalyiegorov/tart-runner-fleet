@@ -107,12 +107,6 @@ func newWorldOn(t *testing.T, platform platform, answers ...string) *world {
 	layout := hostpaths.For(system, w.home, "", func(string) string { return "" }, 501)
 	release := filepath.Join(layout.Root, "releases", testVersion)
 	w.release(release, system)
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := free.Addr().String()
-	_ = free.Close()
 	w.setup = Setup{platform: platform, Layout: layout, ReleaseDir: release, Version: testVersion, Out: w.out, Web: w.github.URL, API: w.github.URL + "/api",
 		HTTP: w.github.Client(), Command: w, Machine: func(context.Context) (Machine, error) {
 			return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 200, StoreGB: 200}, nil
@@ -125,13 +119,25 @@ func newWorldOn(t *testing.T, platform platform, answers ...string) *world {
 			}
 			return w.cleanErr
 		},
-		BuildImage: w.build, HealthAddress: address, Poll: time.Millisecond, ReadyAttempts: 3,
+		BuildImage: w.build, HealthAddress: "127.0.0.1:1", // nothing listens there
+		Poll: time.Millisecond, ReadyAttempts: 3,
 		Provision: func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error) { return w, nil },
 		Retirer:   func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) { return w, nil },
 		Doctor:    func(context.Context) { w.doctored++ },
 	}
 	w.answers(answers...)
 	return w
+}
+
+// anotherDaemon answers on the daemon's port until the test ends.
+func (w *world) anotherDaemon() {
+	w.t.Helper()
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = busy.Close() })
+	w.setup.HealthAddress = busy.Addr().String()
 }
 
 func (w *world) answers(lines ...string) {
@@ -143,7 +149,7 @@ func (w *world) release(directory, system string) {
 	w.t.Helper()
 	services, fleet := []string{"launchd/com.vitalyiegorov.tart-runner-fleet.authority.plist"}, "fleet"
 	if system == "linux" {
-		fleet = "fleet-linux-amd64"
+		fleet = autoupdate.SystemdTarget().ControllerAsset()
 		services = []string{"systemd/tart-runner-fleet-authority.service", "systemd/tart-runner-fleet-updater.service", "systemd/tart-runner-fleet-updater.timer"}
 	}
 	files := map[string][]byte{"RELEASE_VERSION": []byte(testVersion + "\n"), "fleet": []byte("binary")}
@@ -715,11 +721,7 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	}
 	w.guests = image
 	// Its own daemon answers on the port now.
-	busy, err := net.Listen("tcp", w.setup.HealthAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer busy.Close()
+	w.anotherDaemon()
 	w.answers(startWord)
 	w.install()
 	if w.apps != 1 || w.built != 1 || len(w.sets) != 3 {
@@ -742,11 +744,7 @@ func TestSetupRunsBehindALinkedHome(t *testing.T) {
 
 func TestSetupRefusesAMacThatIsNotReady(t *testing.T) {
 	w := newWorld(t)
-	busy, err := net.Listen("tcp", w.setup.HealthAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer busy.Close()
+	w.anotherDaemon()
 	w.setup.Machine = func(context.Context) (Machine, error) { return Machine{CPU: 8, MemoryGB: 8}, nil }
 	w.setup.ReleaseDir = "/tmp/build"
 	w.setup.Missing = func(_ context.Context, buildsImage bool) []string {
@@ -846,6 +844,10 @@ func TestTheAppIsCreatedOnlyByGitHubsAnswer(t *testing.T) {
 	mustFail(t, <-done, "was not created")
 }
 
+type writerFunc func([]byte) (int, error)
+
+func (write writerFunc) Write(text []byte) (int, error) { return write(text) }
+
 func TestSetupSaysWhenGitHubFails(t *testing.T) {
 	w := newWorld(t, "acme", startWord)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -856,9 +858,15 @@ func TestSetupSaysWhenGitHubFails(t *testing.T) {
 	w.browser.Wait()
 	w.appStatus = 0
 	w.installed = false
-	short, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+	waiting, stop := context.WithCancel(ctx)
 	defer stop()
-	mustFail(t, w.setup.Run(short), "was not installed on acme")
+	w.setup.Out = writerFunc(func(text []byte) (int, error) {
+		if strings.Contains(string(text), "Waiting for the App") {
+			stop()
+		}
+		return w.out.Write(text)
+	})
+	mustFail(t, w.setup.Run(waiting), "was not installed on acme")
 	if !strings.Contains(w.out.String(), "/apps/unyoke-acme/installations/new") {
 		t.Errorf("output = %s", w.out)
 	}

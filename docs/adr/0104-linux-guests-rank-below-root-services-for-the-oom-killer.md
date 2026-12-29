@@ -8,7 +8,7 @@ Extends [ADR 0103](0103-admission-keeps-a-swap-reserve.md) decision 4: job steps
 still run at the daemon's own `oom_score_adj`, and this ADR lowers that value
 with root-level setup the owner applies by hand on each Linux node. The fleet
 stays rootless (ADR 0034).
-Decision 7 does not apply to a node whose configuration says `executor.yieldMemory`
+Decision 7 and the root step do not apply to a node whose configuration says `executor.yieldMemory`
 ([ADR 0114](0114-setup-makes-one-linux-machine-a-node.md)).
 
 ## Context
@@ -163,7 +163,7 @@ still be the one chosen here.
 
 ## Consequences
 
-- Each Linux node needs a one-time root step:
+- Each Linux node, unless it says `executor.yieldMemory`, needs a one-time root step:
   `deploy/oom-protection/oom-protection.sh --unit <unit> <uid> <largest profile MiB>`.
   `fleet doctor` prints it with the node's own values, `--dry-run` shows the
   change, and `--undo` removes it.
