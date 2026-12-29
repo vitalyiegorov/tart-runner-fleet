@@ -214,8 +214,9 @@ type DrainControl interface {
 }
 
 // ProvisionExecutor is a restartable state machine. One durable outbox
-// operation remains incomplete until the runner is online; after a crash, the
-// durable instance state selects the first effect that still needs observing.
+// operation remains incomplete until the guest has its runner configuration;
+// after a crash, the durable instance state selects the first effect that still
+// needs observing.
 type ProvisionExecutor struct {
 	State        StateStore
 	VM           VMControl
@@ -229,8 +230,8 @@ type ProvisionExecutor struct {
 	// exposed by more than one scope, so this is the union over every scale set
 	// routed to that profile — the conservative answer, and the only one derivable
 	// from what an instance records.
-	Capabilities             map[domain.ProfileID][]string
-	WorkFolder               string
+	Capabilities map[domain.ProfileID][]string
+	WorkFolder   string
 }
 
 func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Operation) error {
