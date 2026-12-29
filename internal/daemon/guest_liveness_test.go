@@ -35,9 +35,7 @@ func (r *probeRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	return nil, r.err
 }
 
-// The three outcomes, and the argument vector. `exec <instance> true` is the
-// same verb on both supported backends, which is why the probe is typed on the
-// command runner rather than on a backend.
+// The three outcomes, and the argument vector.
 func TestTheGuestProbeClassifiesRefusalSeparatelyFromSlowness(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -95,13 +93,10 @@ func TestTheGuestProbeEstablishesNothingWithoutItsInputs(t *testing.T) {
 func TestTheTrackerIsWiredOnlyWhereBothHalvesExist(t *testing.T) {
 	apple, linux := platformFor("darwin"), platformFor("linux")
 	enabled := config.Default()
-	if tracker := guestLivenessTracker(apple, enabled, nil); tracker == nil {
-		t.Fatal("a Tart node with the shipped bound must probe its guests")
-	}
-	disabled := config.Default()
-	disabled.GuestLiveness = config.GuestLiveness{}
-	if tracker := guestLivenessTracker(apple, disabled, nil); tracker != nil {
-		t.Fatal("a node whose operator disabled the bound must not probe at all")
+	// Issue #478: a few hundred `tart exec` connections crash the guest, so the
+	// shipped bound may not probe a Tart guest on every tick (ADR 0111).
+	if tracker := guestLivenessTracker(apple, enabled, nil); tracker != nil {
+		t.Fatal("a Tart node with the shipped bound must not probe its guests")
 	}
 	// Node B before it has a container backend: a real daemon measuring a real
 	// machine, with no guest to ask.
@@ -111,7 +106,11 @@ func TestTheTrackerIsWiredOnlyWhereBothHalvesExist(t *testing.T) {
 	containers := config.Default()
 	containers.Executor = config.Executor{Backend: config.ExecutorPodman, Image: "ghcr.io/example/runner:1"}
 	if tracker := guestLivenessTracker(linux, containers, nil); tracker == nil {
-		t.Fatal("a container node probes its guests with the same verb")
+		t.Fatal("a container node with the shipped bound must probe its guests")
+	}
+	containers.GuestLiveness = config.GuestLiveness{}
+	if tracker := guestLivenessTracker(linux, containers, nil); tracker != nil {
+		t.Fatal("a node whose operator disabled the bound must not probe at all")
 	}
 	if tracker := guestLivenessTracker(platform{}, enabled, nil); tracker != nil {
 		t.Fatal("a platform with no probe constructor wires nothing")

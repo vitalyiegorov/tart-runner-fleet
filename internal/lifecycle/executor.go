@@ -437,9 +437,9 @@ type DrainExecutor struct {
 	ConfirmationTimeout      time.Duration
 	ConfirmationPollInterval time.Duration
 	// Guest re-verifies the one premise a guest-liveness reclaim rests on, at the
-	// moment it is about to act. A nil probe fails that phase closed: a drain that
-	// cannot re-check a premise this destructive must not proceed on the strength
-	// of an observation the scheduler made a tick ago (ADR 0040).
+	// moment it is about to act: it must not proceed on the strength of an
+	// observation the scheduler made a tick ago (ADR 0040). On a node without a
+	// probe the VM's power decides instead (ADR 0111).
 	Guest GuestLivenessProbe
 	// OnAbort, when set, is told about every drain the executor cancelled because
 	// fresh evidence disproved its premise. It is called only after the rollback
@@ -520,7 +520,14 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 			// Aborting on contrary evidence is always safe: if the instance is
 			// genuinely reclaimable, the next inventory observation re-plans
 			// the drain.
-			switch instance.DrainPhase {
+			phase := instance.DrainPhase
+			if phase == operations.DrainPhaseGuestUnresponsive && e.Guest == nil {
+				// A release that still probed this guest planned the reclaim, and this
+				// node no longer can (ADR 0111). The VM's power is what it can still
+				// check, by the rule below.
+				phase = operations.DrainPhaseStoppedRecovery
+			}
+			switch phase {
 			case operations.DrainPhaseStoppedRecovery:
 				if e.VM == nil {
 					return e.fail(ctx, instance, StageGuard)
@@ -615,9 +622,6 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 				// held. The stop climbs ADR 0039's ladder like every other decided
 				// drain, so the vector comes back on a bound the fleet owns rather than
 				// on GitHub's.
-				if e.Guest == nil {
-					return e.fail(ctx, instance, StageGuard)
-				}
 				switch e.Guest.Probe(ctx, instance.ID) {
 				case domain.GuestLivenessAlive:
 					return e.abort(ctx, operation, instance, AbortEvidenceGuestAnswered)
