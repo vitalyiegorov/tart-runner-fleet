@@ -10,7 +10,7 @@ import (
 )
 
 // The jobs are shaped like those of 2026-12-28 on the owner's nodes. GitHub's own
-// note on the first two says that the runner lost communication.
+// note on the first three says that the runner lost communication.
 func TestLostJobsAreTheOnesGitHubStoppedWaitingFor(t *testing.T) {
 	var asked string
 	body := `{"jobs":[
@@ -18,6 +18,10 @@ func TestLostJobsAreTheOnesGitHubStoppedWaitingFor(t *testing.T) {
 			{"completed_at":"2026-12-28T06:09:00Z"},{"completed_at":null}]},
 		{"runner_name":"trf-came-back","completed_at":"2026-12-28T12:33:22Z","steps":[
 			{"completed_at":"2026-12-28T12:24:00Z"},{"completed_at":"2026-12-28T12:53:53Z"}]},
+		{"runner_name":"trf-gone-after-its-last-step","conclusion":"failure","completed_at":"2026-12-28T07:50:05Z","steps":[
+			{"completed_at":"2026-12-28T07:41:50Z"},{"completed_at":"2026-12-28T07:41:40Z"}]},
+		{"runner_name":"trf-back-in-time","conclusion":"failure","completed_at":"2026-12-26T22:11:53Z","steps":[
+			{"completed_at":"2026-12-26T22:06:56Z"}]},
 		{"runner_name":"trf-tests-failed","completed_at":"2026-12-28T12:33:22Z","steps":[
 			{"completed_at":"2026-12-28T12:33:21Z"},{"completed_at":"2026-12-28T12:33:23Z"}]},
 		{"runner_name":"trf-cancelled-before-a-step","conclusion":"cancelled","completed_at":"2026-12-28T12:33:22Z","steps":[]},
@@ -41,10 +45,11 @@ func TestLostJobsAreTheOnesGitHubStoppedWaitingFor(t *testing.T) {
 	}
 	noon := time.Date(2026, 12, 28, 12, 33, 22, 0, time.UTC)
 	if want := map[string]time.Time{"": {}, "trf-gone": time.Date(2026, 12, 28, 7, 17, 20, 0, time.UTC), "trf-came-back": noon,
+		"trf-gone-after-its-last-step": time.Date(2026, 12, 28, 7, 50, 5, 0, time.UTC), "trf-back-in-time": {},
 		"trf-died-at-once": noon, "trf-tests-failed": {}, "trf-cancelled-before-a-step": {}}; !maps.Equal(lost, want) {
 		t.Fatalf("lost jobs = %v, want %v", lost, want)
 	}
-	if asked != "/repos/acme/app/actions/runs/42/jobs?filter=all&per_page=100" {
+	if asked != "/repos/acme/app/actions/runs/42/jobs?filter=all" {
 		t.Fatalf("asked %s", asked)
 	}
 	waited = `,{"runner_name":null,"conclusion":"cancelled","created_at":"2026-12-27T12:33:22Z","completed_at":"2026-12-28T12:33:21Z","steps":[]}`

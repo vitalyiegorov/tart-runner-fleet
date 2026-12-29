@@ -127,7 +127,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 		}
 		gaveUp, checked := lost[run][job.Instance]
 		switch {
-		case !checked, gaveUp.IsZero() && job.Instance == "" && job.Result != "canceled":
+		case lost[run] == nil, job.Result != "canceled" && (!checked || gaveUp.IsZero() && job.Instance == ""):
 			report.Unchecked++
 		case gaveUp.After(failed.Since):
 			job.EndedAt = gaveUp
@@ -137,6 +137,9 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 				entry.Cause = "never_started"
 			} else if job.Drain != "" && job.Drain != "event" && job.DrainedAt.Before(gaveUp) {
 				entry.Cause, entry.FleetCaused = job.Drain, job.Drain != "occupancy_budget"
+			} else if job.Result == "canceled" {
+				// GitHub does not wait for a runner whose job a person ends by force.
+				entry.Cause, entry.FleetCaused = "canceled", false
 			}
 			report.Jobs = append(report.Jobs, entry)
 		}

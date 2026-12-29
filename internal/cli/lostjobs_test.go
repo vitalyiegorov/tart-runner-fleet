@@ -65,7 +65,8 @@ func runLost(deps dependencies, args ...string) (string, int) {
 func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 	reads, before := 0, lostJobsEnd.Add(-10*time.Minute)
 	deps := lostJobsDeps(t, fakeRuns{reads: &reads, lost: map[int64]map[string]time.Time{
-		1: {"trf-died": lostJobsEnd, "trf-frozen": lostJobsEnd}, 2: {"trf-too-long": lostJobsEnd, "trf-blind": lostJobsEnd, "trf-long-ago": lostJobsEnd.Add(-400 * time.Hour)}, 3: {"": {}, "trf-fine": {}}, 6: {"": lostJobsEnd}}},
+		1: {"trf-died": lostJobsEnd, "trf-frozen": lostJobsEnd}, 2: {"trf-too-long": lostJobsEnd, "trf-blind": lostJobsEnd, "trf-long-ago": lostJobsEnd.Add(-400 * time.Hour)}, 3: {"": {}, "trf-fine": {}}, 6: {"": lostJobsEnd},
+		7: {"trf-forced": lostJobsEnd, "trf-died-first": lostJobsEnd}}},
 		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery", DrainedAt: before},
 		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "event"},
 		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget", DrainedAt: before},
@@ -76,29 +77,35 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 		adminapi.FailedJob{RunID: 5, Job: "other repository", Repo: "owner/repo-two", Result: "failed", Instance: "trf-y"},
 		adminapi.FailedJob{RunID: 3, Job: "missing from the answer", Result: "unknown", Instance: "trf-z"},
 		adminapi.FailedJob{RunID: 3, Job: "no runner was ever named", Result: "unknown"},
-		adminapi.FailedJob{RunID: 6, Job: "waited", Result: "canceled"})
+		adminapi.FailedJob{RunID: 6, Job: "waited", Result: "canceled"},
+		// Budgie run 51670566527: a person forced its end, and the runner had been fine.
+		adminapi.FailedJob{RunID: 7, Job: "forced", Result: "canceled", Instance: "trf-forced", Drain: "event", DrainedAt: lostJobsEnd.Add(time.Second)},
+		adminapi.FailedJob{RunID: 7, Job: "died first", Result: "canceled", Instance: "trf-died-first", Drain: "stopped_recovery", DrainedAt: before},
+		adminapi.FailedJob{RunID: 7, Job: "canceled before GitHub named its runner", Result: "canceled", Instance: "trf-unnamed"},
+		adminapi.FailedJob{RunID: 4, Job: "deleted and canceled", Result: "canceled", Instance: "trf-w"})
 	output, code := runLost(deps)
 	if code != exitSuccess {
 		t.Fatalf("exit %d: %s", code, output)
 	}
 	got := strings.Join(strings.Fields(output), " ")
 	for _, want := range []string{
-		"only the newest 1500 failed jobs were checked", "4 failed jobs could not be checked",
-		"5 jobs lost since 2026-12-14T07:17:20Z, 4 because of the fleet",
+		"only the newest 1500 failed jobs were checked", "5 failed jobs could not be checked",
+		"7 jobs lost since 2026-12-14T07:17:20Z, 5 because of the fleet",
 		"2026-12-28T07:17:20Z yes stopped_recovery failed iOS tests https://github.com/owner/repo/actions/runs/1",
 		"yes runner_silent failed Android tests", "no occupancy_budget failed snapshot", "yes runner_silent unknown blind node", "yes never_started canceled waited",
+		"no canceled canceled forced", "yes stopped_recovery canceled died first",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("report does not say %q:\n%s", want, output)
 		}
 	}
-	if strings.Contains(got, "red test") || reads != 6 {
+	if strings.Contains(got, "red test") || reads != 7 {
 		t.Errorf("an ordinary failure is not a lost job, a dropped connection is tried again, and a run is read once; %d reads:\n%s", reads, output)
 	}
 	output, code = runLost(deps, "--output", "json")
 	var report lostJobs
-	if err := json.Unmarshal([]byte(output), &report); err != nil || code != exitSuccess || report.Unchecked != 4 ||
-		len(report.Jobs) != 5 || !report.Jobs[0].FleetCaused || report.Jobs[0].Instance != "trf-died" {
+	if err := json.Unmarshal([]byte(output), &report); err != nil || code != exitSuccess || report.Unchecked != 5 ||
+		len(report.Jobs) != 7 || !report.Jobs[0].FleetCaused || report.Jobs[0].Instance != "trf-died" {
 		t.Fatalf("exit %d, %v: %s", code, err, output)
 	}
 	if output, _ := runLost(lostJobsDeps(t, fakeRuns{reads: &reads})); !strings.HasSuffix(output, "0 jobs lost since 2026-12-14T07:17:20Z, 0 because of the fleet\n") {
