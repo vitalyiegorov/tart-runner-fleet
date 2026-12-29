@@ -320,7 +320,7 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 
 // startedElsewhere counts the set's jobs that run on guests of other nodes. This
 // node holds them until they end, so GitHub counts them against its offer
-// (ADR 0115).
+// (ADR 0115). One that a guest here still waits for is counted as that guest's.
 func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding, instances []domain.Instance) (int, error) {
 	records, err := c.Store.ActiveDemands(ctx, binding.durableKey())
 	if err != nil {
@@ -328,7 +328,10 @@ func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding
 	}
 	count := 0
 	for _, record := range records {
-		here := func(instance domain.Instance) bool { return instance.ID == record.RunnerName }
+		here := func(instance domain.Instance) bool {
+			return instance.ID == record.RunnerName ||
+				instance.HoldsAssignment() && instance.Demand == record.DemandKey()
+		}
 		if record.Status == operations.DemandJobStarted && record.RunnerName != "" && !slices.ContainsFunc(instances, here) {
 			count++
 		}

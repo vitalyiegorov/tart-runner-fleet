@@ -79,12 +79,13 @@ func TestIssue520RESTIngestPublishesDoctorFindingWithoutDemand(t *testing.T) {
 				}
 				return now
 			}}
+			stood := now.Add(-time.Hour)
+			auditor.unassigned = map[scalesetaudit.Key]time.Time{{Scope: "suuudokuuu", ID: 1}: stood, {Scope: "suuudokuuu", ID: 20}: stood}
 			if err := auditor.Ingest(ctx); err != nil {
 				t.Fatal(err)
 			}
 			binding := app.Binding{Scope: "suuudokuuu", ScaleSetID: 1, SharedLabels: true, Profile: domain.Profile{ID: "builder", Route: "macos-builder", Platform: domain.PlatformMacOS}}
-			r := restQueueIngester{coordinator: app.DemandCoordinator{Store: store, Now: func() time.Time { return now }}, bindings: []app.Binding{binding}, observer: observer, interval: time.Second, auditInterval: 15 * time.Minute, health: health, observation: "github-rest-scope", now: func() time.Time { return now },
-				zeroSince: map[scalesetaudit.Key]time.Time{{Scope: "suuudokuuu", ID: 1}: now.Add(-time.Hour), {Scope: "suuudokuuu", ID: 20}: now.Add(-time.Hour)}}
+			r := restQueueIngester{coordinator: app.DemandCoordinator{Store: store, Now: func() time.Time { return now }}, bindings: []app.Binding{binding}, observer: observer, interval: time.Second, auditInterval: 15 * time.Minute, health: health, observation: "github-rest-scope", now: func() time.Time { return now }}
 			if strings.HasPrefix(scenario, "recover ") {
 				mode := strings.TrimPrefix(scenario, "recover ")
 				api := deniedOrphanRecovery{}

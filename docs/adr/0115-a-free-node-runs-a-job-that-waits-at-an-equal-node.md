@@ -119,7 +119,8 @@ next job (5) or is removed at the first question.
 1. `JobStarted` naming a runner that has no instance row here, live or deleted, is accepted. Today it costs the session.
 2. A guest of the owner whose job another runner started or completed is surplus: the existing stalled-assignment drain takes
    it after 60 s instead of 15 minutes, and it is no stall evidence. The removal by ID protects it if GitHub gave it another job.
-3. When GitHub took a job back from a dead runner (7), the job waits again, with its runner fields cleared. If the dead runner was a
+3. When GitHub took a job back from a dead runner (7), the job waits again, with its runner fields cleared, unless the next
+   runner's start arrived in the same message: then that start stands. If the dead runner was a
    guest here, it drains as a stalled assignment, which only the removal by ID decides. Until now such a job counted as canceled, and
    nothing started it again. After a real cancel by a user the REST absence expiry retires the row; until then it
    can cost a surplus guest.
@@ -127,7 +128,8 @@ next job (5) or is removed at the first question.
    owner with room would offer no free slot.
 5. `lost-jobs` reads "not ended yet" from GitHub as running, for a runner that has no instance here.
 6. Orphan requeue (ADR 0099) waits until `assigned=0` has stood longer than the 5 minutes of (7), so it never cancels a job that
-   GitHub is taking back. Until then the zero counts as unknown, like a stale reading.
+   GitHub is taking back. Until then the zero counts as unknown, like a stale reading. The audit keeps that time, and an audit
+   that failed starts it again.
 
 ### What stays the same
 

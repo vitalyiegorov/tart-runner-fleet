@@ -180,15 +180,18 @@ func (s ScaleSet) WedgedReason() string {
 		s.Scope, s.ID, s.Name, s.Assigned, s.Busy, held, s.Name)
 }
 
-// Track is where the persistence Wedging needs comes from: a pure fold of one
+// Unassigned reports that GitHub counts no job for this set.
+func (s ScaleSet) Unassigned() bool { return s.Assigned == 0 }
+
+// Track is where the persistence of a reading comes from: a pure fold of one
 // audit over the previous one. A qualifying reading keeps the instant it was
 // first seen; a reading that stops qualifying -- a runner registered, an
 // instance booted, the work drained -- drops its clock entirely, so the timer
-// can only ever measure one unbroken stretch of the same fault.
-func Track(previous map[Key]time.Time, result Result, now time.Time) map[Key]time.Time {
+// can only ever measure one unbroken stretch of the same reading.
+func Track(previous map[Key]time.Time, result Result, now time.Time, qualifies func(ScaleSet) bool) map[Key]time.Time {
 	tracked := make(map[Key]time.Time, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
-		if !set.Starving() {
+		if !qualifies(set) {
 			continue
 		}
 		key := Key{Scope: set.Scope, ID: set.ID}

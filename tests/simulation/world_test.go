@@ -1165,10 +1165,10 @@ func (w *world) run() []finding {
 	for w.tick = 1; w.tick <= w.trace.Ticks; w.tick++ {
 		w.now = simEpoch.Add(time.Duration(w.tick) * simTick)
 		w.applyTraceEvents()
-		w.advancePhysics()
 		if w.elsewhere != nil {
-			w.elsewhere()
+			w.elsewhere() // before a runner that has just been handed a job starts it
 		}
+		w.advancePhysics()
 		w.restartSequence()
 		w.produceMessages()
 		w.deliverMessages()

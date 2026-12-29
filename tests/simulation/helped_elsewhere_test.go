@@ -14,13 +14,13 @@ const takeBackTicks = 10
 
 // helpedNode is one node whose waiting jobs other nodes run, as measured on
 // GitHub: their runner takes a job that waits in this node's set, and a runner
-// that dies with a job loses it after five minutes. Half of the dead runners are
+// that dies with a job loses it after five minutes. Some of the dead runners are
 // this node's own.
 type helpedNode struct {
-	world         *world
-	random        *rand.Rand
-	helped, taken int
-	dead          map[*simJob]int
+	world                             *world
+	random                            *rand.Rand
+	helped, takenHere, takenElsewhere int
+	dead                              map[*simJob]int
 }
 
 func (h *helpedNode) step() {
@@ -35,11 +35,15 @@ func (h *helpedNode) step() {
 		}
 		job.takenFrom, job.runner, job.status = job.runner, "", jobQueued
 		job.announced = map[operations.DemandEventKind]bool{operations.DemandJobAvailable: true}
-		h.taken++
+		if w.vms[job.takenFrom] {
+			h.takenHere++
+		} else {
+			h.takenElsewhere++
+		}
 	}
 	for _, job := range w.jobs {
 		switch {
-		case job.status == jobQueued && job.takenFrom == "" && h.random.IntN(8) == 0:
+		case job.status == jobQueued && h.random.IntN(8) == 0:
 			h.helped++
 			job.runner = fmt.Sprintf("trf-elsewhere-%d", h.helped)
 			job.status, job.startedAt, job.remaining = jobRunning, w.now, simJobTicks
@@ -70,7 +74,7 @@ func TestOtherNodesMayRunTheJobsThatWaitHere(t *testing.T) {
 	for part := range uint64(parts) {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
 			t.Parallel()
-			helped, taken := 0, 0
+			helped, takenHere, takenElsewhere := 0, 0, 0
 			for seed := part * seeds; seed < (part+1)*seeds; seed++ {
 				cfg := containerNodeWorld()
 				w := newWorld(t, cfg, simTrace{Seed: int64(seed), Ticks: 180, Config: cfg.Name})
@@ -86,18 +90,22 @@ func TestOtherNodesMayRunTheJobsThatWaitHere(t *testing.T) {
 						t.Fatalf("seed %d: job %d ended %v on %q", seed, job.requestID, job.status, job.runner)
 					}
 				}
+				spare := map[string]time.Time{}
 				for _, observation := range w.observations {
 					for _, guest := range observation.Instances {
-						if guest.JobElsewhere && observation.Now.Sub(guest.AssignedSince) > 2*time.Minute {
+						if _, seen := spare[guest.ID]; !seen && guest.JobElsewhere {
+							spare[guest.ID] = observation.Now
+						}
+						if guest.JobElsewhere && observation.Now.Sub(spare[guest.ID]) > 2*time.Minute {
 							t.Fatalf("seed %d: spare guest %s still waits at %s", seed, guest.ID, observation.Now)
 						}
 					}
 				}
-				helped, taken = helped+node.helped, taken+node.taken
+				helped, takenHere, takenElsewhere = helped+node.helped, takenHere+node.takenHere, takenElsewhere+node.takenElsewhere
 				w.close()
 			}
-			if helped < seeds || taken == 0 {
-				t.Fatalf("too little happened: %d jobs helped, %d taken back", helped, taken)
+			if helped < seeds || takenHere == 0 || takenElsewhere == 0 {
+				t.Fatalf("too little happened: %d jobs helped, %d taken back here and %d elsewhere", helped, takenHere, takenElsewhere)
 			}
 		})
 	}

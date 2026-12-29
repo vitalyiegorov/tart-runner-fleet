@@ -1,9 +1,13 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/scalesetaudit"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/telemetry"
 )
 
@@ -11,33 +15,53 @@ import (
 // zero assigned meanwhile (measured, ADR 0115). Canceling the run then would end
 // a job that GitHub is about to hand out again.
 func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
-	start := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
-	health, _ := telemetry.NewHealth(wallClock{}, telemetry.HealthConfig{Profiles: []string{"small"}})
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	start := now
+	health, err := telemetry.NewHealth(wallClock{}, telemetry.HealthConfig{Profiles: []string{"small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &fakeAuditClient{}
+	auditor := parkedScaleSetAuditor{config: auditConfig(), key: githubscaleset.NewPrivateKeySecret("pem"),
+		open:     func(githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error) { return client, nil },
+		interval: 15 * time.Minute, health: health, now: func() time.Time { return now }}
 	ingester := &restQueueIngester{health: health, interval: time.Minute, auditInterval: 15 * time.Minute}
 	for _, step := range []struct {
 		name     string
 		after    time.Duration
 		assigned int
+		failed   bool
+		unread   bool // the job list failed, so nobody asked for the audit
 		usable   bool
 	}{
-		{"first zero", 0, 0, false},
-		{"zero for five minutes", 5 * time.Minute, 0, false},
-		{"zero for longer", 6 * time.Minute, 0, true},
-		{"work counts at once", 7 * time.Minute, 1, true},
-		{"zero again", 8 * time.Minute, 0, false},
-		{"stood again", 14 * time.Minute, 0, true},
+		{name: "first zero", after: 0},
+		{name: "zero for five minutes", after: 5 * time.Minute},
+		{name: "zero for longer", after: 6 * time.Minute, usable: true},
+		{name: "work counts at once", after: 7 * time.Minute, assigned: 1, usable: true},
+		{name: "zero again", after: 8 * time.Minute},
+		{name: "stood again", after: 14 * time.Minute, usable: true},
+		{name: "work that nobody read", after: 15 * time.Minute, assigned: 1, unread: true},
+		{name: "zero after it", after: 16 * time.Minute},
+		{name: "stood after it", after: 22 * time.Minute, usable: true},
+		{name: "an audit that failed", after: 23 * time.Minute, failed: true, unread: true},
+		{name: "zero after the gap", after: 29 * time.Minute},
 	} {
-		at := start.Add(step.after)
-		row := telemetry.ParkedScaleSetMetric{Scope: "owner", ScaleSetID: 2, Name: "trf-small", Assigned: step.assigned, ObservedAt: at}
-		// Set IDs repeat between organizations; the busy one must not hide the other's run.
-		namesake := telemetry.ParkedScaleSetMetric{Scope: "other", ScaleSetID: 2, Name: "trf-small", Assigned: 1, ObservedAt: at}
-		if err := health.SetScaleSetAudit([]telemetry.ParkedScaleSetMetric{row, namesake}, nil, at); err != nil {
-			t.Fatal(err)
+		now = start.Add(step.after)
+		client.listErr = nil
+		if step.failed {
+			client.listErr = errors.New("GitHub is down")
 		}
-		for range 2 { // the same reading, read twice, stands no longer
-			if rows := ingester.auditedAssignments(at); len(rows) != 2 || !rows[1].Fresh || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
-				t.Fatalf("%s: %+v", step.name, rows)
-			}
+		client.listed = []githubscaleset.ScaleSetSummary{{ID: 2, Name: "trf-small",
+			Statistics: &githubscaleset.ScaleSetStatistics{AssignedJobs: step.assigned}}}
+		if err := auditor.audit(context.Background(), now); (err != nil) != step.failed {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.unread {
+			continue
+		}
+		rows := ingester.auditedAssignments(now)
+		if len(rows) != 1 || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
+			t.Fatalf("%s: %+v", step.name, rows)
 		}
 	}
 	if rows := ingester.auditedAssignments(start.Add(2 * time.Hour)); rows != nil {

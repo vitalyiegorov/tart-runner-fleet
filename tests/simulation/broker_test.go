@@ -323,18 +323,19 @@ func (w *world) pendingEvents(binding int) []operations.DemandEvent {
 		if job.binding != binding {
 			continue
 		}
-		if job.takenFrom != "" {
-			// One message carries both, and the client hands them over by kind.
-			gone := w.demandEvent(job, operations.DemandJobCompleted)
-			gone.RunnerName, gone.Result, job.takenFrom = job.takenFrom, "canceled", ""
-			events = append(events, w.demandEvent(job, operations.DemandJobAvailable), gone)
-		}
 		for _, kind := range demandEventProgression(job) {
 			if job.announced[kind] {
 				continue
 			}
 			job.announced[kind] = true
 			events = append(events, w.demandEvent(job, kind))
+		}
+		if job.takenFrom != "" {
+			// One message carries the hand-over's end, the job's return and even its
+			// next start, and the client passes them on by kind: the end comes last.
+			gone := w.demandEvent(job, operations.DemandJobCompleted)
+			gone.RunnerName, gone.Result, job.takenFrom = job.takenFrom, "canceled", ""
+			events = append(events, gone)
 		}
 	}
 	return events

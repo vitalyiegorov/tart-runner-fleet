@@ -160,7 +160,7 @@ func TestASetTheNodeHoldsQueuedWorkForIsWaitingOnCapacity(t *testing.T) {
 	}
 	// The clock must not merely be judged -- it must never start, so an hour of
 	// capacity waiting cannot become a verdict the moment the queue drains.
-	if tracked := Track(nil, result, strandedAt); len(tracked) != 0 {
+	if tracked := Track(nil, result, strandedAt, ScaleSet.Starving); len(tracked) != 0 {
 		t.Fatalf("a set waiting on capacity keeps no clock: %#v", tracked)
 	}
 }
@@ -226,28 +226,28 @@ func TestABoundSetWithoutListedStatisticsIsRead(t *testing.T) {
 func TestTrackStartsKeepsAndDropsTheClock(t *testing.T) {
 	holding := ScaleSet{Scope: "budgie", ID: 17, State: Bound, Assigned: 3, Busy: 3,
 		Instances: new(int), Queued: new(int)}
-	first := Track(nil, Result{ScaleSets: []ScaleSet{holding}}, strandedAt)
+	first := Track(nil, Result{ScaleSets: []ScaleSet{holding}}, strandedAt, ScaleSet.Starving)
 	key := Key{Scope: "budgie", ID: 17}
 	if since, ok := first[key]; !ok || !since.Equal(strandedAt) {
 		t.Fatalf("a qualifying reading starts the clock: %#v", first)
 	}
 
 	later := strandedAt.Add(time.Hour)
-	kept := Track(first, Result{ScaleSets: []ScaleSet{holding}}, later)
+	kept := Track(first, Result{ScaleSets: []ScaleSet{holding}}, later, ScaleSet.Starving)
 	if since, ok := kept[key]; !ok || !since.Equal(strandedAt) {
 		t.Fatalf("a reading that still qualifies keeps its first instant: %#v", kept)
 	}
 
 	delivered := holding
 	delivered.Registered = 2
-	if cleared := Track(kept, Result{ScaleSets: []ScaleSet{delivered}}, later); len(cleared) != 0 {
+	if cleared := Track(kept, Result{ScaleSets: []ScaleSet{delivered}}, later, ScaleSet.Starving); len(cleared) != 0 {
 		t.Fatalf("a set with a registered runner drops its clock: %#v", cleared)
 	}
 
 	queued := holding
 	one := 1
 	queued.Queued = &one
-	if cleared := Track(kept, Result{ScaleSets: []ScaleSet{queued}}, later); len(cleared) != 0 {
+	if cleared := Track(kept, Result{ScaleSets: []ScaleSet{queued}}, later, ScaleSet.Starving); len(cleared) != 0 {
 		t.Fatalf("a set the node holds queued work for drops its clock: %#v", cleared)
 	}
 }

@@ -227,18 +227,29 @@ func toNanos(value time.Time) int64 {
 }
 
 // takenBack reports that GitHub gave up on a runner that died before the job it
-// was handed began: `canceled`, naming the runner, for a job known to wait. The
-// same message assigns the job to the set again, but its parts carry no order
-// (ADR 0115). A person who cancels in that moment looks the same; then the row
-// waits until REST proves the job absent.
+// was handed began: `canceled`, naming the runner, for a job that waits or that
+// another runner has started since. The same message assigns the job to the set
+// again, but its parts carry no order (ADR 0115). A person who cancels in that
+// moment looks the same; then the row waits until REST proves the job absent.
 func takenBack(record operations.DemandRecord, event operations.DemandEvent) bool {
-	return event.Kind == operations.DemandJobCompleted && event.Result == "canceled" && event.RunnerName != "" &&
-		(record.Status == operations.DemandJobAvailable || record.Status == operations.DemandJobAssigned)
+	if event.Kind != operations.DemandJobCompleted || event.Result != "canceled" || event.RunnerName == "" {
+		return false
+	}
+	switch record.Status {
+	case operations.DemandJobAvailable, operations.DemandJobAssigned:
+		return true
+	case operations.DemandJobStarted:
+		return record.RunnerName != "" && record.RunnerName != event.RunnerName
+	default:
+		return false
+	}
 }
 
 func mergeDemandEvent(record *operations.DemandRecord, event operations.DemandEvent, now time.Time) {
 	if takenBack(*record, event) {
-		record.Status, record.RunnerID, record.RunnerName = operations.DemandJobAvailable, 0, ""
+		if record.Status != operations.DemandJobStarted {
+			record.Status, record.RunnerID, record.RunnerName = operations.DemandJobAvailable, 0, ""
+		}
 		record.UpdatedAt = now
 		return
 	}
@@ -411,6 +422,9 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 	}
 	if event.Kind == operations.DemandJobCompleted && record.Status != operations.DemandJobCompleted {
 		return s.drainDeadRunner(ctx, event.RunnerName)
+	}
+	if record.Status == operations.DemandJobAvailable {
+		return nil // assigned and taken back in one message: it waits
 	}
 	repo := record.Owner + "/" + record.Repository
 	instances, err := s.LiveInstances(ctx)

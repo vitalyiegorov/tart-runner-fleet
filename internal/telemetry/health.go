@@ -156,6 +156,9 @@ type ParkedScaleSetMetric struct {
 	// one is a sibling's traffic, not a stranding.
 	Registered int
 	ObservedAt time.Time
+	// UnassignedSince is when the set's unbroken run of readings with no assigned
+	// job began; zero while it holds one.
+	UnassignedSince time.Time
 }
 
 // ScaleSetInstanceMetric is how many live instances this node holds for one

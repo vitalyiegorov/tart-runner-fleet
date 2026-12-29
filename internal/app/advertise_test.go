@@ -130,7 +130,8 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	// node is that guest's.
 	store.records = []operations.DemandRecord{{Status: operations.DemandJobStarted, RunnerName: "trf-elsewhere"},
 		{Status: operations.DemandJobStarted, RunnerName: live.ID}, {Status: operations.DemandJobStarted},
-		{Status: operations.DemandJobAvailable}}
+		{Status: operations.DemandJobAvailable},
+		{Status: operations.DemandJobStarted, RunnerName: "trf-faster", Owner: "owner", Repository: "repo", RunnerRequestID: live.Demand.JobID, WorkflowRunID: live.Demand.RunID}}
 	rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil)
 	if len(rows) != 1 || rows[0].Held != 2 || rows[0].Placed != 2 {
 		t.Fatalf("a job that another node runs is held here: %+v", rows)
