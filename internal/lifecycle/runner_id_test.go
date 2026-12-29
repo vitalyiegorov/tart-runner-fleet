@@ -60,6 +60,17 @@ func TestAnIDThatCannotBeStoredKeepsTheConfigurationFromTheGuest(t *testing.T) {
 	}
 }
 
+// A new runner registered while the row still names the old one would be ended by
+// the wrong ID after a crash.
+func TestNoRunnerIsRegisteredWhileTheOldIDStays(t *testing.T) {
+	executor, state, _, registration, _, _ := provisionFixture(operations.StateReachable)
+	state.instance.RunnerID, state.recordErr = 41, operations.ErrConflict
+	expectStage(t, executor.Execute(context.Background(), provisionSmall), StagePersist, state, operations.StateReachable)
+	if want := []string{"remove:trf-small-1:41"}; !reflect.DeepEqual(*registration.calls, want) {
+		t.Fatalf("calls=%#v want=%#v", *registration.calls, want)
+	}
+}
+
 func TestARetryReplacesTheRunnerOfAFailedBootstrap(t *testing.T) {
 	executor, state, _, registration, _, _ := provisionFixture(operations.StateReachable)
 	state.instance.RunnerID, registration.secret = 41, registeredSecret(42)
