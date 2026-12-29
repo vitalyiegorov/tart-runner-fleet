@@ -13,6 +13,9 @@ import (
 // takeBackTicks is GitHub's five minutes with a runner that died (ADR 0115).
 const takeBackTicks = 10
 
+// helpUntil is the last tick with help. This node must finish the rest itself.
+const helpUntil = 85
+
 // helpedNode is one node whose waiting jobs other nodes run, as measured on
 // GitHub: their runner takes a job that waits in this node's set, and a runner
 // that dies with a job loses it after five minutes. Some of the dead runners are
@@ -36,7 +39,7 @@ func (h *helpedNode) step() {
 			continue // its guest was already gone, and with it the job's assignment
 		}
 		job.takenFrom, job.runner, job.status = job.runner, "", jobQueued
-		job.announced = map[operations.DemandEventKind]bool{operations.DemandJobAvailable: true}
+		job.announced = map[operations.DemandEventKind]bool{}
 		if strings.HasPrefix(job.takenFrom, "trf-elsewhere-") {
 			h.takenElsewhere++
 		} else {
@@ -45,7 +48,7 @@ func (h *helpedNode) step() {
 	}
 	for _, job := range w.jobs {
 		switch {
-		case job.status == jobQueued && h.random.IntN(8) == 0:
+		case job.status == jobQueued && w.tick <= helpUntil && h.random.IntN(8) == 0:
 			h.helped++
 			job.runner = fmt.Sprintf("trf-elsewhere-%d", h.helped)
 			job.status, job.startedAt, job.remaining = jobRunning, w.now, simJobTicks

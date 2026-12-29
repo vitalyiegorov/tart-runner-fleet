@@ -39,14 +39,14 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 		{name: "zero for five minutes", after: 5 * time.Minute},
 		{name: "zero for longer", after: 6 * time.Minute, usable: true},
 		{name: "work counts at once", after: 7 * time.Minute, assigned: 1, usable: true},
-		{name: "zero again", after: 8 * time.Minute, since: 8 * time.Minute},
+		{name: "zero again", after: 8 * time.Minute},
 		{name: "stood again", after: 14 * time.Minute, usable: true, since: 8 * time.Minute},
 		{name: "work that nobody read", after: 15 * time.Minute, assigned: 1, unread: true},
-		{name: "zero after it", after: 16 * time.Minute, since: 16 * time.Minute},
+		{name: "zero after it", after: 16 * time.Minute},
 		{name: "stood after it", after: 22 * time.Minute, usable: true, since: 16 * time.Minute},
 		{name: "since the latest that is old enough", after: 28 * time.Minute, usable: true, since: 22 * time.Minute},
 		{name: "an audit that failed", after: 29 * time.Minute, failed: true, unread: true},
-		{name: "zero after the gap", after: 35 * time.Minute, since: 35 * time.Minute},
+		{name: "zero after the gap", after: 35 * time.Minute},
 	} {
 		now = start.Add(step.after)
 		client.listErr = nil
@@ -65,7 +65,7 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 		if len(rows) != 1 || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
 			t.Fatalf("%s: %+v", step.name, rows)
 		}
-		if step.assigned == 0 && !rows[0].UnassignedSince.Equal(start.Add(step.since)) {
+		if step.assigned == 0 && step.usable && !rows[0].UnassignedSince.Equal(start.Add(step.since)) {
 			t.Fatalf("%s: a zero since %s", step.name, rows[0].UnassignedSince)
 		}
 	}
@@ -75,20 +75,21 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 }
 
 // An audit takes time, and nobody knows when in it GitHub counted. Two audits are
-// as far apart as the first one's end and the second one's start.
+// as far apart as the first one's end and the second one's start, and a reading
+// speaks only for a job that came before the audit began.
 func TestASlowAuditDoesNotAgeAZero(t *testing.T) {
 	start := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
-	set := scalesetaudit.ScaleSet{Scope: "owner", ID: 2}
-	result := scalesetaudit.Result{ScaleSets: []scalesetaudit.ScaleSet{set}}
-	first, second := start.Add(20*time.Second), start.Add(takeBack+20*time.Second)
-	readings := trackUnassigned(nil, result, start, first)
-	readings = trackUnassigned(readings, result, second, second)
-	third := second.Add(time.Second)
-	if rows := scaleSetMetrics(result, readings, false); !rows[0].UnassignedSince.Equal(first) || second.Sub(first) > takeBack {
-		t.Fatalf("zero since %s, want the first audit's end %s", rows[0].UnassignedSince, first)
+	result := scalesetaudit.Result{ScaleSets: []scalesetaudit.ScaleSet{{Scope: "owner", ID: 2}}}
+	audit := func(from, to time.Duration) auditSpan {
+		return auditSpan{started: start.Add(from), ended: start.Add(to)}
 	}
-	readings = trackUnassigned(readings, result, second.Add(takeBack), third.Add(takeBack))
-	if since := readings[scalesetaudit.Key{Scope: "owner", ID: 2}][0]; !since.Equal(first) {
-		t.Fatalf("an audit that starts within the five minutes moved the run's start to %s", since)
+	readings := trackUnassigned(nil, result, audit(0, 20*time.Second))
+	readings = trackUnassigned(readings, result, audit(takeBack+20*time.Second, takeBack+30*time.Second))
+	if since := scaleSetMetrics(result, readings, false)[0].UnassignedSince; !since.IsZero() {
+		t.Fatalf("five minutes apart at most, but the zero stands since %s", since)
+	}
+	readings = trackUnassigned(readings, result, audit(takeBack+21*time.Second, takeBack+31*time.Second))
+	if since := scaleSetMetrics(result, readings, false)[0].UnassignedSince; !since.Equal(start) {
+		t.Fatalf("zero since %s, want the first audit's start", since)
 	}
 }

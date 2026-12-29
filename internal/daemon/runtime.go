@@ -1919,7 +1919,7 @@ type parkedScaleSetAuditor struct {
 	// timeout is an ordinary boot; one longer than it is issue #336.
 	holding map[scalesetaudit.Key]time.Time
 	// unassigned is each set's unbroken run of readings with no assigned job.
-	unassigned map[scalesetaudit.Key][]time.Time
+	unassigned map[scalesetaudit.Key][]auditSpan
 }
 
 func (a *parkedScaleSetAuditor) Ingest(ctx context.Context) error {
@@ -1980,7 +1980,7 @@ func (a *parkedScaleSetAuditor) audit(ctx context.Context, now time.Time) error 
 	// this run is judged against what the previous one saw and a first sighting
 	// can never be a finding.
 	a.holding = scalesetaudit.Track(a.holding, result, now)
-	a.unassigned = trackUnassigned(a.unassigned, result, now, a.now().UTC())
+	a.unassigned = trackUnassigned(a.unassigned, result, auditSpan{started: now, ended: a.now().UTC()})
 	// Both halves of one audit are published together, and neither failure hides
 	// the other: a node that could publish its parked rows and not its findings
 	// would read healthier than it is.
@@ -2060,17 +2060,14 @@ func strandedScaleSetMetrics(result scalesetaudit.Result) []telemetry.StrandedSc
 }
 
 // scaleSetMetrics retains either the full audit or its parked subset.
-func scaleSetMetrics(result scalesetaudit.Result, unassigned map[scalesetaudit.Key][]time.Time, parkedOnly bool) []telemetry.ParkedScaleSetMetric {
+func scaleSetMetrics(result scalesetaudit.Result, unassigned map[scalesetaudit.Key][]auditSpan, parkedOnly bool) []telemetry.ParkedScaleSetMetric {
 	rows := make([]telemetry.ParkedScaleSetMetric, 0, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
 		if parkedOnly && set.State != scalesetaudit.Parked {
 			continue
 		}
-		var since time.Time
-		if readings := unassigned[scalesetaudit.Key{Scope: set.Scope, ID: set.ID}]; len(readings) > 0 {
-			since = readings[0]
-		}
-		rows = append(rows, telemetry.ParkedScaleSetMetric{Scope: set.Scope, ScaleSetID: set.ID, Name: set.Name, Labels: append([]string(nil), set.Labels...), Assigned: set.Assigned, Busy: set.Busy, Registered: set.Registered, ObservedAt: set.ObservedAt, UnassignedSince: since})
+		rows = append(rows, telemetry.ParkedScaleSetMetric{Scope: set.Scope, ScaleSetID: set.ID, Name: set.Name, Labels: append([]string(nil), set.Labels...), Assigned: set.Assigned, Busy: set.Busy, Registered: set.Registered, ObservedAt: set.ObservedAt,
+			UnassignedSince: stoodSince(unassigned[scalesetaudit.Key{Scope: set.Scope, ID: set.ID}])})
 	}
 	return rows
 }
@@ -2281,25 +2278,36 @@ func (r *restQueueIngester) auditFreshness(now time.Time) func(time.Time) bool {
 // about to hand the job out again (measured, ADR 0115).
 const takeBack = 5 * time.Minute
 
+// auditSpan is one audit's start and end. GitHub counted at some time between them,
+// so a reading follows only what came before its start, and is as old as its end.
+type auditSpan struct{ started, ended time.Time }
+
 // trackUnassigned adds one audit to each set's unbroken run of zeros. The run's
 // first entry is the latest reading that is older than takeBack, or the first one
-// of a run that is not. Older ones say nothing more, so they go. A reading happened
-// at some time between the audit's start and its end: a later one is dated by its
-// start and an earlier one by its end, so the time between them is never too long.
-func trackUnassigned(previous map[scalesetaudit.Key][]time.Time, result scalesetaudit.Result, started, ended time.Time) map[scalesetaudit.Key][]time.Time {
-	tracked := make(map[scalesetaudit.Key][]time.Time, len(result.ScaleSets))
+// of a run that is not. Older ones say nothing more, so they go.
+func trackUnassigned(previous map[scalesetaudit.Key][]auditSpan, result scalesetaudit.Result, audit auditSpan) map[scalesetaudit.Key][]auditSpan {
+	tracked := make(map[scalesetaudit.Key][]auditSpan, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
 		if set.Assigned > 0 {
 			continue
 		}
 		key := scalesetaudit.Key{Scope: set.Scope, ID: set.ID}
-		readings := append(slices.Clone(previous[key]), ended)
-		for len(readings) > 1 && started.Sub(readings[1]) > takeBack {
+		readings := append(slices.Clone(previous[key]), audit)
+		for len(readings) > 1 && audit.started.Sub(readings[1].ended) > takeBack {
 			readings = readings[1:]
 		}
 		tracked[key] = readings
 	}
 	return tracked
+}
+
+// stoodSince is the start of the reading since which a run of zeros has stood for
+// longer than takeBack; zero if it has not.
+func stoodSince(readings []auditSpan) time.Time {
+	if len(readings) < 2 || readings[len(readings)-1].started.Sub(readings[0].ended) <= takeBack {
+		return time.Time{}
+	}
+	return readings[0].started
 }
 
 // auditedAssignments reads the audit. A zero counts only once it has stood longer
@@ -2316,7 +2324,7 @@ func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssi
 	}
 	var rows []app.ScaleSetAssignment
 	for _, row := range snapshot.AuditedScaleSets {
-		known := row.Assigned > 0 || (!row.UnassignedSince.IsZero() && row.ObservedAt.Sub(row.UnassignedSince) > takeBack)
+		known := row.Assigned > 0 || !row.UnassignedSince.IsZero()
 		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, UnassignedSince: row.UnassignedSince, ObservedAt: row.ObservedAt, Fresh: known && fresh(row.ObservedAt)})
 	}
 	return rows
