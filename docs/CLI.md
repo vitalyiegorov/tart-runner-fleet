@@ -23,11 +23,11 @@ GitHub, shell, and SQL passthroughs do not exist.
 | `lost-jobs [--since 336h] [--config PATH]` | The jobs that GitHub gave up on because it stopped hearing from their runner, why, and whether the fleet is to blame. Reads the App key and asks GitHub about each failed job's run; needs `github.scopes` in the configuration (ADR 0113) |
 | `config validate PATH...` | Decode and validate one configuration without starting the daemon; with more than one path, additionally check the cross-node rules |
 | `config policy PATH...` | Print the load-bearing policy one node runs with; with more than one path, the keys on which they disagree |
-| `image build` | Build the macOS base image from pinned downloads and check it in a clone; an operator command that asks the daemon nothing ([`BASE_IMAGE.md`](BASE_IMAGE.md), ADR 0109) |
+| `image build` | Build the image that this machine's runners use, from pinned downloads: on a Mac the macOS base, checked in a clone; on Linux the runner container; an operator command that asks the daemon nothing ([`BASE_IMAGE.md`](BASE_IMAGE.md), ADR 0109, ADR 0114) |
 | `scale-sets provision --config PATH` | Plan drift-free scoped runner scale sets; explicit guards are required to apply and persist IDs |
 | `scale-sets audit --config PATH` | Read the scale sets GitHub holds for each configured scope and classify each as bound or parked; a parked set holding work is printed as evidence, and exits 5 only with `--strict` |
-| `setup` | Make this Mac the one node of a GitHub organization or repository: App, configuration, image, runners and service. It asks at the terminal, continues after an interruption, and leaves an existing installation alone ([`INSTALL.md`](../INSTALL.md), ADR 0110) |
-| `uninstall` | Remove everything `setup` created. It refuses while one of its VMs may be running a job |
+| `setup` | Make this Mac or Linux machine the one node of a GitHub organization or repository: App, configuration, image, runners and service. It asks at the terminal, continues after an interruption, and leaves an existing installation alone ([`INSTALL.md`](../INSTALL.md), [`INSTALL-linux.md`](../INSTALL-linux.md), ADR 0110, ADR 0114) |
+| `uninstall` | Remove everything `setup` created. It refuses while one of its VMs or containers may be running a job |
 | `update adopt` | Adopt one already-running exact generation and install its reboot-safe automatic updater |
 | `update apply-latest` | Idempotently verify and apply the latest forward-only normal production release while idle |
 | `cache-gate --listen ADDR --upstream URL` | Serve the write gate in front of a node's LAN Actions cache: pull-request saves are refused, cache calls go to the cache server and every other results call to GitHub (ADR 0078). `--identity-key PATH` proves the gate to a node that pinned its public key. `--metrics-listen 127.0.0.1:PORT` serves its byte counters on loopback (ADR 0080). `--npm-cache DIR` adds the read-only `/npm/` route, a read-through cache of `--npm-upstream` (npmjs by default) kept in that directory (ADR 0093). A long-running service, not an operator command |
@@ -330,9 +330,9 @@ Exit 4 and 5 are evidence, not permission to assume zero demand or delete VMs.
 
 ## Mutation boundary
 
-`image build` creates one Tart image and needs no confirmation, because it changes nothing
+`image build` creates one image and needs no confirmation, because it changes nothing
 that exists: it stops if the name is taken, and it deletes only what is in its own directory,
-`$TART_HOME/fleet-image-build`.
+`$TART_HOME/fleet-image-build` (on Linux, only the containers and the Ubuntu base of its own build).
 
 `scale-sets provision` is plan-only unless `--apply --write`, an exact
 confirmation phrase, and a non-empty reason are supplied. `update adopt` and

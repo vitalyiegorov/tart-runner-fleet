@@ -1,5 +1,69 @@
 # Install on a Linux node
 
+## One command
+
+For one x86-64 Linux machine that serves one GitHub organization or repository, run this as
+the user whose account will run the jobs, without `sudo`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vitalyiegorov/tart-runner-fleet/main/install.sh | sh
+```
+
+It needs 2 cores, 8 GB of memory, 20 to 30 GB of free disk space, systemd, and
+[Podman](https://podman.io/) 4.9 or later. On Ubuntu 24.04 this prepares a new machine:
+
+```sh
+sudo apt install podman
+sudo loginctl enable-linger "$USER"
+```
+
+If something is missing, setup says what, with the command that fixes it, and changes nothing.
+Then it does what it does on a Mac ([`INSTALL.md`](INSTALL.md#one-command)):
+
+1. asks which organization or repository to serve;
+2. creates and installs a GitHub App of your own
+   ([what it may do](docs/SECURITY.md#the-app-that-fleet-setup-creates)). On a machine without
+   a browser it prints the `ssh` command that brings the page to yours;
+3. shows what this machine will do, and starts nothing until you type `start`;
+4. builds the runner image, which takes a few minutes;
+5. registers the runners, starts the service, turns on automatic updates, runs `fleet doctor`
+   and prints a first workflow.
+
+Every job gets a new, unprivileged container with Ubuntu 24.04, deleted after the job:
+
+| `runs-on` | A job gets | Offered |
+| --- | --- | --- |
+| `linux-2x4` | 2 cores, 4 GB | always |
+| `linux-4x8` | 4 cores, 8 GB | with at least 5 cores and 10 GB of memory |
+
+As many jobs run at once as fit after an eighth of the machine, at least one core and 2 GB, is
+left to the system, and at most 16. The service starts with the machine and needs no login.
+
+**What a job cannot do here:** use Docker, `services:` or `container:`, or start an Android
+emulator. The machine must be x86-64.
+
+**When GitHub releases a new runner**, it stops accepting older ones after about 30 days, and
+`fleet doctor` warns before. Build a new image, put its name and runner version in
+`state/fleet.json` (`executor.image` and `baseImageRunnerVersion`), and restart the service:
+
+```sh
+ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/tart-runner-fleet"
+"$ROOT/current/fleet" image build --name linux-runner-base-2 \
+  --runner-version X.Y.Z --runner-sha256 SHA256
+systemctl --user restart tart-runner-fleet-authority.service
+```
+
+To remove everything setup created, also after one that did not finish:
+
+```sh
+"${XDG_DATA_HOME:-$HOME/.local/share}/tart-runner-fleet/current/fleet" uninstall
+```
+
+The rest of this guide is the same installation by hand, for a node with several scopes,
+KVM, or an earlier controller to replace.
+
+---
+
 This guide installs one immutable release on a Linux machine and brings it up in
 **observe mode**, and then — if the machine has a rootless container runtime —
 gives it an execution backend so it can serve runners. It is the Linux twin of
@@ -45,8 +109,7 @@ the backend afterwards.
   into one of those directories;
 - `coreutils` (`df`) and a readable `/proc`, which is every normal Linux.
 
-Do not add a container runtime yet. The daemon has no backend to drive it with,
-and issue #139 specifies the runtime and its configuration together.
+The container runtime comes in step 4a, after the node has reached the observe steady state.
 
 ## 2. Download and verify a production release
 
@@ -132,7 +195,7 @@ the two stages of the bring-up.
 ```json
 "executor": {
   "backend": "podman",
-  "image": "ghcr.io/vitalyiegorov/trf-runner-amd64:2026-08",
+  "image": "localhost/linux-runner-base",
   "binary": "/usr/bin/podman",
   "kvmProfiles": ["xl"],
   "holdCommand": ["sleep", "infinity"]
@@ -142,7 +205,7 @@ the two stages of the bring-up.
 | Key | Meaning |
 | --- | --- |
 | `backend` | `podman` is the only value this release implements. Omit the whole block for an observe-only node. |
-| `image` | The OCI reference every runner container is created from. It takes the place of `linux.baseVm`, which means nothing on this node. A node that declares Linux profiles must still name a `baseVm` even when a container backend supersedes it; only a node with no Linux profiles at all may omit it (ADR 0058). Pin the image by digest in production. |
+| `image` | The OCI reference every runner container is created from. It takes the place of `linux.baseVm`, which means nothing on this node. A node that declares Linux profiles must still name a `baseVm` even when a container backend supersedes it; only a node with no Linux profiles at all may omit it (ADR 0058). Pin an image from a registry by digest. |
 | `binary` | Optional. Empty resolves `podman` through `PATH`, which is what a distribution package installs. |
 | `kvmProfiles` | The profile IDs whose containers get `--device /dev/kvm`. Per ADR 0034 this is the Android emulator profile and nothing else; a profile named here that the node does not declare is a refused configuration. |
 | `emulatorSlotsDir` | Optional dedicated absolute host directory, mounted writable at `/var/lib/mobile-ci/emulator-slots` only for `kvmProfiles`. Requires at least one KVM profile; leave unset to disable. See provisioning below. |
@@ -195,7 +258,7 @@ sudo apt install podman uidmap slirp4netns fuse-overlayfs
 # Arch-based (e.g. Omarchy): sudo pacman -S --needed podman passt fuse-overlayfs
 # Omarchy's update guard blocks a direct pacman transaction unless OMARCHY_ALLOW_DIRECT_PACMAN=1 is set; `omarchy update` also works.
 podman info --format '{{.Host.Security.Rootless}}'   # must print: true
-podman pull ghcr.io/vitalyiegorov/trf-runner-amd64:2026-08
+"$RELEASE_DIR/fleet" image build   # makes localhost/linux-runner-base
 ```
 
 The runner image must contain the JIT bootstrap helper at

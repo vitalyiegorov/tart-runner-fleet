@@ -8,9 +8,10 @@ singleton lease ([ADR 0106](adr/0106-the-kernel-decides-who-is-the-controller.md
 recover expired outbox leases, and stop on lease loss. Canary additionally requires exact scope/profile flags
 and runs at most one lifecycle operation concurrently. Promotion is never
 implicit: keep the incumbent installed until a real queued job has completed,
-deregistered, stopped, and deleted through the Go controller. A Mac without an
+deregistered, stopped, and deleted through the Go controller. A machine without an
 incumbent has nothing to compare or fall back to: there, typing `start` in
-`fleet setup` is the promotion ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md)).
+`fleet setup` is the promotion ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md),
+[ADR 0114](adr/0114-setup-makes-one-linux-machine-a-node.md)).
 
 ## Self-hosting and bootstrap
 

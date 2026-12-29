@@ -46,9 +46,8 @@ Linux guests, or an earlier controller to replace.
 
 ---
 
-Installing on a Linux node instead? Under ADR 0034 each machine is its own
-independent fleet, and the Linux node has its own layout, service manager, and
-bring-up sequence: [`INSTALL-linux.md`](INSTALL-linux.md).
+Installing on a Linux machine instead? The same command does it:
+[`INSTALL-linux.md`](INSTALL-linux.md). Each machine is its own independent fleet (ADR 0034).
 
 ## 1. Prerequisites
 

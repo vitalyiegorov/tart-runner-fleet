@@ -9,9 +9,9 @@ ARG RUNNER_VERSION RUNNER_SHA256
 COPY --chmod=0644 runner-tools.txt install-runner-tools.sh /usr/local/libexec/trf-runner-tools/
 RUN set -eu; \
     cd /usr/local/libexec/trf-runner-tools; \
-    apt-get update; \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates; \
-    sh install-runner-tools.sh < runner-tools.txt; \
+    apt-get -qq update; \
+    DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ca-certificates >/dev/null; \
+    sh install-runner-tools.sh < runner-tools.txt >/dev/null; \
     if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu 2>/dev/null; fi; \
     useradd --create-home --uid 1000 --shell /bin/bash runner; \
     echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner; \
@@ -22,7 +22,7 @@ RUN set -eu; \
       "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"; \
     echo "$RUNNER_SHA256  /tmp/runner.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/runner.tar.gz --no-same-owner; \
-    ./bin/installdependencies.sh; \
+    ./bin/installdependencies.sh >/dev/null; \
     chown -R runner:runner .; \
     test "$(runuser -u runner -- ./bin/Runner.Listener --version)" = "$RUNNER_VERSION"; \
     rm -rf /tmp/runner.tar.gz /var/lib/apt/lists/*

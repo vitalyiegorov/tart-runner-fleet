@@ -1,5 +1,8 @@
 # Build the macOS image your runners start from
 
+(On a Linux node the same command makes the runner container image:
+[`INSTALL-linux.md`](../INSTALL-linux.md#one-command).)
+
 Every macOS job runs in a fresh clone of one image on the Mac. One command builds it:
 
 ```sh
