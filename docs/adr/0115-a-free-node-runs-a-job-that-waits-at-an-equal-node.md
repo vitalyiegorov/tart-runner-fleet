@@ -182,7 +182,7 @@ Not guaranteed:
   ends, the repository cap counts it for the wrong one.
 - Orphan requeue knows the audits only. If a job was queued while no set offered a slot, one audit read zero, and later a set got the job
   and handed it to a runner that died just before the next audit, another node may cancel the run and start it again.
-- REST or the App is unavailable: no new help, and a guest that finished keeps its slot until GitHub answers. No running job is touched.
+- REST or the App is unavailable: no new help once the last look has expired, and a guest that finished keeps its slot until GitHub answers. No running job is touched.
 - A node that loses power in the minute between registering and taking a job: its runner can hold one job for the 5 minutes of (7).
   The same happens today to its own jobs.
 - A registration whose answer was lost leaves an offline runner that no guest can start. It takes nothing (4), and GitHub expires it.
