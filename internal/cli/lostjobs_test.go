@@ -88,7 +88,6 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 		adminapi.FailedJob{RunID: 7, Job: "forced, but the node never heard", Result: "unknown", Instance: "trf-forced-unheard"},
 		adminapi.FailedJob{RunID: 7, Job: "no runner on either side", Result: "canceled"},
 		adminapi.FailedJob{RunID: 3, Job: "not ended at GitHub", Result: "canceled", Instance: "trf-running"},
-		adminapi.FailedJob{RunID: 3, Job: "still runs on another node", Result: "unknown", Instance: "trf-running", Elsewhere: true},
 		adminapi.FailedJob{RunID: 7, Job: "died first", Result: "canceled", Instance: "trf-died-first", Drain: "stopped_recovery", DrainedAt: before},
 		// Budgie run 52214592414: GitHub took the job back, and another runner passed it.
 		adminapi.FailedJob{RunID: 7, Job: "given to another runner", Result: "canceled", Instance: "trf-not-started"},

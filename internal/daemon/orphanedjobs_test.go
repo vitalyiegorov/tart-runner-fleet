@@ -79,8 +79,8 @@ func TestIssue520RESTIngestPublishesDoctorFindingWithoutDemand(t *testing.T) {
 				}
 				return now
 			}}
-			stood := auditSpan{started: now.Add(-time.Hour), ended: now.Add(-time.Hour)}
-			auditor.unassigned = map[scalesetaudit.Key][]auditSpan{{Scope: "suuudokuuu", ID: 1}: {stood}, {Scope: "suuudokuuu", ID: 20}: {stood}}
+			stood := scalesetaudit.Span{Started: now.Add(-time.Hour), Ended: now.Add(-time.Hour)}
+			auditor.unassigned = map[scalesetaudit.Key][]scalesetaudit.Span{{Scope: "suuudokuuu", ID: 1}: {stood}, {Scope: "suuudokuuu", ID: 20}: {stood}}
 			if err := auditor.Ingest(ctx); err != nil {
 				t.Fatal(err)
 			}

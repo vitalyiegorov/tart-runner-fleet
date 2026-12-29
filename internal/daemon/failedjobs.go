@@ -28,7 +28,7 @@ func (r failedJobsReader) FailedJobs(ctx context.Context, since time.Time) ([]ad
 	jobs := make([]adminapi.FailedJob, 0, len(records))
 	for _, record := range records {
 		job := adminapi.FailedJob{EndedAt: record.EndedAt, Repo: record.Repo, RunID: record.RunID, Job: record.Name,
-			Result: record.Result, Instance: record.InstanceID, DrainedAt: record.DrainedAt, Elsewhere: record.Elsewhere}
+			Result: record.Result, Instance: record.InstanceID, DrainedAt: record.DrainedAt}
 		if record.DrainPhase != 0 {
 			job.Drain = lifecycle.DrainPhaseName(record.DrainPhase)
 		}

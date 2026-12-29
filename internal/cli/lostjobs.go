@@ -126,9 +126,6 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 		}
 		end, named := runs[run][job.Instance]
-		if job.Elsewhere && named && end.Conclusion == "" {
-			continue // another node still runs it
-		}
 		checked := end.Conclusion != ""
 		if job.Instance == "" { // such jobs share one entry, and one that failed did have a runner
 			checked = checked && (job.Result == "canceled" || job.Result == "unknown" && !end.GaveUp.IsZero())

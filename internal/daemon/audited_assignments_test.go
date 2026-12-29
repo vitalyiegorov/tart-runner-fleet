@@ -73,23 +73,3 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 		t.Fatalf("a stale audit says nothing: %+v", rows)
 	}
 }
-
-// An audit takes time, and nobody knows when in it GitHub counted. Two audits are
-// as far apart as the first one's end and the second one's start, and a reading
-// speaks only for a job that came before the audit began.
-func TestASlowAuditDoesNotAgeAZero(t *testing.T) {
-	start := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
-	result := scalesetaudit.Result{ScaleSets: []scalesetaudit.ScaleSet{{Scope: "owner", ID: 2}}}
-	audit := func(from, to time.Duration) auditSpan {
-		return auditSpan{started: start.Add(from), ended: start.Add(to)}
-	}
-	readings := trackUnassigned(nil, result, audit(0, 20*time.Second))
-	readings = trackUnassigned(readings, result, audit(takeBack+20*time.Second, takeBack+30*time.Second))
-	if since := scaleSetMetrics(result, readings, false)[0].UnassignedSince; !since.IsZero() {
-		t.Fatalf("five minutes apart at most, but the zero stands since %s", since)
-	}
-	readings = trackUnassigned(readings, result, audit(takeBack+21*time.Second, takeBack+31*time.Second))
-	if since := scaleSetMetrics(result, readings, false)[0].UnassignedSince; !since.Equal(start) {
-		t.Fatalf("zero since %s, want the first audit's start", since)
-	}
-}

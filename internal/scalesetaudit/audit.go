@@ -201,6 +201,43 @@ func Track(previous map[Key]time.Time, result Result, now time.Time) map[Key]tim
 	return tracked
 }
 
+// TakeBack is how long GitHub leaves a job with the runner it handed it to when
+// that runner died. The set reads zero assigned jobs meanwhile, though GitHub is
+// about to hand the job out again (measured, ADR 0115).
+const TakeBack = 5 * time.Minute
+
+// Span is one audit's start and end. GitHub counted at some time between them, so
+// a reading follows only what came before its start, and is as old as its end.
+type Span struct{ Started, Ended time.Time }
+
+// TrackUnassigned adds one audit to each set's unbroken run of zero assigned jobs.
+// The run's first entry is the latest reading that is older than TakeBack, or the
+// first one of a run that is not. Older ones say nothing more, so they go.
+func TrackUnassigned(previous map[Key][]Span, result Result, audit Span) map[Key][]Span {
+	tracked := make(map[Key][]Span, len(result.ScaleSets))
+	for _, set := range result.ScaleSets {
+		if set.Assigned > 0 {
+			continue
+		}
+		key := Key{Scope: set.Scope, ID: set.ID}
+		readings := append(previous[key], audit)
+		for len(readings) > 1 && audit.Started.Sub(readings[1].Ended) > TakeBack {
+			readings = readings[1:]
+		}
+		tracked[key] = readings
+	}
+	return tracked
+}
+
+// StoodSince is the start of the reading since which a run of zeros has stood for
+// longer than TakeBack; zero if it has not.
+func StoodSince(readings []Span) time.Time {
+	if len(readings) < 2 || readings[len(readings)-1].Started.Sub(readings[0].Ended) <= TakeBack {
+		return time.Time{}
+	}
+	return readings[0].Started
+}
+
 // Reason is the run-facing sentence for one finding, written from the only thing
 // the audit can honestly claim: this node does not serve the set and saw no
 // registered runner. It cannot read a sibling's configuration or a sibling's
