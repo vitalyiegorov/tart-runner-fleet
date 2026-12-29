@@ -37,7 +37,8 @@ minutes by then would have been given up by GitHub first. A node that lost its c
 runner later than GitHub gave up, and stays to blame.
 
 The time of a drain is that of its `deregister` operation. The transition history has no entry for a
-drain that the scheduler planned, which is every kind but the one at a job's normal end.
+drain that the scheduler planned, which is every kind but the one at a job's normal end. A drain that
+gave up on its cleanup and was resumed counts from its resumption.
 
 The word on a job's end can get lost between GitHub and the node. A job whose runner is gone is therefore
 asked about as well. A node that was offline hears of the end late. The window therefore covers when the
@@ -46,7 +47,8 @@ node learned of it, and the report shows when GitHub ended the job, which can be
 A job that GitHub cancelled after 24 hours without a runner is listed as `never_started`.
 
 **A job that GitHub cancelled on a runner, and that the rule names, is listed as `canceled` and not
-blamed on the fleet**, unless the node had drained its runner before. A person who forces the end of a run leaves the same unfinished steps as a lost runner.
+blamed on the fleet**, unless the node had drained its runner before. A person who forces the end of a
+run leaves the same unfinished steps as a lost runner.
 All four cancelled jobs that the rule named on those Macs were ended by force.
 
 ## Considered and not done
