@@ -283,13 +283,14 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 		if err != nil {
 			continue
 		}
-		elsewhere = min(elsewhere, last)
-		placed := elsewhere
+		placed := 0
 		for _, instance := range in.Instances.Value {
 			if instance.HoldsAssignment() && instance.Profile == binding.Profile.ID && binding.accepts(instance.Repo) {
 				placed++
 			}
 		}
+		elsewhere = min(elsewhere, max(0, last-placed))
+		placed += elsewhere
 		local := held[binding.durableKey()] + placed
 		row := ScaleSetHeadroom{StoreKey: binding.durableKey(), Held: max(local, broker), Placed: placed, Elsewhere: elsewhere,
 			Gated: gated, Stranded: !scheduler.FitsOnceLinuxDrains(in, binding.Profile.ID)}
@@ -364,9 +365,10 @@ func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding
 // demand and live instances are the better record of what it holds; an
 // unreadable store is an error, not a zero.
 //
-// last is the same count from the latest message, however old. It bounds the jobs
-// that run elsewhere, whose starts came with that message or before it: a lost
-// completion must not keep one of them for longer than GitHub counts it.
+// last is the same count from the latest message, however old. Less the guests
+// here, it bounds the jobs that run elsewhere, whose starts came with that message
+// or before it: a lost completion must not keep one of them for longer than GitHub
+// counts it.
 func (c DemandCoordinator) brokerHeld(ctx context.Context, binding Binding) (fresh, last int, err error) {
 	store, ok := c.Store.(DemandStatisticsStore)
 	if !ok {

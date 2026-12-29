@@ -126,7 +126,7 @@ next job (5) or is removed at the first question.
    can cost a surplus guest.
 4. Jobs that run elsewhere stay in `Held` while their row says started, also after the statistics are 2 minutes old. Otherwise an
    owner with room would offer no free slot. They take no room here, so they come on top of the set's configured capacity.
-   GitHub's last count, however old, bounds them, so a lost completion does not keep an offer open.
+   GitHub's last count, however old, less the guests here, bounds them, so a lost completion does not keep an offer open.
 5. `lost-jobs` lists a job that another node's runner started only once GitHub reported its end.
 6. Orphan requeue (ADR 0099) waits until `assigned=0` has stood longer than the 5 minutes of (7), so it never cancels a job that
    GitHub is taking back. The zero must have stood since a reading from after the job came: while the job waited in the
@@ -155,6 +155,8 @@ Not guaranteed:
 - One helping start per node and tick, so several waiting jobs start one tick apart.
 - A set that serves a whole organization may hand the helper a job of another repository than the one it was admitted for. Until it
   ends, the repository cap counts it for the wrong one.
+- Orphan requeue knows the audits only. If a job was queued while no set offered a slot, one audit read zero, and later a set got the job
+  and handed it to a runner that died just before the next audit, another node may cancel the run and start it again.
 - REST or the App is unavailable: no new help, and a guest that finished keeps its slot until GitHub answers. No running job is touched.
 - A node that loses power in the minute between registering and taking a job: its runner can hold one job for the 5 minutes of (7).
   The same happens today to its own jobs.

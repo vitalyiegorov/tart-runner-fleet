@@ -149,7 +149,7 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	}
 	// GitHub counted no job in its last message, so that end got lost.
 	assigned := store.statistics.Assigned
-	store.statistics.Assigned = 0
+	store.statistics.Assigned = 1 // the guest here
 	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 1 || rows[0].Held != 1 || rows[0].Elsewhere != 0 {
 		t.Fatalf("a job that GitHub no longer counts still runs elsewhere: %+v", rows)
 	}
