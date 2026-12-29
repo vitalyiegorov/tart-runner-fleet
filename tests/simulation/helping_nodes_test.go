@@ -218,18 +218,26 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 			delete(f.lastHelp, key)
 		}
 	}
+	in := scheduler.Input{Now: w.now, Config: w.cfg.Scheduler, Demands: domain.Fresh(seen.Demands, w.now),
+		Instances: domain.Fresh(seen.Instances, w.now), Host: domain.Fresh(seen.Host, w.now)}
+	waitsForRoom := func(own domain.DemandKey) bool {
+		served := func(guest domain.Instance) bool { return guest.IncarnatesDemand() && guest.Demand == own }
+		return !scheduler.AtRepositoryCap(in, own.Repo) && !slices.ContainsFunc(seen.Instances, served)
+	}
+	for _, own := range seen.Demands {
+		if waitsForRoom(own.Key) && slices.ContainsFunc(seen.Plan.Operations, func(operation scheduler.Operation) bool { return operation.HelpsSet != 0 }) {
+			t.Fatalf("tick %d: %s helps while its own job %s waits for room", w.tick, node.name, own.Key)
+		}
+	}
 	if !seen.HostUsable || !seen.InstancesUsable || !seen.Host.Pressure.AdmissionAllowed || !w.advertisement.Admitting() ||
 		len(seen.Plan.Operations) > 0 || seen.Plan.Next.Reservation != nil {
 		return
 	}
 	for _, own := range w.jobs {
-		served := func(guest domain.Instance) bool { return guest.IncarnatesDemand() && guest.Demand == w.keyOf(own) }
-		if own.status == jobQueued && w.now.Sub(own.queuedAt) < w.cfg.Scheduler.FairnessAge && !slices.ContainsFunc(seen.Instances, served) {
+		if own.status == jobQueued && waitsForRoom(w.keyOf(own)) {
 			return
 		}
 	}
-	in := scheduler.Input{Now: w.now, Config: w.cfg.Scheduler, Demands: domain.Fresh(seen.Demands, w.now),
-		Instances: domain.Fresh(seen.Instances, w.now), Host: domain.Fresh(seen.Host, w.now)}
 	for _, other := range f.nodes {
 		if other == node {
 			continue
@@ -319,14 +327,22 @@ func TestNoNodeStaysFreeBesideAWaitingJob(t *testing.T) {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
 			t.Parallel()
 			for seed := part * seeds; seed < (part+1)*seeds; seed++ {
-				names := []string{"one", "two", "three"}
+				names, profiles := []string{"one", "two", "three"}, []domain.ProfileID{"small", "medium", "large"}
 				var configs []worldConfig
 				for index, name := range names {
 					configs = append(configs, multiScopeLinuxNode(name, int64(index)*100, 8+4*index, 16_384+8_192*index, 3+index))
 				}
+				if seed%4 >= 2 { // Macs, which run macOS and Linux guests side by side
+					names, profiles = names[:2], []domain.ProfileID{"maestro", "medium", "large"}
+					configs = nil
+					for index, name := range names {
+						node := defaultWorld()
+						node.Name, node.Repos, node.BrokerHonorsAdvertisedCapacity = name, []string{"a/repo", "b/repo", "c/repo"}, true
+						configs = append(configs, node.withScopes(int64(index)*100, profiles...))
+					}
+				}
 				fleet := newHelpingFleet(t, configs, 200, seed)
 				fleet.deaths = int(seed%2) * 3
-				profiles := []domain.ProfileID{"small", "medium", "large"}
 				for tick := 1; tick <= 200; tick++ {
 					// Two bursts per run land on one node, whatever room it has.
 					if tick <= 90 && fleet.random.IntN(4) == 0 {

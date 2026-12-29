@@ -192,12 +192,12 @@ func sharedLabels(name string, labels []string) []string {
 
 // plan returns a plan that starts one guest for another node, and its job, in place
 // of a first plan that is empty. Without one it returns the first plan and no job.
-// An own job that waits and is still young ends the search. An older one is protected
-// by the reservation, backfill and handoff rules, which judge the candidate here as
-// the newest demand.
+// While an own job waits for room nothing is started, or the jobs of other nodes could
+// take that room again and again. One that only waits for its repository's cap does not
+// count, and if it is old the planner keeps its room from the candidate.
 func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand) (scheduler.Plan, []domain.Demand) {
-	young := func(own domain.Demand) bool { return in.Now.Sub(own.CreatedAt) < in.Config.FairnessAge }
-	if h == nil || first.Status != scheduler.PlanReady || len(first.Operations) > 0 || slices.ContainsFunc(waiting, young) || !h.Admitting() {
+	waitsForRoom := func(own domain.Demand) bool { return !scheduler.AtRepositoryCap(in, own.Key.Repo) }
+	if h == nil || first.Status != scheduler.PlanReady || len(first.Operations) > 0 || slices.ContainsFunc(waiting, waitsForRoom) || !h.Admitting() {
 		return first, nil
 	}
 	// Of a candidate only the profile and the repository decide whether it fits.

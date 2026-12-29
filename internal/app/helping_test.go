@@ -166,11 +166,7 @@ func TestWhenANodeHelps(t *testing.T) {
 		}), helps: true, asked: true},
 		"an own job is there to start": {change: ownJob(time.Minute), asked: true},
 		"there is no room":             {change: noRoom, asked: true},
-		"a young own job must wait for its cap": {change: and(guest(domain.InstanceRunning, 0, 1), ownJob(time.Minute), func(n *helpNode) {
-			n.engine.Config.RepoCaps = map[string]int{"owner/repo": 1, "owner/other": 1}
-			n.jobs[0].Repository.Name = "other"
-		}), asked: true},
-		"that own job is there no more": {change: and(guest(domain.InstanceRunning, 0, 1), func(n *helpNode) {
+		"an own job waits only for its cap": {change: and(guest(domain.InstanceRunning, 0, 1), ownJob(time.Minute), func(n *helpNode) {
 			n.engine.Config.RepoCaps = map[string]int{"owner/repo": 1, "owner/other": 1}
 			n.jobs[0].Repository.Name = "other"
 		}), helps: true, asked: true},
@@ -216,8 +212,9 @@ func TestANodeKeepsTheRoomThatItsOwnOldJobReserved(t *testing.T) {
 	}
 }
 
-// A reservation is not the end of helping: what fits in the room beside it, starts.
-func TestASmallerJobIsHelpedBesideAReservation(t *testing.T) {
+// Two own guests run and a large own job needs the room of one of them and the room that
+// is free. Smaller jobs of other nodes would take the free room again and again.
+func TestNoHelpWhileAnOwnJobWaitsForRoom(t *testing.T) {
 	node := newHelpNode()
 	if err := node.survey(t); err != nil {
 		t.Fatal(err)
@@ -238,10 +235,16 @@ func TestASmallerJobIsHelpedBesideAReservation(t *testing.T) {
 		Profile: "large", Route: "large", Platform: domain.PlatformLinux, RunStatus: domain.RunQueued}
 	host := domain.Host{Available: domain.Resources{CPU: 2, MemoryMB: 4096, Slots: 1}, Pressure: domain.HostPressure{FreeDiskGB: 200, AdmissionAllowed: true}}
 	in := scheduler.Input{Now: helpNow, Config: cfg, Demands: domain.Fresh([]domain.Demand{own}, helpNow), Instances: domain.Fresh(guests, helpNow), Host: domain.Fresh(host, helpNow)}
-	alone := scheduler.PlanTick(in)
-	plan, helped := node.engine.Help.plan(in, alone, []domain.Demand{own})
-	if alone.Next.Reservation == nil || len(helped) != 1 || plan.Next.Reservation == nil {
-		t.Fatalf("helped %+v with %+v, alone %+v", helped, plan, alone)
+	for _, waited := range []time.Duration{time.Second, time.Hour} {
+		own.CreatedAt = helpNow.Add(-waited)
+		in.Demands = domain.Fresh([]domain.Demand{own}, helpNow)
+		if plan, helped := node.engine.Help.plan(in, scheduler.PlanTick(in), []domain.Demand{own}); len(helped) != 0 || len(plan.Operations) != 0 {
+			t.Fatalf("own job waited %s: helped %+v", waited, helped)
+		}
+	}
+	in.Demands = domain.Fresh([]domain.Demand(nil), helpNow)
+	if _, helped := node.engine.Help.plan(in, scheduler.PlanTick(in), nil); len(helped) != 1 {
+		t.Fatal("no help although no own job waits")
 	}
 }
 

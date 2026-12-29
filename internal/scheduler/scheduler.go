@@ -1091,6 +1091,12 @@ func activeRepoCounts(instances []domain.Instance) map[string]int {
 	return counts
 }
 
+// AtRepositoryCap reports that a repository runs as many jobs as its cap allows. Its
+// next one waits for one of them, however much room the node has.
+func AtRepositoryCap(in Input, repo string) bool {
+	return activeRepoCounts(in.Instances.Value)[repo] >= repoCapLimit(in.Config.RepoCaps, repo)
+}
+
 // releasedItsRepositorySlot reports whether a teardown has gone far enough that
 // the instance no longer occupies one of its repository's concurrent slots.
 //

@@ -86,10 +86,13 @@ Such a job can still arrive just after a helper registered. Work that must never
 
 ### When a node helps (step 4)
 
-Only while the node's admission is open and its refusal episode is over (ADR 0096), the session of its own set is open, the planner's plan contains no operation, and no
-own job younger than the reservation age lacks room. Older own jobs are protected by the reservation, backfill and handoff
-rules that exist: the planner runs once more per candidate, oldest first, with the same input plus that candidate as the
-newest demand. The first run whose only operation is the candidate's spawn is committed whole, in place of the first plan, so a one-time
+Only while the node's admission is open and its refusal episode is over (ADR 0096), the session of its own set is open, the planner's plan
+contains no operation, and **no own job waits for room**. Otherwise the small jobs of other nodes could take the room that a large own job
+waits for, again and again. An own job whose repository runs as many jobs as its cap allows waits for one of those, not for room, and does not
+count. When that ends, helping stops until the job has its room, so help delays an own job by the guests that run at that moment at most.
+
+The planner that exists decides about room: it runs once more per candidate, oldest first, with the same input plus that candidate as the
+newest demand, so the reservation of an old own job at its cap, backfill and handoff rules hold. The first run whose only operation is the candidate's spawn is committed whole, in place of the first plan, so a one-time
 backfill allowance it used up stays used. Every other run is dropped whole. A candidate is a job that
 
 - a fresh REST snapshot lists as `queued`, created over 90 s ago, with labels that one of the bindings serves and none that names a set;
@@ -160,17 +163,17 @@ node's session, runner or VM. A single node has no peers. No new setting, proces
 
 ## Consequences
 
-The simulation has several nodes with equal labels, a GitHub that behaves as measured, and this property: while observations are
+The simulation has several nodes with equal labels, Linux machines or Macs, a GitHub that behaves as measured, and two properties. No node
+helps while an own job waits for room. And while observations are
 fresh, a job that is assigned, queued and at least 90 s, one refresh and two ticks old has a guest started for it, if an equal node
-admits, could start it now, has fewer guests on the way to that set than jobs wait there, has no own job younger than the reservation age that lacks room, is not held back by its own
+admits, could start it now, has fewer guests on the way to that set than jobs wait there, has no own job that waits for room, is not held back by its own
 reservation or handoff, did not already try it in the last 5 minutes, and has no older candidate to start first. In its replay of the incident,
 the longest wait at a node that is full for 21 minutes falls from 21.5 to 5.5 minutes.
 
 Not guaranteed:
 
-- Full nodes: the job waits. An own job that arrives just after a node started helping waits for the next slot. While a large own job
-  holds a reservation, only the smaller jobs that its own queue could also lend the room to are helped. A young own job that lacks room stops helping until it
-  reaches the reservation age, and a handoff between macOS and Linux work can refuse a candidate too.
+- Full nodes: the job waits. An own job that arrives just after a node started helping waits for the next slot. While an own job waits for
+  room, the room that is free beside it stays unused by other nodes. A handoff between macOS and Linux work can refuse a candidate too.
 - A job queued while no set offered a slot belongs to no set, so no node helps it. A later offer takes it, or the orphan
   requeue (ADR 0099).
 - One helping start per node and tick, so several waiting jobs start one tick apart.
