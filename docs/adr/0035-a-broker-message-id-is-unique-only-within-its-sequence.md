@@ -211,8 +211,8 @@ Readiness still degrades even for a single local conflict and recovers on a
 successful ingest. A committed inbox does not prove the lifecycle projection
 succeeded, so hiding this failure would violate #165 and the fail-closed health
 contract. Session retention avoids a recovery cascade without declaring the
-binding healthy. The exact production rejecting check remains unproven; the
-new diagnostic provides evidence for the next occurrence. There is no schema,
+binding healthy. The new diagnostic names the rejecting check in production (see the
+lost-race amendment below). There is no schema,
 fleet.v1 API, authority, or promotion change. The existing predicates remain the single source of truth;
 a diagnostic value and existing error-tree traversal suffice, without another
 state, pass over demand, or configuration knob. Store regression tests exercise
@@ -227,3 +227,18 @@ path, adding no knob or state. The typed codes remove a duplicate allowlist. The
 deterministic simulation exercises the contradictory reservations (a fleet
 defect, not an oracle or world-model defect); runtime tests exercise bounded
 recovery with distinct durable and session cursors.
+
+## Lost-race amendment: issue #502 (2026-12-28)
+
+The diagnostic named the check. Between 2026-11-18 and 2026-12-28 the Mac mini and the MacBook logged
+57 conflicts whose check is a compare-and-set, most of them a `JobCompleted` for an instance that was
+still being provisioned (`transition_instance_cas`, from `planned`, `cloning`, `booting` or
+`reachable`). GitHub had given the job to another runner. The projection read the instance, the
+provision worker moved it on, and the projection's write was refused. The whole ingest then failed, and
+the node was not ready until its next good poll.
+
+A projection that ends in a conflict is now read and decided again, at most three times in one
+delivery. A lost race resolves on the second read. A contradiction, such as two instances for one
+request, comes back the same each time and is reported as before, with the same reason, check and
+readiness effect. The retry does not ask which check refused the write, so no list of harmless checks
+has to be kept right.
