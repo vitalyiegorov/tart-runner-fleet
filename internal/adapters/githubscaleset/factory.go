@@ -57,15 +57,19 @@ type GitHubAppScaleSetConfig struct {
 }
 
 var openOfficial = func(ctx context.Context, c GitHubAppScaleSetConfig) (officialMessages, officialJIT, error) {
+	// The default waits between retries add up to the whole request deadline, and
+	// a refusal would be reported as a timeout.
+	requests := sessionHTTPClient()
+	requests.RetryWaitMax = 2 * time.Second
 	client, err := scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
 		GitHubConfigURL: c.GitHubConfigURL,
 		GitHubAppAuth:   scaleset.GitHubAppAuth{ClientID: c.ClientID, InstallationID: c.InstallationID, PrivateKey: c.PrivateKey.reveal()},
 		SystemInfo:      scaleset.SystemInfo{System: c.System, Version: c.Version, CommitSHA: c.CommitSHA, ScaleSetID: c.ScaleSetID, Subsystem: c.Subsystem},
-	})
+	}, scaleset.WithRetryableHTTPClint(requests))
 	if err != nil {
 		return nil, nil, fmt.Errorf("create official GitHub App client: %w", err)
 	}
-	session, err := client.MessageSessionClient(ctx, c.ScaleSetID, c.Owner)
+	session, err := client.MessageSessionClient(ctx, c.ScaleSetID, c.Owner, scaleset.WithRetryableHTTPClint(sessionHTTPClient()))
 	if err != nil {
 		return nil, nil, fmt.Errorf("create official message session: %w", err)
 	}

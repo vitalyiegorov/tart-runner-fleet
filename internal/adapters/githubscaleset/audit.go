@@ -121,7 +121,7 @@ func newAuditor(c GitHubAppAdminConfig) (*Auditor, *scaleset.Client, error) {
 		return nil, nil, operations.ErrInvalid
 	}
 	tap := &listTap{}
-	retryable := retryablehttp.NewClient()
+	retryable := sessionHTTPClient()
 	retryable.RequestLogHook = tap.beforeRequest
 	retryable.ResponseLogHook = tap.afterResponse
 	client, err := scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
