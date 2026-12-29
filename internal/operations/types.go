@@ -95,7 +95,10 @@ type Instance struct {
 	Image string
 	// RunnerID is GitHub's ID of the runner registered for this guest, zero before
 	// the registration and on a row older than the field (ADR 0115).
-	RunnerID   int64
+	RunnerID int64
+	// HelpsSet is the scale set of another node whose waiting job this guest was
+	// started for, zero for a guest of one of this node's own sets (ADR 0115).
+	HelpsSet   int64
 	State      State
 	Version    int64
 	DrainPhase int

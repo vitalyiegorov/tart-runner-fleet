@@ -126,7 +126,7 @@ func TestScaleSetAckCursorRedeliveryAndJIT(t *testing.T) {
 	if s.LastMessageID() != 7 || len(f.deleted) != 2 {
 		t.Fatalf("cursor/deletes: %d/%v", s.LastMessageID(), f.deleted)
 	}
-	secret, err := s.GenerateJIT(context.Background(), "runner", "_work")
+	secret, err := s.GenerateJIT(context.Background(), 0, "runner", "_work")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +135,9 @@ func TestScaleSetAckCursorRedeliveryAndJIT(t *testing.T) {
 	}
 	if secret.Reveal() != "top-secret" || f.jitID != 9 || f.jitSetting.Name != "runner" {
 		t.Fatal("bad JIT bridge")
+	}
+	if _, err := s.GenerateJIT(context.Background(), 12, "helper", "_work"); err != nil || f.jitID != 12 {
+		t.Fatalf("a runner for set 12 was registered in %d, %v", f.jitID, err)
 	}
 	if fmt.Sprint(secret) != "[REDACTED]" || fmt.Sprintf("%#v", secret) != "[REDACTED]" {
 		t.Fatal("secret formatted")
@@ -489,7 +492,7 @@ func TestScaleSetErrorsAndDefaults(t *testing.T) {
 	}
 	_ = m.Ack(context.Background())
 	f.jitErr = errors.New("jit")
-	if _, err = s.GenerateJIT(context.Background(), "r", "w"); err == nil {
+	if _, err = s.GenerateJIT(context.Background(), 0, "r", "w"); err == nil {
 		t.Fatal("jit error missing")
 	}
 	f.jitErr = nil
@@ -501,7 +504,7 @@ func TestScaleSetErrorsAndDefaults(t *testing.T) {
 		"no runner ID":     {EncodedJITConfig: "jit", Runner: &scaleset.RunnerReference{}},
 	} {
 		s.jit = incompleteJIT{config}
-		if _, err = s.GenerateJIT(context.Background(), "r", "w"); err == nil {
+		if _, err = s.GenerateJIT(context.Background(), 0, "r", "w"); err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
 	}

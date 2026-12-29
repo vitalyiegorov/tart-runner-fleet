@@ -43,6 +43,7 @@ type runtimeStore interface {
 	app.EngineStore
 	app.LiveInstanceStore
 	lifecycle.StateStore
+	lifecycle.HelpingGuestStore
 	lifecycle.DemandReader
 	DemandCursor(context.Context, int64) (int64, error)
 	OperationCounts(context.Context) (int, int, error)
@@ -59,7 +60,7 @@ const canaryDemandLabel = "tart-fleet-canary"
 type scaleSetSource interface {
 	app.MessageSource
 	lifecycle.ScaleSetControl
-	GenerateJIT(context.Context, string, string) (*githubscaleset.JITSecret, error)
+	GenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
 	Close(context.Context) error
 }
 
@@ -391,13 +392,13 @@ func (s *recoveringScaleSetSource) AcquireAndGenerateJIT(ctx context.Context, re
 	return source.AcquireAndGenerateJIT(ctx, requestID, name, workFolder)
 }
 
-func (s *recoveringScaleSetSource) GenerateJIT(ctx context.Context, name, workFolder string) (*githubscaleset.JITSecret, error) {
+func (s *recoveringScaleSetSource) GenerateJIT(ctx context.Context, scaleSetID int64, name, workFolder string) (*githubscaleset.JITSecret, error) {
 	source, release, err := s.acquire()
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	return source.GenerateJIT(ctx, name, workFolder)
+	return source.GenerateJIT(ctx, scaleSetID, name, workFolder)
 }
 
 func (s *recoveringScaleSetSource) Deregister(ctx context.Context, name string, runnerID int64) error {
@@ -1070,6 +1071,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	}
 	engine := app.Engine{StallHold: stallHold, Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: inventory, Config: schedulerConfig,
 		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now,
+		EndHelpers: lifecycle.HelpingGuests{Store: store, Control: control, Report: reporter.report}.End,
 		BindingWithdrawn: func(binding app.Binding) bool {
 			source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]
 			return source != nil && source.Suspended()

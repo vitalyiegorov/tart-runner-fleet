@@ -15,6 +15,7 @@ type fakeScaleControl struct {
 	registered bool
 	acquired   int64
 	generated  int
+	jitSet     int64
 	deregister int
 	removedID  int64
 	err        error
@@ -27,7 +28,8 @@ func (f *fakeScaleControl) AcquireAndGenerateJIT(_ context.Context, id int64, _,
 	f.acquired = id
 	return githubscaleset.NewJITSecret("jit"), f.err
 }
-func (f *fakeScaleControl) GenerateJIT(context.Context, string, string) (*githubscaleset.JITSecret, error) {
+func (f *fakeScaleControl) GenerateJIT(_ context.Context, set int64, _, _ string) (*githubscaleset.JITSecret, error) {
+	f.jitSet = set
 	f.generated++
 	return githubscaleset.NewJITSecret("jit"), f.err
 }

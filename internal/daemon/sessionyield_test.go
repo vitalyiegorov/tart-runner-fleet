@@ -749,7 +749,7 @@ func TestSuspendedBindingKeepsRunnerAdministrationButRefusesWork(t *testing.T) {
 	if _, err := source.AcquireAndGenerateJIT(ctx, 7, "trf-runner", "_work"); err == nil {
 		t.Fatal("a suspended binding acquired a job")
 	}
-	if _, err := source.GenerateJIT(ctx, "trf-runner", "_work"); err == nil || retained.directJITCalls.Load() != 0 {
+	if _, err := source.GenerateJIT(ctx, 0, "trf-runner", "_work"); err == nil || retained.directJITCalls.Load() != 0 {
 		t.Fatalf("a suspended binding generated runner credentials: err=%v calls=%d", err, retained.directJITCalls.Load())
 	}
 	if err := source.Handle(ctx, func(context.Context, githubscaleset.Demand) error { return nil }); err == nil {

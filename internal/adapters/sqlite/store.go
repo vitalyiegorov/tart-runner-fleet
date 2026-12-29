@@ -331,6 +331,9 @@ type schedulingMetadata struct {
 	Resources     domain.Resources `json:"resources,omitempty"`
 	Demand        domain.DemandKey `json:"demand,omitempty"`
 	Image         string           `json:"image,omitempty"`
+	// HelpsSet needs no column, unlike the runner ID: it is part of the plan that
+	// creates the guest, and no release sets it before every node can read it.
+	HelpsSet int64 `json:"helps_set,omitempty"`
 }
 
 func encodeSchedulingMetadata(instance operations.Instance) ([]byte, error) {
@@ -342,7 +345,7 @@ func encodeSchedulingMetadata(instance operations.Instance) ([]byte, error) {
 		version = 1
 	}
 	encoded, _ := json.Marshal(schedulingMetadata{SchemaVersion: version, Repo: instance.Repo, Platform: instance.Platform,
-		Profile: instance.Profile, Route: instance.Route, Resources: instance.Resources, Demand: instance.Demand, Image: instance.Image})
+		Profile: instance.Profile, Route: instance.Route, Resources: instance.Resources, Demand: instance.Demand, Image: instance.Image, HelpsSet: instance.HelpsSet})
 	return encoded, nil
 }
 
@@ -355,7 +358,7 @@ func decodeSchedulingMetadata(encoded []byte, instance *operations.Instance) err
 		return fmt.Errorf("unsupported scheduling metadata version %d: %w", metadata.SchemaVersion, operations.ErrInvalid)
 	}
 	instance.Repo, instance.Platform, instance.Profile, instance.Route = metadata.Repo, metadata.Platform, metadata.Profile, metadata.Route
-	instance.Resources, instance.Demand, instance.Image = metadata.Resources, metadata.Demand, metadata.Image
+	instance.Resources, instance.Demand, instance.Image, instance.HelpsSet = metadata.Resources, metadata.Demand, metadata.Image, metadata.HelpsSet
 	if !instance.SchedulingMetadataValid() {
 		return operations.ErrInvalid
 	}

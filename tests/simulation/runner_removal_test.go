@@ -30,12 +30,18 @@ import (
 // before or after their effect, the controller crashes around any of them, and
 // the fleet's own evidence always says "idle", so only GitHub's answer protects
 // the job.
+//
+// Every second guest helps another node: its runner is in that node's set, its job
+// has no row here, and lifecycle.HelpingGuests ends it.
+
+const helpedSet = 12
 
 var errWorldCrash = errors.New("controller crashed")
 
 type removalWorld struct {
 	random *rand.Rand
 	faults bool
+	set    int // where the guest's runner belongs
 	// GitHub: the runners by name, the connected listener and the runner a job holds.
 	names  map[string]int64
 	nextID int64
@@ -95,11 +101,14 @@ func (w *removalWorld) AcquireJobs(context.Context, []int64) ([]int64, error) {
 	panic("no session in this world")
 }
 
-func (w *removalWorld) GenerateJitRunnerConfig(_ context.Context, setting *scaleset.RunnerScaleSetJitRunnerSetting, _ int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
+func (w *removalWorld) GenerateJitRunnerConfig(_ context.Context, setting *scaleset.RunnerScaleSetJitRunnerSetting, set int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
 	var config *scaleset.RunnerScaleSetJitRunnerConfig
 	err := w.around(func() error {
 		if w.names[setting.Name] != 0 {
 			return scaleset.RunnerExistsError
+		}
+		if set != w.set {
+			w.violation = fmt.Sprintf("a runner registered in set %d", set)
 		}
 		w.nextID++
 		w.names[setting.Name] = w.nextID
@@ -185,9 +194,12 @@ func (w *removalWorld) Bootstrap(_ context.Context, _ string, secret *githubscal
 
 // removalEvidence is the fleet's own record at its worst: the guest's demand
 // completed on another runner, and the start of this runner's job was lost.
-type removalEvidence struct{}
+type removalEvidence struct{ helps bool }
 
-func (removalEvidence) DemandRecord(context.Context, int64, int64) (operations.DemandRecord, error) {
+func (e removalEvidence) DemandRecord(context.Context, int64, int64) (operations.DemandRecord, error) {
+	if e.helps {
+		return operations.DemandRecord{}, operations.ErrNotFound
+	}
 	return operations.DemandRecord{Status: operations.DemandJobCompleted}, nil
 }
 func (removalEvidence) RunnerActiveJob(context.Context, int64, string) (bool, error) {
@@ -201,6 +213,14 @@ type removalRun struct {
 	id        string
 	provision lifecycle.ProvisionExecutor
 	drain     lifecycle.DrainExecutor
+	helpers   lifecycle.HelpingGuests
+}
+
+func (r removalRun) helps() bool { return r.world.set == helpedSet }
+
+// endHelper is what the controller's tick does about a helping guest.
+func (r removalRun) endHelper(context.Context, operations.Operation) error {
+	return r.helpers.End(context.Background(), time.Now().Add(time.Hour))
 }
 
 // attempt runs one operation attempt; a crash ends it exactly where it struck.
@@ -263,7 +283,9 @@ func (r removalRun) step() {
 			r.finishJob()
 		}
 	case 4:
-		if w.random.IntN(3) == 0 {
+		if r.helps() && !r.instance().State.Provisioning() {
+			r.attempt(r.endHelper, "end")
+		} else if w.random.IntN(3) == 0 {
 			r.planDrain([]int{operations.DrainPhaseEvent, operations.DrainPhaseStalledAssignment,
 				operations.DrainPhaseLingeringRunner}[w.random.IntN(3)])
 		}
@@ -276,8 +298,12 @@ func (r removalRun) step() {
 
 func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	t.Helper()
-	w := &removalWorld{random: rand.New(rand.NewPCG(seed, 115)), faults: true, names: map[string]int64{}, configured: map[int64]bool{}, nextID: 100,
+	w := &removalWorld{random: rand.New(rand.NewPCG(seed, 115)), faults: true, names: map[string]int64{}, configured: map[int64]bool{}, nextID: 100, set: 7,
 		power: domain.InstancePowerStopped}
+	helps := int64(0)
+	if seed%2 == 1 {
+		w.set, helps = helpedSet, helpedSet
+	}
 	set, err := githubscaleset.NewScaleSet(githubscaleset.ScaleSetConfig{Messages: w, JIT: w, Runners: w, ScaleSetID: 7})
 	if err != nil {
 		t.Fatal(err)
@@ -286,11 +312,11 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	id := fmt.Sprintf("trf-small-%d", seed)
 	if err := store.CreateInstance(context.Background(), operations.Instance{ID: id, Repo: "owner/repo", Platform: domain.PlatformLinux,
 		Profile: "small", Route: "linux-small", Resources: domain.Resources{CPU: 1, MemoryMB: 2048, Slots: 1},
-		Demand: domain.DemandKey{Repo: "owner/repo", RunID: 1, Attempt: 1, JobID: job}, State: operations.StatePlanned, Version: 1,
+		Demand: domain.DemandKey{Repo: "owner/repo", RunID: 1, Attempt: 1, JobID: job}, HelpsSet: helps, State: operations.StatePlanned, Version: 1,
 		Ownership: operations.Ownership{ControllerID: "controller", ResourceID: id, OperationID: "spawn-" + id}}); err != nil {
 		t.Fatal(err)
 	}
-	router := lifecycle.ControlRouter{State: store, Demand: removalEvidence{}, Sources: map[lifecycle.SourceKey]lifecycle.SourceBinding{
+	router := lifecycle.ControlRouter{State: store, Demand: removalEvidence{helps: helps != 0}, Sources: map[lifecycle.SourceKey]lifecycle.SourceBinding{
 		{Repo: "owner/repo", Profile: "small"}: {StoreKey: 1, Source: set}}}
 	immediately := func(time.Duration) <-chan time.Time {
 		ready := make(chan time.Time, 1)
@@ -300,7 +326,8 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	return removalRun{t: t, world: w, store: store, id: id,
 		provision: lifecycle.ProvisionExecutor{State: store, VM: w, Ready: w, Registration: router, Bootstrap: w,
 			Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}},
-		drain: lifecycle.DrainExecutor{State: store, VM: w, Control: router, After: immediately}}
+		drain:   lifecycle.DrainExecutor{State: store, VM: w, Control: router, After: immediately},
+		helpers: lifecycle.HelpingGuests{Store: store, Control: router, Report: func(string, string) {}}}
 }
 
 func TestNoGuestIsStoppedWhileAJobRunsOnIt(t *testing.T) {
@@ -338,7 +365,10 @@ func (r removalRun) run(seed uint64) (hadJob, drained int) {
 		}
 		if r.world.busy != 0 {
 			hadJob = 1
-			if r.instance().State.TearingDown() {
+			if guest := r.instance(); guest.State.TearingDown() {
+				if r.helps() && guest.DrainPhase != operations.DrainPhaseProvisionStalled {
+					r.t.Fatalf("seed %d, step %d: a helping guest drains under its job", seed, step)
+				}
 				drained = 1
 			}
 		}
@@ -350,7 +380,11 @@ func (r removalRun) run(seed uint64) (hadJob, drained int) {
 	r.finishJob()
 	for range 3 {
 		r.attempt(r.provision.Execute, lifecycle.OperationProvision)
-		r.planDrain(operations.DrainPhaseLingeringRunner)
+		if r.helps() {
+			r.attempt(r.endHelper, "end")
+		} else {
+			r.planDrain(operations.DrainPhaseLingeringRunner)
+		}
 		r.attempt(r.drain.Execute, lifecycle.OperationDrain)
 	}
 	if state := r.instance().State; state != operations.StateDeleted {

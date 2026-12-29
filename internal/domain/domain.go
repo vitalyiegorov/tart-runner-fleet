@@ -209,9 +209,12 @@ func (s InstanceState) CanTransitionTo(next InstanceState) bool {
 }
 
 type Instance struct {
-	ID            string
-	Repo          string
-	Demand        DemandKey
+	ID     string
+	Repo   string
+	Demand DemandKey
+	// HelpsSet is the scale set of another node that this guest's runner is
+	// registered in, zero for this node's own (ADR 0115).
+	HelpsSet      int64
 	Platform      Platform
 	Profile       ProfileID
 	Route         Route
@@ -409,8 +412,11 @@ func (i Instance) IncarnatesDemand() bool {
 // teardown chain has finished its job or never received one -- drain guards
 // prove its runner idle first (ADR 0074) -- so neither is a job GitHub still
 // assigns the set. Counting them advertised slots GitHub then filled on a node
-// that had none (issue #397).
-func (i Instance) HoldsAssignment() bool { return i.IncarnatesDemand() && !i.State.TearingDown() }
+// that had none (issue #397). A guest that helps another node holds a job of that
+// node's set.
+func (i Instance) HoldsAssignment() bool {
+	return i.IncarnatesDemand() && !i.State.TearingDown() && i.HelpsSet == 0
+}
 
 // TearingDown reports whether the instance state is one of the cleanup states:
 // it can never execute work again, and a durable drain operation is the actor

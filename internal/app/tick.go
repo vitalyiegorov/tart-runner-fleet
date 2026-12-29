@@ -45,6 +45,9 @@ type Engine struct {
 	// tick folds its plan into it; the inventory's StallHold gate reads it back on
 	// the next. A nil hold never holds.
 	StallHold *domain.StallHold
+	// EndHelpers drains the guests that finished helping another node (ADR 0115). Like
+	// the drains of completed runners it runs only in a mode that runs executors.
+	EndHelpers func(context.Context, time.Time) error
 }
 
 type TickResult struct {
@@ -219,6 +222,11 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 		completedDrains, err = coordinator.DrainCompletedRunners(ctx, e.Bindings)
 		if err != nil {
 			return TickResult{}, classifyTick(ReasonDemandUnreadable, err)
+		}
+		if e.EndHelpers != nil {
+			if err := e.EndHelpers(ctx, now); err != nil {
+				return TickResult{}, classifyTick(ReasonPlanCommitFailed, err)
+			}
 		}
 	}
 	instances, host := e.Inventory.Observe(ctx)

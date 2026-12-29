@@ -1,0 +1,63 @@
+package lifecycle
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
+)
+
+// helperSettles is how long a guest's runner has to connect and take the job
+// before GitHub is asked to remove it. A waiting job reaches a new runner in
+// seconds (measured, ADR 0115).
+const helperSettles = time.Minute
+
+type HelpingGuestStore interface {
+	LiveInstances(context.Context) ([]operations.Instance, error)
+	Advance(context.Context, StateChange) (operations.Instance, error)
+	DrainIdleRunner(context.Context, operations.Instance) error
+}
+
+// HelpingGuests ends the guests that run jobs of another node's scale set. That
+// node hears when such a job starts and ends, and this one does not, so it asks
+// GitHub to remove the runner: GitHub refuses while a job holds it (ADR 0115).
+type HelpingGuests struct {
+	Store   HelpingGuestStore
+	Control interface {
+		Deregister(context.Context, operations.Instance) error
+	}
+	// Report names a component's failure: GitHub neither removed a runner nor called
+	// it busy.
+	Report func(component, reason string)
+}
+
+// End asks about every guest that had time to take a job. Nothing is written before
+// GitHub answered, so a crash or a failed write only means that it is asked again.
+func (h HelpingGuests) End(ctx context.Context, now time.Time) error {
+	guests, err := h.Store.LiveInstances(ctx)
+	if err != nil {
+		return err
+	}
+	for _, guest := range guests {
+		waits := guest.State == operations.StateAssigned
+		if guest.HelpsSet == 0 || (!waits && guest.State != operations.StateRunning) || now.Sub(guest.UpdatedAt) < helperSettles {
+			continue
+		}
+		var err error
+		switch reason := githubscaleset.RunnerFailureDetail(h.Control.Deregister(ctx, guest)); {
+		case reason == "":
+			err = h.Store.DrainIdleRunner(ctx, guest)
+		case reason != githubscaleset.ReasonRunnerBusy:
+			h.Report("helping-guest", reason)
+		case waits:
+			_, err = h.Store.Advance(ctx, StateChange{InstanceID: guest.ID, ExpectedState: guest.State,
+				ExpectedVersion: guest.Version, NextState: operations.StateRunning})
+		}
+		if err != nil && !errors.Is(err, operations.ErrConflict) { // it moved meanwhile
+			return err
+		}
+	}
+	return nil
+}

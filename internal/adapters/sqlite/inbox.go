@@ -482,10 +482,16 @@ func (s *Store) drainDeadRunner(ctx context.Context, runner string) error {
 	}
 	switch instance.State {
 	case operations.StateOnlineIdle, operations.StateAssigned: // one that runs a job is not dead
-		return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseStalledAssignment, nil)
+		return s.DrainIdleRunner(ctx, instance)
 	default:
 		return nil
 	}
+}
+
+// DrainIdleRunner drains a guest whose runner has no job, on evidence other than its
+// own demand's row. The drain still ends only with GitHub's removal of the runner.
+func (s *Store) DrainIdleRunner(ctx context.Context, instance operations.Instance) error {
+	return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseStalledAssignment, nil)
 }
 
 // alignRunnerDemand reconciles the reservation used to provision a JIT runner

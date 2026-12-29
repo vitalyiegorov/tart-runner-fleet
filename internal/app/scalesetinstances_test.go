@@ -27,6 +27,8 @@ func TestScaleSetInstancesAttributesEachInstanceToTheSetThatServesIt(t *testing.
 		{ID: "trf-2", Repo: "vitalyiegorov/budgie", Profile: "maestro", State: domain.InstanceOnlineIdle},
 		// A terminal instance holds nothing and serves nobody.
 		{ID: "trf-3", Repo: "vitalyiegorov/pony", Profile: "maestro", State: domain.InstanceDeleted},
+		// This runner is registered in another node's set (ADR 0115).
+		{ID: "trf-4", Repo: "vitalyiegorov/pony", Profile: "maestro", State: domain.InstanceRunning, HelpsSet: 12},
 	}, observed)
 
 	rows := ScaleSetInstances(bindings, instances)
