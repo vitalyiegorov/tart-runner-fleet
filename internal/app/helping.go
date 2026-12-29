@@ -56,8 +56,6 @@ type helpCandidate struct {
 	own    Binding
 }
 
-func (c helpCandidate) target() helpTarget { return helpTarget{c.demand.Key, c.demand.HelpsSet} }
-
 type helpSurvey struct {
 	until      time.Time
 	candidates []helpCandidate
@@ -257,8 +255,11 @@ func (h *Helping) due(now time.Time, instances []domain.Instance) []helpCandidat
 	}
 	var due []helpCandidate
 	for _, survey := range h.scopes {
+		if !now.Before(survey.until) {
+			continue
+		}
 		for _, candidate := range survey.candidates {
-			target := candidate.target()
+			target := helpTarget{candidate.demand.Key, candidate.demand.HelpsSet}
 			_, recent := h.started[target]
 			// Two scopes may number their sets alike, and a repository is in one of them.
 			expected := 0
@@ -267,7 +268,7 @@ func (h *Helping) due(now time.Time, instances []domain.Instance) []helpCandidat
 					expected++
 				}
 			}
-			if now.Before(survey.until) && survey.waiting[target.set] > expected && !recent {
+			if survey.waiting[target.set] > expected && !recent {
 				due = append(due, candidate)
 			}
 		}

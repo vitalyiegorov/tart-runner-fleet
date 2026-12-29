@@ -294,7 +294,6 @@ func (f *fakeYieldSource) Resume(context.Context) error {
 }
 
 func (f *fakeYieldSource) Suspended() bool { return f.suspended }
-func (f *fakeYieldSource) Connected() bool { return !f.suspended }
 
 func TestSessionYieldControllerSuspendsEveryBindingAndRejoinsThemAll(t *testing.T) {
 	start := time.Date(2026, 8, 27, 12, 0, 0, 0, time.UTC)

@@ -202,7 +202,6 @@ type yieldableSource interface {
 	Suspend(context.Context) error
 	Resume(context.Context) error
 	Suspended() bool
-	Connected() bool
 }
 
 // sessionYieldController turns the policy's decision into the sessions this node

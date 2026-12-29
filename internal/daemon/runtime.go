@@ -1023,7 +1023,8 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					version: opts.Version, interval: auditInterval, health: health, now: d.now}
 				ingesters = append(ingesters, recoveryAuditor)
 				help = &app.Helping{Admitting: advertiser.Admitting, Connected: func(binding app.Binding) bool {
-					return memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].Connected()
+					source, ok := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(interface{ Connected() bool })
+					return ok && source.Connected()
 				}}
 			}
 		}
@@ -2259,7 +2260,7 @@ func (r *restQueueIngester) survey(ctx context.Context, jobs *githubscaleset.Sna
 	sets := slices.DeleteFunc(r.auditedAssignments(now), func(set app.ScaleSetAssignment) bool { return set.Scope != scope })
 	err := r.help.Survey(ctx, r.coordinator, scope, app.HelpInput{Bindings: r.bindings, Sets: sets, Jobs: jobs,
 		Until: now.Add(2 * r.interval), ScaleSet: r.peerSet})
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && r.reporter != nil {
 		r.reporter.report("helping-guest", reasonPeerSurveyFailed)
 	}
 }
