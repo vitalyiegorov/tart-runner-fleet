@@ -53,7 +53,11 @@ func TestLostJobsAreTheOnesGitHubStoppedWaitingFor(t *testing.T) {
 	if asked != "/repos/acme/app/actions/runs/42/jobs?filter=all" {
 		t.Fatalf("asked %s", asked)
 	}
-	waited = `,{"runner_name":null,"conclusion":"cancelled","created_at":"2026-12-27T12:33:22Z","completed_at":"2026-12-28T12:33:21Z","steps":[]}`
+	waited = `,{"runner_name":null,"conclusion":null,"completed_at":null,"steps":[]}`
+	if lost, err := observer.LostJobs(context.Background(), Repository{Owner: "acme", Name: "app"}, 42); err != nil || lost[""] != (RunnerJob{}) {
+		t.Fatalf("a job that still waits beside a cancelled one: %v, %v", lost, err)
+	}
+	waited += `,{"runner_name":null,"conclusion":"cancelled","created_at":"2026-12-27T12:33:22Z","completed_at":"2026-12-28T12:33:21Z","steps":[]}`
 	if lost, err := observer.LostJobs(context.Background(), Repository{Owner: "acme", Name: "app"}, 42); err != nil || lost[""].GaveUp.IsZero() {
 		t.Fatalf("a job that waited for a day: %v, %v", lost, err)
 	}

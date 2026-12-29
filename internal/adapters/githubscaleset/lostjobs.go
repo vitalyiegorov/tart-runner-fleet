@@ -67,6 +67,13 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			if job.Conclusion == "skipped" {
 				continue
 			}
+			end, known := jobs[job.RunnerName]
+			if job.CompletedAt.IsZero() {
+				if end.GaveUp.IsZero() {
+					jobs[job.RunnerName] = RunnerJob{}
+				}
+				continue
+			}
 			silent, last := false, time.Time{}
 			for _, step := range job.Steps {
 				silent = silent || step.CompletedAt.IsZero() || step.CompletedAt.After(job.CompletedAt.Add(time.Minute))
@@ -78,9 +85,9 @@ func (o *Observer) LostJobs(ctx context.Context, repo Repository, runID int64) (
 			if job.RunnerName == "" {
 				silent = job.CompletedAt.Sub(job.CreatedAt) >= operations.QueuedJobLimit
 			}
-			if silent && !job.CompletedAt.IsZero() {
+			if silent {
 				jobs[job.RunnerName] = RunnerJob{Conclusion: job.Conclusion, GaveUp: job.CompletedAt}
-			} else if _, known := jobs[job.RunnerName]; !known {
+			} else if !known {
 				jobs[job.RunnerName] = RunnerJob{Conclusion: job.Conclusion}
 			}
 		}

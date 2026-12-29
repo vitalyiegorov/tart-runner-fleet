@@ -126,12 +126,16 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 		}
 		end, named := runs[run][job.Instance]
+		checked := end.Conclusion != ""
+		if job.Instance == "" { // such jobs share one entry, and one that failed did have a runner
+			checked = checked && (job.Result == "canceled" || job.Result == "unknown" && !end.GaveUp.IsZero())
+		} else if !named { // a canceled job can end before GitHub names its runner
+			checked = runs[run] != nil && job.Result == "canceled"
+		}
 		switch {
-		case runs[run] == nil, named && end.Conclusion == "", !named && job.Instance == "",
-			// A canceled job may end before GitHub names its runner, any other may not.
-			job.Result != "canceled" && end.GaveUp.IsZero() && (!named || job.Instance == ""):
+		case !checked:
 			report.Unchecked++
-		case end.GaveUp.After(failed.Since):
+		case !end.GaveUp.IsZero(): // perhaps before the window, if the node was offline
 			job.EndedAt = end.GaveUp
 			// A drain that began after GitHub gave up is not what lost the job.
 			entry := lostJob{FailedJob: job, Cause: "runner_silent", FleetCaused: true}
