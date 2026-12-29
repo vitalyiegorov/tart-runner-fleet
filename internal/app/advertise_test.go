@@ -68,6 +68,8 @@ func TestAdvertisedCapacityOnlyLowersAndNeverBelowWhatIsHeld(t *testing.T) {
 		{"a node with one slot left keeps the old offer", 4, ScaleSetHeadroom{Fit: 1, NodeFit: 1}, true, 1},
 		{"the bid stays under the configured ceiling", 1, ScaleSetHeadroom{Fit: 1, NodeFit: 6}, true, 1},
 		{"a gated set suppresses the bid", 4, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 3, Gated: true}, true, 1},
+		{"a job on another node leaves the capacity free", 1, ScaleSetHeadroom{Held: 1, Placed: 1, Elsewhere: 1, Fit: 1, NodeFit: 1}, true, 2},
+		{"a gated node offers nothing beside it", 1, ScaleSetHeadroom{Held: 1, Placed: 1, Elsewhere: 1, Fit: 1, NodeFit: 1, Gated: true}, true, 1},
 		{"a stranded set suppresses the bid", 4, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 3, Stranded: true}, true, 2},
 	}
 	for _, tc := range cases {

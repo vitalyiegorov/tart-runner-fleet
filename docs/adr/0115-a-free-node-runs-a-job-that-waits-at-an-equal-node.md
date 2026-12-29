@@ -125,11 +125,12 @@ next job (5) or is removed at the first question.
    nothing started it again. After a real cancel by a user the REST absence expiry retires the row; until then it
    can cost a surplus guest.
 4. Jobs that run elsewhere stay in `Held` while their row says started, also after the statistics are 2 minutes old. Otherwise an
-   owner with room would offer no free slot.
+   owner with room would offer no free slot. They take no room here, so they come on top of the set's configured capacity.
 5. `lost-jobs` reads "not ended yet" from GitHub as running, for a runner that has no instance here.
 6. Orphan requeue (ADR 0099) waits until `assigned=0` has stood longer than the 5 minutes of (7), so it never cancels a job that
-   GitHub is taking back. Until then the zero counts as unknown, like a stale reading. The audit keeps that time, and an audit
-   that failed starts it again.
+   GitHub is taking back. The zero must have stood since a reading from after the job came: while the job waited in the
+   set, the set read one. Until then the zero counts as unknown, like a stale reading. The audit keeps the readings, and one that
+   failed starts them again.
 
 ### What stays the same
 

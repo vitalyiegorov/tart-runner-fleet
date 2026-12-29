@@ -33,18 +33,20 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 		failed   bool
 		unread   bool // the job list failed, so nobody asked for the audit
 		usable   bool
+		since    time.Duration // of the reading the zero stands since
 	}{
 		{name: "first zero", after: 0},
 		{name: "zero for five minutes", after: 5 * time.Minute},
 		{name: "zero for longer", after: 6 * time.Minute, usable: true},
 		{name: "work counts at once", after: 7 * time.Minute, assigned: 1, usable: true},
-		{name: "zero again", after: 8 * time.Minute},
-		{name: "stood again", after: 14 * time.Minute, usable: true},
+		{name: "zero again", after: 8 * time.Minute, since: 8 * time.Minute},
+		{name: "stood again", after: 14 * time.Minute, usable: true, since: 8 * time.Minute},
 		{name: "work that nobody read", after: 15 * time.Minute, assigned: 1, unread: true},
-		{name: "zero after it", after: 16 * time.Minute},
-		{name: "stood after it", after: 22 * time.Minute, usable: true},
-		{name: "an audit that failed", after: 23 * time.Minute, failed: true, unread: true},
-		{name: "zero after the gap", after: 29 * time.Minute},
+		{name: "zero after it", after: 16 * time.Minute, since: 16 * time.Minute},
+		{name: "stood after it", after: 22 * time.Minute, usable: true, since: 16 * time.Minute},
+		{name: "since the latest that is old enough", after: 28 * time.Minute, usable: true, since: 22 * time.Minute},
+		{name: "an audit that failed", after: 29 * time.Minute, failed: true, unread: true},
+		{name: "zero after the gap", after: 35 * time.Minute, since: 35 * time.Minute},
 	} {
 		now = start.Add(step.after)
 		client.listErr = nil
@@ -62,6 +64,9 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 		rows := ingester.auditedAssignments(now)
 		if len(rows) != 1 || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
 			t.Fatalf("%s: %+v", step.name, rows)
+		}
+		if step.assigned == 0 && !rows[0].UnassignedSince.Equal(start.Add(step.since)) {
+			t.Fatalf("%s: a zero since %s", step.name, rows[0].UnassignedSince)
 		}
 	}
 	if rows := ingester.auditedAssignments(start.Add(2 * time.Hour)); rows != nil {

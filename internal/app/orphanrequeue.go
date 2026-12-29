@@ -105,9 +105,8 @@ func (r OrphanRecovery) Reconcile(ctx context.Context, c DemandCoordinator, bind
 		}
 		rows := append([]ScaleSetAssignment(nil), c.AuditedAssignments...)
 		now := c.now()
-		crossedAt := job.CreatedAt.Add(threshold)
 		for i := range rows {
-			rows[i].Fresh = rows[i].freshForRecovery(now, crossedAt, r.AuditMaxAge)
+			rows[i].Fresh = rows[i].freshForRecovery(now, job.CreatedAt, threshold, r.AuditMaxAge)
 		}
 		if reason := orphanOwner(rows, bindings, snapshot, job, now.Sub(job.CreatedAt), threshold, r.Config.Cooldown()); reason != "" {
 			findings = append(findings, fmt.Sprintf("orphan requeue %s run %d: %s", repo, job.RunID, reason))
@@ -205,7 +204,7 @@ func orphanOwner(rows []ScaleSetAssignment, bindings []Binding, snapshot GitHubQ
 			if !strings.EqualFold(row.Scope, bindings[0].Scope) || (!containsFold(job.Labels, row.Name) && !advertisesEveryRoutingLabel(row.Labels, job.Labels) && !localAuditMatch(row, bindings, job)) {
 				continue
 			}
-			if !row.Fresh {
+			if !row.speaksFor(job.CreatedAt) {
 				return "awaiting fresh audit"
 			}
 			if row.Assigned != 0 {

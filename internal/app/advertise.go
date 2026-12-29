@@ -40,6 +40,9 @@ type ScaleSetHeadroom struct {
 	// another one that helps (ADR 0115). Held beyond it is work waiting for one,
 	// which is what the standing offer of one (issue #422) may never exceed.
 	Placed int
+	// Elsewhere is the part of Placed on other nodes. It takes no room here, so it
+	// does not use up the configured capacity either.
+	Elsewhere int
 	// Gated is the node's own guardrails refusing admission for host pressure
 	// (hostHealthy is false): memory, swap, CPU, disk or inode. An update drain
 	// is not a gate. A stalled-assignment hold is (ADR 0105): its guests are not
@@ -116,7 +119,7 @@ func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) i
 			offered = max(offered, max(0, headroom.Placed)+1+bid)
 		}
 	}
-	return max(0, min(configured, offered))
+	return max(0, min(configured+headroom.Elsewhere, offered))
 }
 
 // ResidualAdvertisement carries the scheduler's latest view of the node's
@@ -275,21 +278,22 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 		if err != nil {
 			continue
 		}
-		placed, err := c.startedElsewhere(ctx, binding, in.Instances.Value)
+		elsewhere, err := c.startedElsewhere(ctx, binding, in.Instances.Value)
 		if err != nil {
 			continue
 		}
+		placed := elsewhere
 		for _, instance := range in.Instances.Value {
 			if instance.HoldsAssignment() && instance.Profile == binding.Profile.ID && binding.accepts(instance.Repo) {
 				placed++
 			}
 		}
 		local := held[binding.durableKey()] + placed
-		row := ScaleSetHeadroom{StoreKey: binding.durableKey(), Held: max(local, broker), Placed: placed,
+		row := ScaleSetHeadroom{StoreKey: binding.durableKey(), Held: max(local, broker), Placed: placed, Elsewhere: elsewhere,
 			Gated: gated, Stranded: !scheduler.FitsOnceLinuxDrains(in, binding.Profile.ID)}
 		room := math.MaxInt
 		if binding.Capacity > 0 {
-			room = max(0, binding.Capacity-row.Held)
+			room = max(0, binding.Capacity+elsewhere-row.Held)
 		}
 		rows = append(rows, row)
 		claims = append(claims, scheduler.Claim{Profile: binding.Profile.ID, Room: room,

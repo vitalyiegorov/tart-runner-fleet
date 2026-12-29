@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1917,8 +1918,8 @@ type parkedScaleSetAuditor struct {
 	// registered, no instance here". A reading shorter than the node's boot
 	// timeout is an ordinary boot; one longer than it is issue #336.
 	holding map[scalesetaudit.Key]time.Time
-	// unassigned is how long each set has read no assigned job (see takeBack).
-	unassigned map[scalesetaudit.Key]time.Time
+	// unassigned is each set's unbroken run of readings with no assigned job.
+	unassigned map[scalesetaudit.Key][]time.Time
 }
 
 func (a *parkedScaleSetAuditor) Ingest(ctx context.Context) error {
@@ -1978,8 +1979,8 @@ func (a *parkedScaleSetAuditor) audit(ctx context.Context, now time.Time) error 
 	// The clock each bound reading persists against is folded AFTER the audit, so
 	// this run is judged against what the previous one saw and a first sighting
 	// can never be a finding.
-	a.holding = scalesetaudit.Track(a.holding, result, now, scalesetaudit.ScaleSet.Starving)
-	a.unassigned = scalesetaudit.Track(a.unassigned, result, now, scalesetaudit.ScaleSet.Unassigned)
+	a.holding = scalesetaudit.Track(a.holding, result, now)
+	a.unassigned = trackUnassigned(a.unassigned, result, now)
 	// Both halves of one audit are published together, and neither failure hides
 	// the other: a node that could publish its parked rows and not its findings
 	// would read healthier than it is.
@@ -2059,14 +2060,17 @@ func strandedScaleSetMetrics(result scalesetaudit.Result) []telemetry.StrandedSc
 }
 
 // scaleSetMetrics retains either the full audit or its parked subset.
-func scaleSetMetrics(result scalesetaudit.Result, unassigned map[scalesetaudit.Key]time.Time, parkedOnly bool) []telemetry.ParkedScaleSetMetric {
+func scaleSetMetrics(result scalesetaudit.Result, unassigned map[scalesetaudit.Key][]time.Time, parkedOnly bool) []telemetry.ParkedScaleSetMetric {
 	rows := make([]telemetry.ParkedScaleSetMetric, 0, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
 		if parkedOnly && set.State != scalesetaudit.Parked {
 			continue
 		}
-		rows = append(rows, telemetry.ParkedScaleSetMetric{Scope: set.Scope, ScaleSetID: set.ID, Name: set.Name, Labels: append([]string(nil), set.Labels...), Assigned: set.Assigned, Busy: set.Busy, Registered: set.Registered, ObservedAt: set.ObservedAt,
-			UnassignedSince: unassigned[scalesetaudit.Key{Scope: set.Scope, ID: set.ID}]})
+		var since time.Time
+		if readings := unassigned[scalesetaudit.Key{Scope: set.Scope, ID: set.ID}]; len(readings) > 0 {
+			since = readings[0]
+		}
+		rows = append(rows, telemetry.ParkedScaleSetMetric{Scope: set.Scope, ScaleSetID: set.ID, Name: set.Name, Labels: append([]string(nil), set.Labels...), Assigned: set.Assigned, Busy: set.Busy, Registered: set.Registered, ObservedAt: set.ObservedAt, UnassignedSince: since})
 	}
 	return rows
 }
@@ -2277,6 +2281,25 @@ func (r *restQueueIngester) auditFreshness(now time.Time) func(time.Time) bool {
 // about to hand the job out again (measured, ADR 0115).
 const takeBack = 5 * time.Minute
 
+// trackUnassigned adds one audit to each set's unbroken run of zeros. The run's
+// first entry is the latest reading that is older than takeBack, or the first one
+// of a run that is not. Older ones say nothing more, so they go.
+func trackUnassigned(previous map[scalesetaudit.Key][]time.Time, result scalesetaudit.Result, now time.Time) map[scalesetaudit.Key][]time.Time {
+	tracked := make(map[scalesetaudit.Key][]time.Time, len(result.ScaleSets))
+	for _, set := range result.ScaleSets {
+		if set.Assigned > 0 {
+			continue
+		}
+		key := scalesetaudit.Key{Scope: set.Scope, ID: set.ID}
+		readings := append(slices.Clone(previous[key]), now)
+		for len(readings) > 1 && now.Sub(readings[1]) > takeBack {
+			readings = readings[1:]
+		}
+		tracked[key] = readings
+	}
+	return tracked
+}
+
 // auditedAssignments reads the audit. A zero counts only once it has stood longer
 // than takeBack, so that no recovery cancels a job GitHub is taking back; until
 // then the reading is as unknown as a stale one.
@@ -2292,7 +2315,7 @@ func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssi
 	var rows []app.ScaleSetAssignment
 	for _, row := range snapshot.AuditedScaleSets {
 		known := row.Assigned > 0 || (!row.UnassignedSince.IsZero() && row.ObservedAt.Sub(row.UnassignedSince) > takeBack)
-		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, ObservedAt: row.ObservedAt, Fresh: known && fresh(row.ObservedAt)})
+		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, UnassignedSince: row.UnassignedSince, ObservedAt: row.ObservedAt, Fresh: known && fresh(row.ObservedAt)})
 	}
 	return rows
 }

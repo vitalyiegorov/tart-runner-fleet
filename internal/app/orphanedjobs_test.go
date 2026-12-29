@@ -17,7 +17,7 @@ import (
 func TestIssue520UnassignedJobSurvivesRejoinAsADoctorFinding(t *testing.T) {
 	store := newShardedDemandStore()
 	store.statistics[1] = freshStatistics(0, 0, 0)
-	c := DemandCoordinator{Store: store, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}}, Now: func() time.Time { return restShareEpoch }}
+	c := DemandCoordinator{Store: store, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}, Now: func() time.Time { return restShareEpoch }}
 	snapshot := fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{restJob(42, 78*time.Minute)}}
 	statistics := store.statistics[1]
 	statistics.ObservedAt = restShareEpoch.Add(-30 * time.Minute)
@@ -45,7 +45,7 @@ func TestUndeliveredJobsRequireFreshZeroCountersAndNoDemand(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			store := newShardedDemandStore()
 			store.statistics[1] = freshStatistics(0, 0, 0)
-			c := DemandCoordinator{Store: store, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}}, Now: func() time.Time { return restShareEpoch }}
+			c := DemandCoordinator{Store: store, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}, Now: func() time.Time { return restShareEpoch }}
 			job := restJob(42, 78*time.Minute)
 			binding := sharedLabelBinding(1)
 			slo := 10 * time.Minute
@@ -97,7 +97,7 @@ func TestUndeliveredJobsAuditDependsOnEachJobsLabels(t *testing.T) {
 	second := restJob(43, 78*time.Minute)
 	first.Labels = []string{"self-hosted", "macos-maestro", "special"}
 	c := DemandCoordinator{Store: store, Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{
-		{Scope: "sudoku-repo", ID: 1, Fresh: true}, {Scope: "sudoku-repo", ID: 2, Name: "sibling", Labels: second.Labels, Assigned: 1, Fresh: true},
+		{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}, {Scope: "sudoku-repo", ID: 2, Name: "sibling", Labels: second.Labels, Assigned: 1, Fresh: true},
 	}}
 	findings, err := c.UndeliveredJobs(context.Background(), []Binding{binding}, fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{first, second}}, time.Minute)
 	if err != nil || len(findings) != 1 || !strings.Contains(findings[0], "job 42") {
@@ -113,7 +113,7 @@ func TestOrphanAuditFreshAssignmentOutranksAStaleRow(t *testing.T) {
 	job := restJob(42, 78*time.Minute)
 	stale := ScaleSetAssignment{Scope: "sudoku-repo", ID: 2, Name: "sibling", Labels: job.Labels}
 	assigned := ScaleSetAssignment{Scope: "sudoku-repo", ID: 1, Assigned: 1, Fresh: true}
-	idle := ScaleSetAssignment{Scope: "sudoku-repo", ID: 1, Fresh: true}
+	idle := ScaleSetAssignment{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}
 	for name, test := range map[string]struct {
 		rows      []ScaleSetAssignment
 		wantAudit bool

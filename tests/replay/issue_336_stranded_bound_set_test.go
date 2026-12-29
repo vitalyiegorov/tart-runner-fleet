@@ -156,7 +156,7 @@ func TestIssue336StrandedBoundSetsAreFoundBesideTheirBusySiblings(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		holding = scalesetaudit.Track(holding, result, at, scalesetaudit.ScaleSet.Starving)
+		holding = scalesetaudit.Track(holding, result, at)
 		return result
 	}
 

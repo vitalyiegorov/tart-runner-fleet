@@ -80,7 +80,7 @@ func TestIssue520RESTIngestPublishesDoctorFindingWithoutDemand(t *testing.T) {
 				return now
 			}}
 			stood := now.Add(-time.Hour)
-			auditor.unassigned = map[scalesetaudit.Key]time.Time{{Scope: "suuudokuuu", ID: 1}: stood, {Scope: "suuudokuuu", ID: 20}: stood}
+			auditor.unassigned = map[scalesetaudit.Key][]time.Time{{Scope: "suuudokuuu", ID: 1}: {stood}, {Scope: "suuudokuuu", ID: 20}: {stood}}
 			if err := auditor.Ingest(ctx); err != nil {
 				t.Fatal(err)
 			}

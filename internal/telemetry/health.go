@@ -156,8 +156,8 @@ type ParkedScaleSetMetric struct {
 	// one is a sibling's traffic, not a stranding.
 	Registered int
 	ObservedAt time.Time
-	// UnassignedSince is when the set's unbroken run of readings with no assigned
-	// job began; zero while it holds one.
+	// UnassignedSince is an earlier reading since which every audit saw no assigned
+	// job; zero while the set holds one.
 	UnassignedSince time.Time
 }
 
