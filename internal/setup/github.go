@@ -53,7 +53,7 @@ type registration struct {
 
 var page = template.Must(template.New("").Parse(`<!DOCTYPE html><meta charset="utf-8"><title>Unyoke setup</title>
 <form method="post" action="{{.Action}}"><input type="hidden" name="manifest" value="{{.Manifest}}">
-<p>GitHub will ask you to create the App this Mac signs in with. <button>Continue to GitHub</button></p></form>
+<p>GitHub will ask you to create the App this machine signs in with. <button>Continue to GitHub</button></p></form>
 <script>document.forms[0].submit()</script>
 `))
 
@@ -70,7 +70,7 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 	home := "http://" + listener.Addr().String()
 	manifest, _ := json.Marshal(map[string]any{
 		"name": r.Node, "url": "https://github.com/" + repositoryName, "redirect_url": home + "/created", "public": false,
-		"description":         "Lets one Mac run GitHub Actions jobs for " + r.Scope,
+		"description":         "Lets one machine run GitHub Actions jobs for " + r.Scope,
 		"default_permissions": permissions(r.organization()),
 	}) // strings and a boolean always encode
 	owner, _, _ := strings.Cut(r.Scope, "/")
@@ -127,6 +127,10 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 		_ = server.Shutdown(closing)
 	}()
 	s.browse(ctx, "Create the App in the browser window that opens", home+"/")
+	if s.Remote != "" {
+		_, port, _ := net.SplitHostPort(listener.Addr().String())
+		s.say("If your browser is on another computer, run this there first, and open the address on it:\n  ssh -N -L %[1]s:127.0.0.1:%[1]s %[2]s\n", port, s.Remote)
+	}
 	select {
 	case <-ctx.Done():
 		return registration{}, fmt.Errorf("the App was not created: %w", ctx.Err())
@@ -147,7 +151,9 @@ func (s Setup) apps(r record) string {
 // browse opens a page, and names it for the operator whose browser did not.
 func (s Setup) browse(ctx context.Context, what, address string) {
 	s.say("\n%s:\n  %s\n", what, address)
-	_, _ = s.Command.Run(ctx, "open", address)
+	if open := s.platform.browser; len(open) > 0 {
+		_, _ = s.Command.Run(ctx, open[0], append(open[1:len(open):len(open)], address)...)
+	}
 }
 
 // call makes one API request. A status that is not a success is an error, and no
@@ -279,7 +285,7 @@ func (s Setup) repositories(ctx context.Context, r record, place installation, k
 	}
 	// Every poll asks GitHub about each repository in turn.
 	if len(all) > maxRepositories {
-		return nil, fmt.Errorf("the App can see %d repositories and one Mac serves up to %d; choose \"Only select repositories\": %s",
+		return nil, fmt.Errorf("the App can see %d repositories and one machine serves up to %d; choose \"Only select repositories\": %s",
 			len(all), maxRepositories, settings)
 	}
 	return all, nil

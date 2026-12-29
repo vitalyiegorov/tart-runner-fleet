@@ -1,0 +1,34 @@
+# The runner image that `fleet image build` and `fleet setup` make on a Linux node
+# (ADR 0114): Ubuntu 24.04, the tools of runner-tools.txt, GitHub's runner and the
+# release's own guest helper. Every input is pinned by digest or SHA-256, except the
+# Ubuntu packages, which apt verifies and which are the current ones on purpose.
+ARG BASE
+FROM ${BASE}
+ARG RUNNER_VERSION RUNNER_SHA256
+
+COPY --chmod=0644 runner-tools.txt install-runner-tools.sh /usr/local/libexec/trf-runner-tools/
+RUN set -eu; \
+    cd /usr/local/libexec/trf-runner-tools; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates; \
+    sh install-runner-tools.sh < runner-tools.txt; \
+    if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu 2>/dev/null; fi; \
+    useradd --create-home --uid 1000 --shell /bin/bash runner; \
+    echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner; \
+    chmod 0440 /etc/sudoers.d/runner; \
+    install -d -o runner -g runner /home/runner/actions-runner; \
+    cd /home/runner/actions-runner; \
+    curl -fsSL --retry 3 -o /tmp/runner.tar.gz \
+      "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"; \
+    echo "$RUNNER_SHA256  /tmp/runner.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/runner.tar.gz --no-same-owner; \
+    ./bin/installdependencies.sh; \
+    chown -R runner:runner .; \
+    test "$(runuser -u runner -- ./bin/Runner.Listener --version)" = "$RUNNER_VERSION"; \
+    rm -rf /tmp/runner.tar.gz /var/lib/apt/lists/*
+
+COPY --chmod=0755 tart-runner-fleet-bootstrap /usr/local/libexec/tart-runner-fleet-bootstrap
+ENV HOME=/home/runner LANG=C.UTF-8 LC_ALL=C.UTF-8
+USER runner
+WORKDIR /home/runner
+CMD ["sleep", "infinity"]

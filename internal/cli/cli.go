@@ -22,7 +22,6 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/credentials"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/hostpaths"
-	"github.com/vitalyiegorov/tart-runner-fleet/internal/imagebuild"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/provision"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
@@ -78,7 +77,7 @@ type dependencies struct {
 	// and delete, never create (issue #475).
 	openRetire  func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error)
 	writeConfig func(string, config.Config) error
-	buildImage  func(context.Context, imagebuild.Request, io.Writer) error
+	image       imageKind
 	setup       func(io.Writer, autoupdate.Command, string) (setup.Setup, error)
 	command     autoupdate.Command
 	version     string
@@ -154,7 +153,7 @@ func defaultDependencies() dependencies {
 			return githubscaleset.NewRetirer(cfg)
 		},
 		writeConfig: atomicWriteConfig,
-		buildImage:  buildImage,
+		image:       imageFor(runtime.GOOS),
 		setup: func(out io.Writer, command autoupdate.Command, version string) (setup.Setup, error) {
 			return setup.ForThisHost(os.Stdin, out, command, version)
 		},

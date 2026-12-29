@@ -22,10 +22,7 @@ import (
 // ForThisHost is a build with the pinned inputs, this machine's Tart and the guest
 // helper of the release this executable belongs to.
 func ForThisHost(out io.Writer) (Builder, error) {
-	executable, err := os.Executable()
-	if err == nil {
-		executable, err = filepath.EvalSymlinks(executable)
-	}
+	directory, err := releaseDirectory()
 	if err != nil {
 		return Builder{}, err
 	}
@@ -43,10 +40,19 @@ func ForThisHost(out io.Writer) (Builder, error) {
 				return freeBytes(home, defaultImage.cachePath(own), defaultImage.partialPath(own))
 			},
 		},
-		Tart: "tart", TartHome: home, ReleaseDir: filepath.Dir(executable),
+		Tart: "tart", TartHome: home, ReleaseDir: directory,
 		Client: &http.Client{Timeout: 30 * time.Minute}, Out: out,
 		image: defaultImage, settle: 3 * time.Minute, bootTimeout: 10 * time.Minute, haltTimeout: 5 * time.Minute, poll: 2 * time.Second,
 	}, nil
+}
+
+// releaseDirectory is where the release this executable belongs to was unpacked.
+func releaseDirectory() (string, error) {
+	executable, err := os.Executable()
+	if err == nil {
+		executable, err = filepath.EvalSymlinks(executable)
+	}
+	return filepath.Dir(executable), err
 }
 
 func tartVersion(ctx context.Context) (string, error) {

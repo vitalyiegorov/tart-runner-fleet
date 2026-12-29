@@ -1,6 +1,7 @@
-// Package imagebuild makes one macOS base image for a node's runners (ADR 0109).
+// Package imagebuild makes the image a node's runners start from: a macOS VM with Tart on
+// a Mac (ADR 0109), and a container image with Podman on Linux (ADR 0114, linux.go).
 //
-// All work happens in a Tart home of its own inside the operator's. Everything there
+// The macOS build does all its work in a Tart home of its own inside the operator's. Everything there
 // is the build's to delete, no other Tart command sees it, and the finished base leaves
 // it in one rename, after every check has passed.
 package imagebuild
@@ -70,7 +71,7 @@ type Request struct {
 func (r Request) validate() error {
 	switch {
 	case domain.ValidateInstanceName(r.Name) != nil:
-		return fmt.Errorf("%w: %q is not a usable VM name", ErrInvalid, r.Name)
+		return fmt.Errorf("%w: %q is not a usable image name", ErrInvalid, r.Name)
 	case strings.HasPrefix(r.Name, "trf-"):
 		// The daemon starts no jobs while a VM it does not know carries its prefix.
 		return fmt.Errorf("%w: names that begin with trf- belong to the fleet's runners", ErrInvalid)

@@ -250,6 +250,70 @@ func (h *SystemdHost) Adopt(ctx context.Context, candidate Generation) error {
 	return h.Commit(ctx, candidate)
 }
 
+// Install boots the first generation of a node that has none and adopts it. The
+// caller has established that no other controller is installed and that no job runs
+// (ADR 0114).
+func (h *SystemdHost) Install(ctx context.Context, candidate Generation) error {
+	if err := h.Validate(ctx, candidate); err != nil {
+		return err
+	}
+	unit := SystemdUnitName(candidate.Mode)
+	rendered, err := h.renderUnit(candidate, unit)
+	if err != nil {
+		return err
+	}
+	if err := AtomicWrite(filepath.Join(h.unitsDir, unit), rendered, 0o600); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", unit}, {"restart", unit}} {
+		if err := h.systemctl(ctx, args...); err != nil {
+			return fmt.Errorf("systemctl --user %s: %w", strings.Join(args, " "), err)
+		}
+	}
+	return h.Adopt(ctx, candidate)
+}
+
+// Remove stops the updater and then the authority daemon, and deletes their units. The
+// record of the installed generation goes first, as it does on a Mac: a node whose removal
+// stops halfway must count as not installed, so that it can be installed again.
+func (h *SystemdHost) Remove(ctx context.Context) error {
+	if err := h.systemctl(ctx, "show-environment"); err != nil {
+		return fmt.Errorf("the systemd user manager does not answer; log in as this user directly: %w", err)
+	}
+	installed := filepath.Join(h.stateDir, InstalledGenerationFile)
+	if err := removeFiles(installed); err != nil {
+		return err
+	}
+	for _, unit := range []string{systemdUpdaterTimer, systemdUpdaterUnit} {
+		if err := h.unload(ctx, unit); err != nil {
+			return err
+		}
+	}
+	// An updater that was at work may have left its journal, or a new record.
+	if err := removeFiles(installed, filepath.Join(h.stateDir, UpdateJournalFile)); err != nil {
+		return err
+	}
+	if err := h.unload(ctx, systemdAuthorityUnit); err != nil {
+		return err
+	}
+	return h.systemctl(ctx, "daemon-reload")
+}
+
+// unload stops a unit, proves that it has stopped, and deletes its file. The command
+// fails for a unit that is not installed, so what counts is the state afterwards, which
+// is `inactive` for a unit systemd does not know.
+func (h *SystemdHost) unload(ctx context.Context, unit string) error {
+	_ = h.systemctl(ctx, "disable", "--now", unit)
+	state, err := h.command.Run(ctx, "systemctl", "--user", "show", "-p", "ActiveState", unit)
+	if err != nil {
+		return fmt.Errorf("ask systemd about %s: %w", unit, err)
+	}
+	if !namesProperty(string(state), "ActiveState", "inactive") && !namesProperty(string(state), "ActiveState", "failed") {
+		return fmt.Errorf("%s did not stop: %s", unit, strings.TrimSpace(string(state)))
+	}
+	return removeFiles(filepath.Join(h.unitsDir, unit))
+}
+
 // FinishUpdaterHandoff exists here only to answer the unit the release still
 // ships. A systemd commit never has to replace the process running it, so there
 // is nothing to hand off; what remains is the assertion the handoff was for —

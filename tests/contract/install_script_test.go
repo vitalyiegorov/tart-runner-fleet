@@ -36,14 +36,29 @@ if [ -n "$output" ]; then cp "$SERVED/${1##*/}" "$output"; else cat "$SERVED/${1
 type installHost struct {
 	t                  *testing.T
 	home, served, root string
+	// platform is the end of the archive's name, and controller the executable's in SHA256SUMS.
+	platform, controller string
 }
+
+// installSystems are the two that install.sh supports.
+var installSystems = map[string]func(*testing.T) installHost{"mac": newInstallHost, "linux": newLinuxInstallHost}
 
 func newInstallHost(t *testing.T) installHost {
 	t.Helper()
-	h := installHost{t: t, home: t.TempDir(), served: t.TempDir()}
-	h.root = filepath.Join(h.home, "Library/Application Support/tart-runner-fleet")
+	return newInstallHostOn(t, "Darwin", "arm64", installHost{root: "Library/Application Support/tart-runner-fleet", platform: "darwin-arm64", controller: "fleet"})
+}
+
+func newLinuxInstallHost(t *testing.T) installHost {
+	t.Helper()
+	return newInstallHostOn(t, "Linux", "x86_64", installHost{root: ".local/share/tart-runner-fleet", platform: "linux-amd64", controller: "fleet-linux-amd64"})
+}
+
+func newInstallHostOn(t *testing.T, system, machine string, h installHost) installHost {
+	t.Helper()
+	h.t, h.home, h.served = t, t.TempDir(), t.TempDir()
+	h.root = filepath.Join(h.home, h.root)
 	h.write(filepath.Join(h.served, "bin/curl"), fakeCurl)
-	h.write(filepath.Join(h.served, "bin/uname"), "#!/bin/sh\n[ \"$1\" = -s ] && echo Darwin || echo arm64\n")
+	h.write(filepath.Join(h.served, "bin/uname"), "#!/bin/sh\n[ \"$1\" = -s ] && echo "+system+" || echo "+machine+"\n")
 	h.write(filepath.Join(h.served, "bin/id"), "#!/bin/sh\necho 501\n")
 	h.write(filepath.Join(h.served, "RELEASE_VERSION"), installVersion+"\n")
 	h.publish(installVersion)
@@ -75,9 +90,9 @@ func (h installHost) publish(contains string) {
 	}
 	_ = members.Close()
 	_ = zip.Close()
-	name := "tart-runner-fleet-" + installVersion + "-darwin-arm64.tar.gz"
+	name := "tart-runner-fleet-" + installVersion + "-" + h.platform + ".tar.gz"
 	h.write(filepath.Join(h.served, name), archive.String())
-	h.write(filepath.Join(h.served, "SHA256SUMS"), fmt.Sprintf("%x  %s\n%x  fleet\n", sha256.Sum256(archive.Bytes()), name, sha256.Sum256([]byte(fakeFleet))))
+	h.write(filepath.Join(h.served, "SHA256SUMS"), fmt.Sprintf("%x  %s\n%x  %s\n", sha256.Sum256(archive.Bytes()), name, sha256.Sum256([]byte(fakeFleet)), h.controller))
 }
 
 // run starts the script as a pipe does, and without a terminal.
@@ -90,7 +105,7 @@ func (h installHost) run() (string, error) {
 	defer script.Close()
 	command := exec.Command("sh")
 	command.Stdin = script
-	command.Env = append(os.Environ(), "HOME="+h.home, "SERVED="+h.served, "PATH="+filepath.Join(h.served, "bin")+":"+os.Getenv("PATH"))
+	command.Env = append(os.Environ(), "HOME="+h.home, "SERVED="+h.served, "XDG_DATA_HOME=relative", "XDG_CONFIG_HOME=", "PATH="+filepath.Join(h.served, "bin")+":"+os.Getenv("PATH"))
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	output, err := command.CombinedOutput()
 	return string(output), err
@@ -106,10 +121,16 @@ func (h installHost) installed() []string {
 }
 
 func TestInstallScriptUnpacksAVerifiedReleaseOnce(t *testing.T) {
-	h := newInstallHost(t)
+	for name, host := range installSystems {
+		t.Run(name, func(t *testing.T) { unpacksAVerifiedReleaseOnce(t, host(t)) })
+	}
+}
+
+func unpacksAVerifiedReleaseOnce(t *testing.T, h installHost) {
+	t.Helper()
 	for range 2 {
 		output, err := h.run()
-		if err == nil || !strings.Contains(output, "Open Terminal and run: \""+h.root+"/releases/"+installVersion+"/fleet\" setup") {
+		if err == nil || !strings.Contains(output, "Open a terminal and run: \""+h.root+"/releases/"+installVersion+"/fleet\" setup") {
 			t.Fatalf("%v: %s", err, output)
 		}
 		if names := h.installed(); len(names) != 1 || names[0] != installVersion {
@@ -128,7 +149,7 @@ func TestInstallScriptUnpacksAVerifiedReleaseOnce(t *testing.T) {
 		t.Errorf("current -> %q, %v", target, err)
 	}
 	log, _ := os.ReadFile(filepath.Join(h.served, "log"))
-	if count := strings.Count(string(log), "darwin-arm64.tar.gz"); count != 1 {
+	if count := strings.Count(string(log), h.platform+".tar.gz"); count != 1 {
 		t.Errorf("the archive was downloaded %d times", count)
 	}
 	h.write(filepath.Join(release, "fleet"), "damaged")
@@ -138,30 +159,34 @@ func TestInstallScriptUnpacksAVerifiedReleaseOnce(t *testing.T) {
 }
 
 func TestInstallScriptKeepsNothingItCannotVerify(t *testing.T) {
-	archive := "tart-runner-fleet-" + installVersion + "-darwin-arm64.tar.gz"
+	archive := func(h installHost) string {
+		return filepath.Join(h.served, "tart-runner-fleet-"+installVersion+"-"+h.platform+".tar.gz")
+	}
 	for name, tc := range map[string]struct {
 		prepare func(installHost)
 		want    string
 	}{
-		"damaged archive":     {func(h installHost) { h.write(filepath.Join(h.served, archive), "damaged") }, "does not match its checksum"},
+		"damaged archive":     {func(h installHost) { h.write(archive(h), "damaged") }, "does not match its checksum"},
 		"unlisted archive":    {func(h installHost) { h.write(filepath.Join(h.served, "SHA256SUMS"), "00  other\n") }, "does not list its own archive"},
 		"another release":     {func(h installHost) { h.publish("v0.1.6") }, "holds another release"},
 		"unusable version":    {func(h installHost) { h.write(filepath.Join(h.served, "RELEASE_VERSION"), "v1/../..\n") }, "no usable version"},
 		"root":                {func(h installHost) { h.write(filepath.Join(h.served, "bin/id"), "#!/bin/sh\necho 0\n") }, "without sudo"},
-		"another machine":     {func(h installHost) { h.write(filepath.Join(h.served, "bin/uname"), "#!/bin/sh\necho Linux\n") }, "Apple silicon"},
-		"download that fails": {func(h installHost) { _ = os.Remove(filepath.Join(h.served, archive)) }, archive},
+		"another machine":     {func(h installHost) { h.write(filepath.Join(h.served, "bin/uname"), "#!/bin/sh\necho FreeBSD\n") }, "x86-64 Linux machine is required"},
+		"download that fails": {func(h installHost) { _ = os.Remove(archive(h)) }, installVersion},
 	} {
-		t.Run(name, func(t *testing.T) {
-			h := newInstallHost(t)
-			tc.prepare(h)
-			output, err := h.run()
-			if err == nil || !strings.Contains(output, tc.want) {
-				t.Errorf("%v: %s", err, output)
-			}
-			if names := h.installed(); len(names) != 0 {
-				t.Errorf("kept %v", names)
-			}
-		})
+		for system, host := range installSystems {
+			t.Run(name+" on "+system, func(t *testing.T) {
+				h := host(t)
+				tc.prepare(h)
+				output, err := h.run()
+				if err == nil || !strings.Contains(output, tc.want) {
+					t.Errorf("%v: %s", err, output)
+				}
+				if names := h.installed(); len(names) != 0 {
+					t.Errorf("kept %v", names)
+				}
+			})
+		}
 	}
 }
 
@@ -171,8 +196,18 @@ func TestInstallScriptLeavesAnInstallationAlone(t *testing.T) {
 		{"Library/Application Support/tart-runner-fleet/state/fleet.db"},
 		{"Library/LaunchAgents/com.vitalyiegorov.tart-runner-fleet.plist"},
 		{"Library/Application Support/tart-runner-fleet/state/setup.json", "Library/Application Support/tart-runner-fleet/state/installed-generation.json"},
+		{".local/share/tart-runner-fleet/state/fleet.json"},
+		{".local/share/tart-runner-fleet/state/fleet.db"},
+		{".config/systemd/user/tart-runner-fleet.service"},
+		{".config/systemd/user/tart-runner-fleet-authority.service"},
+		{".config/systemd/user/tart-runner-fleet-shadow.service"},
+		{".config/systemd/user/tart-runner-fleet-canary.service"},
+		{".local/share/tart-runner-fleet/state/setup.json", ".local/share/tart-runner-fleet/state/installed-generation.json"},
 	} {
 		h := newInstallHost(t)
+		if strings.HasPrefix(files[0], ".") {
+			h = newLinuxInstallHost(t)
+		}
 		for _, file := range files {
 			h.write(filepath.Join(h.home, file), "theirs")
 		}
