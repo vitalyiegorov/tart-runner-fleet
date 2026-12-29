@@ -69,8 +69,12 @@ that was cancelled, or whose end the node never heard, is listed as `never_start
 waited 24 hours.
 
 A job that GitHub does not list or has not ended yet, or whose runner this node never learned, is counted
-as unchecked. The report never takes a missing answer for a clean one. The exception is a cancelled job
-in a run that GitHub still has: if GitHub does not name the job's runner, the job ended before it began.
+as unchecked. The report never takes a missing answer for a clean one.
+
+GitHub sometimes takes a job back from a runner before it begins. The node hears that it was cancelled,
+and GitHub does not name that runner. Such a job is not lost, and not unchecked either, unless a job
+without a runner still waits in its run or waited there for 24 hours. There were twelve on those Macs:
+six were cancelled in the queue, and six went to another runner.
 
 A long window on a busy node is therefore incomplete: 83 jobs of one Mac were in runs that had been
 deleted within two weeks, and the other Mac had more than the 1,500 failed jobs that one report covers.

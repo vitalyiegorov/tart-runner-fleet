@@ -129,8 +129,11 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 		checked := end.Conclusion != ""
 		if job.Instance == "" { // such jobs share one entry, and one that failed did have a runner
 			checked = checked && (job.Result == "canceled" || job.Result == "unknown" && !end.GaveUp.IsZero())
-		} else if !named { // a canceled job can end before GitHub names its runner
-			checked = runs[run] != nil && job.Result == "canceled"
+		} else if !named && job.Result == "canceled" {
+			// GitHub names the runner of every job that began. It took this one back, which
+			// lost nothing unless the job is the one that waits, or waited in vain, in its run.
+			queued, waits := runs[run][""]
+			checked = runs[run] != nil && (!waits || queued.Conclusion != "" && queued.GaveUp.IsZero())
 		}
 		switch {
 		case !checked:

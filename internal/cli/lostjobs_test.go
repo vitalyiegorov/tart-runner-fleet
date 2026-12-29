@@ -70,7 +70,7 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 		1: {"trf-died": gaveUp, "trf-frozen": gaveUp},
 		2: {"trf-too-long": gaveUp, "trf-blind": gaveUp, "trf-long-ago": {Conclusion: "failure", GaveUp: lostJobsEnd.Add(-400 * time.Hour)}},
 		3: {"": {Conclusion: "cancelled"}, "trf-fine": {Conclusion: "failure"}, "trf-running": {}},
-		6: {"": forced}, 7: {"trf-forced": forced, "trf-forced-unheard": forced, "trf-died-first": forced}}},
+		6: {"": forced}, 7: {"trf-forced": forced, "trf-forced-unheard": forced, "trf-died-first": forced}, 8: {"": {}}}},
 		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery", DrainedAt: before},
 		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "occupancy_budget"}, // began at an unknown time
 		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget", DrainedAt: before},
@@ -89,7 +89,11 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 		adminapi.FailedJob{RunID: 7, Job: "no runner on either side", Result: "canceled"},
 		adminapi.FailedJob{RunID: 3, Job: "not ended at GitHub", Result: "canceled", Instance: "trf-running"},
 		adminapi.FailedJob{RunID: 7, Job: "died first", Result: "canceled", Instance: "trf-died-first", Drain: "stopped_recovery", DrainedAt: before},
-		adminapi.FailedJob{RunID: 7, Job: "canceled before GitHub named its runner", Result: "canceled", Instance: "trf-unnamed"},
+		// Budgie run 52214592414: GitHub took the job back, and another runner passed it.
+		adminapi.FailedJob{RunID: 7, Job: "given to another runner", Result: "canceled", Instance: "trf-not-started"},
+		adminapi.FailedJob{RunID: 3, Job: "cancelled in the queue", Result: "canceled", Instance: "trf-not-started"},
+		adminapi.FailedJob{RunID: 6, Job: "taken back, and perhaps the one that waited", Result: "canceled", Instance: "trf-not-started"},
+		adminapi.FailedJob{RunID: 8, Job: "taken back, and perhaps the one that still waits", Result: "canceled", Instance: "trf-not-started"},
 		adminapi.FailedJob{RunID: 4, Job: "deleted and canceled", Result: "canceled", Instance: "trf-w"})
 	output, code := runLost(deps)
 	if code != exitSuccess {
@@ -97,7 +101,7 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 	}
 	got := strings.Join(strings.Fields(output), " ")
 	for _, want := range []string{
-		"only the newest 1500 failed jobs were checked", "8 failed jobs could not be checked",
+		"only the newest 1500 failed jobs were checked", "10 failed jobs could not be checked",
 		"9 jobs lost since 2026-12-14T07:17:20Z, 6 because of the fleet",
 		"2026-12-28T07:17:20Z yes stopped_recovery failed iOS tests https://github.com/owner/repo/actions/runs/1",
 		"yes runner_silent failed Android tests", "no occupancy_budget failed snapshot", "yes runner_silent unknown blind node", "yes never_started canceled waited", "yes runner_silent failed lost while the node was offline",
@@ -107,12 +111,12 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 			t.Errorf("report does not say %q:\n%s", want, output)
 		}
 	}
-	if strings.Contains(got, "red test") || reads != 7 {
+	if strings.Contains(got, "red test") || reads != 8 {
 		t.Errorf("an ordinary failure is not a lost job, a dropped connection is tried again, and a run is read once; %d reads:\n%s", reads, output)
 	}
 	output, code = runLost(deps, "--output", "json")
 	var report lostJobs
-	if err := json.Unmarshal([]byte(output), &report); err != nil || code != exitSuccess || report.Unchecked != 8 ||
+	if err := json.Unmarshal([]byte(output), &report); err != nil || code != exitSuccess || report.Unchecked != 10 ||
 		len(report.Jobs) != 9 || !report.Jobs[0].FleetCaused || report.Jobs[0].Instance != "trf-died" {
 		t.Fatalf("exit %d, %v: %s", code, err, output)
 	}
