@@ -185,7 +185,7 @@ func occupancyTicker(t *testing.T, reporter *failureReporter) (engineTicker, *te
 }
 
 func occupancyTickResult(reclaimed bool) app.TickResult {
-	held := domain.Instance{ID: "trf-xl-05bbe1c83f21fcd6", Repo: incidentJob.Repo, Demand: incidentJob,
+	held := domain.Instance{ID: "trf-xl-05bbe1c83f21fcd6", HelpsSet: 12, Repo: incidentJob.Repo, Demand: incidentJob,
 		Platform: domain.PlatformLinux, Profile: "xl", Route: "tiered",
 		Resources: domain.Resources{CPU: 6, MemoryMB: 12_288, Slots: 1},
 		State:     domain.InstanceRunning, Power: domain.InstancePowerRunning,
@@ -218,7 +218,7 @@ func TestRecordOccupancyPublishesAndSpeaks(t *testing.T) {
 	}
 	want := telemetry.OccupancyMetric{Instance: "trf-xl-05bbe1c83f21fcd6", Profile: "xl", Repo: incidentJob.Repo,
 		CPU: 6, MemoryMiB: 12_288, Age: 75 * time.Minute, Budget: 45 * time.Minute,
-		Warned: true, OverBudget: true, StarvesQueuedDemand: true}
+		Warned: true, OverBudget: true, StarvesQueuedDemand: true, HelpsSet: 12}
 	if published[0] != want {
 		t.Fatalf("published metric = %#v, want %#v", published[0], want)
 	}

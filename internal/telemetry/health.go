@@ -238,6 +238,7 @@ type OccupancyMetric struct {
 	// slow job; an over-budget hold with work that fits behind it is the fleet
 	// incident, and only the second is worth waking anyone for.
 	StarvesQueuedDemand bool
+	HelpsSet            int64
 }
 
 // ReservationMetric is the vector the scheduler is holding for its aged

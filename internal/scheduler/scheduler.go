@@ -155,6 +155,11 @@ type Operation struct {
 	// VM that exists but never became a runner, so no job, completion event, or
 	// other recovery will ever release it (ADR 0067).
 	ProvisionStalled bool `json:"provisionStalled,omitempty"`
+	// HelpsSet and OwnSet mark the spawn of a guest for another node's job (ADR
+	// 0115). They are part of the content address, so neither two nodes nor two
+	// sets that hold one job derive the same guest name.
+	HelpsSet int64 `json:"helpsSet,omitempty"`
+	OwnSet   int64 `json:"ownSet,omitempty"`
 }
 
 type PlanStatus string
@@ -758,6 +763,8 @@ type Occupancy struct {
 	// separates a slow job from a fleet incident, and it is the condition
 	// `fleet doctor` names.
 	StarvesQueuedDemand bool
+	// HelpsSet is the instance's own field: the set of another node it helps.
+	HelpsSet int64
 }
 
 // Occupancies reports every live instance that is holding a vector, ordered by
@@ -770,7 +777,7 @@ func Occupancies(now time.Time, config Config, instances []domain.Instance, dema
 		if !measured {
 			continue
 		}
-		report := Occupancy{Instance: instance.ID, Profile: instance.Profile, Repo: instance.Repo,
+		report := Occupancy{Instance: instance.ID, Profile: instance.Profile, Repo: instance.Repo, HelpsSet: instance.HelpsSet,
 			Demand: instance.Demand, Resources: instance.Resources, Age: age,
 			Budget: config.Profiles[instance.Profile].OccupancyBudget}
 		if report.Budget > 0 {
@@ -2917,7 +2924,8 @@ func sortedInstances(instances []domain.Instance) []domain.Instance {
 }
 
 func spawnOperation(demand domain.Demand, dependencies []string) Operation {
-	operation := Operation{Kind: OperationSpawn, Demand: demand.Key, Profile: demand.Profile, Route: demand.Route, DependsOn: append([]string(nil), dependencies...)}
+	operation := Operation{Kind: OperationSpawn, Demand: demand.Key, Profile: demand.Profile, Route: demand.Route, DependsOn: append([]string(nil), dependencies...),
+		HelpsSet: demand.HelpsSet, OwnSet: demand.OwnSet}
 	operation.ID = stableID("op", operation)
 	return operation
 }

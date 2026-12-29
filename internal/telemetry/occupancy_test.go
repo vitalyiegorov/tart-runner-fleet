@@ -19,7 +19,7 @@ func starvingHold() OccupancyMetric {
 	return OccupancyMetric{Instance: "trf-xl-05bbe1c83f21fcd6", Profile: "builder",
 		Repo: "rnw-community/rnw-community", CPU: 6, MemoryMiB: 12_288,
 		Age: 75 * time.Minute, Budget: 45 * time.Minute,
-		Warned: true, OverBudget: true, StarvesQueuedDemand: true}
+		Warned: true, OverBudget: true, StarvesQueuedDemand: true, HelpsSet: 12}
 }
 
 // healthyHold is the same shape well inside its ceiling: the long-but-legitimate
@@ -205,7 +205,7 @@ func TestStatusAndMetricsPublishEveryHold(t *testing.T) {
 	}
 	want := adminapi.Occupancy{Instance: "trf-xl-05bbe1c83f21fcd6", Profile: "builder",
 		Repo: "rnw-community/rnw-community", CPU: 6, MemoryMiB: 12_288, AgeSeconds: 4500, BudgetSeconds: 2700,
-		Warned: true, OverBudget: true, StarvesQueuedDemand: true}
+		Warned: true, OverBudget: true, StarvesQueuedDemand: true, HelpsSet: 12}
 	if rows[0] != want {
 		t.Fatalf("projected row = %#v, want %#v", rows[0], want)
 	}

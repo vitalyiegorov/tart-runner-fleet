@@ -151,6 +151,9 @@ type Demand struct {
 	// queue (issue #224). The zero value is the default tier, so a fleet that
 	// declares no tiers plans exactly the aged FIFO it always did.
 	Priority Priority
+	// HelpsSet is the scale set of another node where this job waits, and OwnSet
+	// this node's equal one (ADR 0115). Both are zero for this node's own demand.
+	HelpsSet, OwnSet int64
 }
 
 type InstanceState string

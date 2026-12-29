@@ -234,6 +234,16 @@ func (a *ResidualAdvertisement) Observe(result TickResult, err error) {
 	a.current = true
 }
 
+// Admitting reports that the latest tick could plan and that no refusal episode is on.
+func (a *ResidualAdvertisement) Admitting() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current && a.gate.Since().IsZero()
+}
+
 // Capacity is what one scale set advertises on its next poll.
 func (a *ResidualAdvertisement) Capacity(storeKey int64, configured int) int {
 	if a == nil {

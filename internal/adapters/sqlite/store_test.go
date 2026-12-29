@@ -944,6 +944,15 @@ func TestSpawnGenerationCountsSpentIncarnationsByDemand(t *testing.T) {
 	if got, err := store.SpawnGeneration(ctx, demand); err != nil || got != 3 {
 		t.Fatalf("a rebound incarnation must supersede: SpawnGeneration = %d, %v", got, err)
 	}
+	// A guest that helps another node may run any job of that node's set.
+	if err := store.CreateInstance(ctx, operations.Instance{ID: "gen-helping", State: operations.StateRunning, Repo: demand.Repo, Platform: domain.PlatformLinux,
+		Profile: "small", Route: "linux-small", Resources: domain.Resources{CPU: 1, MemoryMB: 2_048, Slots: 1}, Demand: demand, HelpsSet: 12,
+		Ownership: operations.Ownership{ControllerID: "c", ResourceID: demand.String(), OperationID: "gen-helping"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.SpawnGeneration(ctx, demand); err != nil || got != 4 {
+		t.Fatalf("a helping guest must supersede: SpawnGeneration = %d, %v", got, err)
+	}
 	// And it does not leak into the demand it was rebound ONTO, whose own
 	// ownership signature it does not carry.
 	if got, err := store.SpawnGeneration(ctx, other); err != nil || got != 1 {

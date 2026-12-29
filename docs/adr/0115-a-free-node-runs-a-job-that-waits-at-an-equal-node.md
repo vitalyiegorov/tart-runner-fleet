@@ -5,7 +5,7 @@
 Accepted, 2026-12-29. Issue [#535](https://github.com/vitalyiegorov/tart-runner-fleet/issues/535).
 It replaces the decision of 2026-12-10 on that issue, "bound jobs wait for their node".
 
-It ships in steps, and the first three are in the code so far. Nothing starts a helping guest yet:
+It ships in steps, and the first four are in the code:
 
 1. **A runner is ended by GitHub's ID**, for every guest.
 2. The owner's side: a node accepts that another one runs its job.
@@ -90,12 +90,17 @@ newest demand. The first run whose only operation is the candidate's spawn is co
 backfill allowance it used up stays used. Every other run is dropped whole. A candidate is a job that
 
 - a fresh REST snapshot lists as `queued`, created over 90 s ago, with labels that one of the bindings serves and none that names a set;
-- has a peer set whose fresh counters show `assigned - running` above the number of guests this node already has waiting there;
-- this node did not start a guest for in that peer set in the last 5 minutes (kept in memory).
+- no set of this node holds;
+- has a peer set whose fresh counters show `assigned - running` above the number of guests this node already has on the way there;
+- got no guest here for that peer set in the last 5 minutes (kept in memory), except one that runs a job by now: GitHub chose the job, so if
+  this one still waits, the guest got another.
 
 The peer's counters decide; the job only shows age and labels. Counters are read outside the tick, and only while an aged
 candidate exists. Candidates live in memory, never in the demand tables, and a peer never joins the bindings, so queue
-numbers, SLO, trickle, offers and sweeps do not see them.
+numbers, SLO, trickle and sweeps do not see them. An offer does count the room that a started guest takes, from the same tick on. The loop
+that takes the REST snapshot looks for candidates after each one, and what it finds expires after two of its intervals.
+
+Only authority mode helps, because only its audit lists the peers.
 
 ### The helping guest (step 3)
 
@@ -119,10 +124,11 @@ This node hears nothing about its job, and has no row for it. So nothing here is
 The peer set is a field of the scheduling metadata, not a column like the runner ID. It never changes after the plan that
 creates the guest, and step 4 ships only when every release a node can return to knows it.
 
-Step 4 adds what only a start needs: the set becomes part of the guest's spawn identity, and this node's own set salts its name, so neither
-repeats across peers or nodes.
+Both sets, the peer's and this node's own, are part of the operation that starts the guest, whose ID salts the guest's name. So no name repeats
+across peers or nodes. Every earlier helping guest for the job raises the generation in the name, even a live one, because the job may need
+another guest while the first runs a different job.
 
-**There is no lock** (step 4). Two nodes, or the owner and a helper, may both start a guest in the same minute. The surplus runner takes the set's
+**There is no lock.** Two nodes, or the owner and a helper, may both start a guest in the same minute. The surplus runner takes the set's
 next job (5) or is removed at the first question.
 
 ### The owner's side (step 2)
@@ -151,15 +157,16 @@ node's session, runner or VM. A single node has no peers. No new setting, proces
 
 ## Consequences
 
-The simulation will get several nodes with equal labels, a GitHub that behaves as measured, and this property: while observations are
+The simulation has several nodes with equal labels, a GitHub that behaves as measured, and this property: while observations are
 fresh, a job that is assigned, queued and at least 90 s, one refresh and two ticks old has a guest started for it, if an equal node
 admits, could start it now, has no own job younger than the reservation age that lacks room, is not held back by its own
-reservation or handoff, did not already try it in the last 5 minutes, and has no older candidate to start first.
+reservation or handoff, did not already try it in the last 5 minutes, and has no older candidate to start first. In its replay of the incident,
+the longest wait at a node that is full for 21 minutes falls from 21.5 to 5.5 minutes.
 
 Not guaranteed:
 
 - Full nodes: the job waits. An own job that arrives just after a node started helping waits for the next slot. While a large own job
-  holds a reservation, only jobs that do not delay it are helped. A young own job that lacks room stops helping until it
+  holds a reservation, only the smaller jobs that its own queue could also lend the room to are helped. A young own job that lacks room stops helping until it
   reaches the reservation age, and a handoff between macOS and Linux work can refuse a candidate too.
 - A job queued while no set offered a slot belongs to no set, so no node helps it. A later offer takes it, or the orphan
   requeue (ADR 0099).

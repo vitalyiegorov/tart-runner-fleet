@@ -970,6 +970,8 @@ func (s *Store) Instance(ctx context.Context, id string) (operations.Instance, e
 //     it was spawned for — which is precisely why the next spawn for that demand
 //     re-derived a byte-identical instance name and wedged on the instances
 //     primary key until this counted it.
+//   - It HELPS another node (ADR 0115). GitHub chose which job of that node's set
+//     it runs, so it never holds the job it was started for.
 //
 // A still-live incarnation that still holds its demand is deliberately NOT
 // counted, so a genuine double-spawn hard-fails. Neither is a live row that
@@ -984,7 +986,7 @@ func (s *Store) SpawnGeneration(ctx context.Context, demand domain.DemandKey) (i
 	var generation int
 	err := s.dbRow(ctx, "instances.generation", `SELECT COUNT(*) FROM instances
 		WHERE json_extract(ownership,'$.resource_id')=?
-		  AND (state IN (?,?)
+		  AND (state IN (?,?) OR json_extract(scheduling_metadata,'$.helps_set')>0
 		       OR (json_extract(scheduling_metadata,'$.demand.JobID')>0
 		           AND (json_extract(scheduling_metadata,'$.demand.JobID')<>?
 		                OR json_extract(scheduling_metadata,'$.demand.RunID')<>?)))`,

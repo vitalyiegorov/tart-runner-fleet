@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -880,6 +881,9 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		BlockedFor: cfg.SessionYield.BlockedFor, HealthyFor: cfg.SessionYield.HealthyFor})
 	ingesters := make([]app.Ingester, 0, len(bindings))
 	var recoveryAuditor *parkedScaleSetAuditor
+	openAudit := func(admin githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error) {
+		return githubscaleset.NewAuditor(admin)
+	}
 	closers := make([]scaleSetSource, 0, len(bindings))
 	// Only truthful capacity is lowered to the residual (issue #388). Without
 	// canonical inventory the configured capacity is deliberately inflated for
@@ -890,6 +894,8 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	if canonicalRESTInventory {
 		advertiser = &app.ResidualAdvertisement{Reopen: cfg.SessionYield.HealthyFor}
 	}
+	// Only the authority starts guests, and only its audit lists the peers.
+	var help *app.Helping
 	// memberSources keys each binding's session by the scale set it polls, which
 	// is the key the scale-set audit's verdict arrives under (ADR 0063).
 	memberSources := make(map[membership.Key]yieldableSource, len(bindings))
@@ -1007,11 +1013,10 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			if auditInterval := cfg.GitHub.ParkedScaleSetAuditInterval(); opts.Mode == reconcile.Authority &&
 				auditInterval > 0 && len(cfg.GitHub.Scopes) > 0 {
 				recoveryAuditor = &parkedScaleSetAuditor{wake: make(chan struct{}, 1), config: cfg, key: privateKey,
-					open: func(admin githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error) {
-						return githubscaleset.NewAuditor(admin)
-					},
+					open:    openAudit,
 					version: opts.Version, interval: auditInterval, health: health, now: d.now}
 				ingesters = append(ingesters, recoveryAuditor)
+				help = &app.Helping{Admitting: advertiser.Admitting}
 			}
 		}
 		if canonicalRESTInventory {
@@ -1052,11 +1057,18 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 						recovery.RequestAudit = recoveryAuditor.RequestFresh
 					}
 				}
+				peers, err := openAudit(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: settings.configURL,
+					ClientID: settings.clientID, InstallationID: settings.installationID, PrivateKey: privateKey,
+					System: "tart-runner-fleet", Version: opts.Version, Subsystem: "helper"})
+				if err != nil {
+					return err
+				}
 				orphanMode := cfg.GitHub.OrphanRequeue.Mode
 				if orphanMode == "" {
 					orphanMode = "off"
 				}
 				ingesters = append(ingesters, &restQueueIngester{orphanMode: orphanMode, recovery: recovery, coordinator: coordinator, bindings: scopeBindings,
+					help: help, peerStatistics: peers.Statistics,
 					observer: observer, interval: max(30*time.Second, cfg.PollInterval), health: health,
 					auditInterval: cfg.GitHub.ParkedScaleSetAuditInterval(),
 					observation:   telemetry.RESTInventoryObservationPrefix + scope, now: d.now, reporter: reporter})
@@ -1070,7 +1082,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			now: d.now, warn: reporter.logger.Warn})
 	}
 	engine := app.Engine{StallHold: stallHold, Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: inventory, Config: schedulerConfig,
-		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now,
+		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now, Help: help,
 		EndHelpers: lifecycle.HelpingGuests{Store: store, Control: control, Report: reporter.report}.End,
 		BindingWithdrawn: func(binding app.Binding) bool {
 			source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]
@@ -2087,6 +2099,10 @@ type restQueueIngester struct {
 	previous      *githubscaleset.Snapshot
 	next          time.Time
 	reporter      *failureReporter
+	// help is told which jobs wait at equal sets of other nodes (ADR 0115). Nil in
+	// every mode but authority.
+	help           *app.Helping
+	peerStatistics func(context.Context, int) (githubscaleset.ScaleSetStatistics, error)
 }
 
 type queueObserver interface {
@@ -2173,6 +2189,9 @@ func (r *restQueueIngester) IngestChanged(ctx context.Context) (bool, error) {
 			}
 		}
 	}
+	if err == nil && r.help != nil {
+		r.survey(ctx, observation.Snapshot)
+	}
 	// Diagnose from the complete REST view, before own-share attribution can
 	// hide work GitHub assigned nowhere. This adds only local reads.
 	if err == nil && r.health != nil && r.observation != "" {
@@ -2220,6 +2239,23 @@ func (r *restQueueIngester) IngestChanged(ctx context.Context) (bool, error) {
 	}
 	return changed, err
 }
+
+// survey looks for jobs of this scope that wait at other nodes. It reads the whole
+// snapshot, before own-share attribution hides them. A failure costs only the help.
+func (r *restQueueIngester) survey(ctx context.Context, jobs *githubscaleset.Snapshot) {
+	now := r.now().UTC()
+	scope := r.bindings[0].Scope
+	sets := slices.DeleteFunc(r.auditedAssignments(now), func(set app.ScaleSetAssignment) bool { return set.Scope != scope })
+	err := r.help.Survey(ctx, r.coordinator, scope, app.HelpInput{Bindings: r.bindings, Sets: sets, Jobs: jobs,
+		Until: now.Add(2 * r.interval), Statistics: r.peerStatistics})
+	if err != nil && ctx.Err() == nil {
+		r.reporter.report("helping-guest", reasonPeerCountersUnreadable)
+	}
+}
+
+// reasonPeerCountersUnreadable says that some set of another node could not be asked
+// how many jobs wait in it, so this node did not help there.
+const reasonPeerCountersUnreadable = "peer_counters_unreadable"
 
 // classifyReconcileFailure gives an unclassified reconcile error the same
 // closed reason its observation records, so the loop failure line and counter
@@ -3324,6 +3360,7 @@ func (e engineTicker) recordMetrics(result app.TickResult) {
 	e.recordImageSignals(result)
 	e.recordEmptyExitBackoffs(result)
 	e.recordCompletedDrains(result)
+	e.recordHelped(result)
 	pressure := result.Host.Pressure
 	if edge, changed := e.gate.Observe(result.At, pressure.AdmissionAllowed, pressure.AdmissionReason); changed {
 		e.reporter.reportAdmissionGate(edge, result)
@@ -3353,7 +3390,7 @@ func (e engineTicker) recordOccupancy(result app.TickResult) {
 		metrics = append(metrics, telemetry.OccupancyMetric{Instance: hold.Instance, Profile: string(hold.Profile),
 			Repo: hold.Repo, CPU: hold.Resources.CPU, MemoryMiB: hold.Resources.MemoryMB, Age: hold.Age,
 			Budget: hold.Budget, Warned: hold.Warned, OverBudget: hold.OverBudget,
-			StarvesQueuedDemand: hold.StarvesQueuedDemand})
+			StarvesQueuedDemand: hold.StarvesQueuedDemand, HelpsSet: hold.HelpsSet})
 	}
 	_ = e.health.SetOccupancy(metrics)
 	if e.reporter == nil {
@@ -3442,6 +3479,18 @@ func (e engineTicker) recordCompletedDrains(result app.TickResult) {
 	for _, instance := range result.CompletedDrains {
 		e.reporter.logger.Warn("completed job drain re-derived", "instance", instance,
 			"reason", "completion_projection_lost")
+	}
+}
+
+// recordHelped names the job of another node that the tick started a guest for. No
+// queue of this node shows it (ADR 0115).
+func (e engineTicker) recordHelped(result app.TickResult) {
+	if e.reporter == nil || e.reporter.logger == nil {
+		return
+	}
+	for _, job := range result.Helped {
+		e.reporter.logger.Warn("helping another node", "repo", job.Key.Repo, "run", job.Key.RunID,
+			"job", job.Key.JobID, "profile", string(job.Profile), "scaleSet", job.HelpsSet)
 	}
 }
 
