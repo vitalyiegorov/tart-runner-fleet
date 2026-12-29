@@ -21,11 +21,12 @@ type ScaleSetAssignment struct {
 	Assigned   int
 	Fresh      bool
 	// UnassignedSince is an earlier reading since which every audit saw no job
-	// assigned to the set.
+	// assigned to the set, for longer than scalesetaudit.TakeBack; zero if none is.
 	UnassignedSince time.Time
 }
 
-// speaksFor reports whether the reading can settle a job. A zero must have stood
+// speaksFor reports whether the reading can settle a job, so that no recovery
+// cancels one that GitHub is taking back from a dead runner. A zero must have stood
 // since after the job came: a set that waited with it reads one, and an audit from
 // before it cannot tell a job nobody holds from one GitHub is taking back (ADR 0115).
 // REST cuts the job's time to the second.

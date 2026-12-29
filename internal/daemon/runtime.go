@@ -2272,9 +2272,6 @@ func (r *restQueueIngester) auditFreshness(now time.Time) func(time.Time) bool {
 	return func(at time.Time) bool { return !at.IsZero() && !at.After(now) && now.Sub(at) <= maxAge }
 }
 
-// auditedAssignments reads the audit. A zero counts only once it has stood longer
-// than scalesetaudit.TakeBack, so that no recovery cancels a job GitHub is taking back; until
-// then the reading is as unknown as a stale one.
 func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssignment {
 	if r.health == nil {
 		return nil
@@ -2286,8 +2283,7 @@ func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssi
 	}
 	var rows []app.ScaleSetAssignment
 	for _, row := range snapshot.AuditedScaleSets {
-		known := row.Assigned > 0 || !row.UnassignedSince.IsZero()
-		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, UnassignedSince: row.UnassignedSince, ObservedAt: row.ObservedAt, Fresh: known && fresh(row.ObservedAt)})
+		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, UnassignedSince: row.UnassignedSince, ObservedAt: row.ObservedAt, Fresh: fresh(row.ObservedAt)})
 	}
 	return rows
 }

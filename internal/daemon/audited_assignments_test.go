@@ -62,7 +62,7 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 			continue
 		}
 		rows := ingester.auditedAssignments(now)
-		if len(rows) != 1 || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
+		if len(rows) != 1 || rows[0].Assigned != step.assigned || rows[0].UnassignedSince.IsZero() == (step.usable && step.assigned == 0) {
 			t.Fatalf("%s: %+v", step.name, rows)
 		}
 		if step.assigned == 0 && step.usable && !rows[0].UnassignedSince.Equal(start.Add(step.since)) {

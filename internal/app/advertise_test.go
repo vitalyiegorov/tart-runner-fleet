@@ -147,6 +147,13 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, early, map[int64]int{7: 1}, nil); len(rows) != 1 || rows[0].Held != 2 || rows[0].Placed != 1 {
 		t.Fatalf("one job counted as waiting and as started: %+v", rows)
 	}
+	// GitHub counted no job in its last message, so that end got lost.
+	assigned := store.statistics.Assigned
+	store.statistics.Assigned = 0
+	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 1 || rows[0].Held != 1 || rows[0].Elsewhere != 0 {
+		t.Fatalf("a job that GitHub no longer counts still runs elsewhere: %+v", rows)
+	}
+	store.statistics.Assigned = assigned
 	store.guestErr = errors.New("instances down")
 	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
 		t.Fatalf("unreadable instances are unknown, not another node's: %+v", rows)
