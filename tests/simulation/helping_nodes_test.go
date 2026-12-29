@@ -252,17 +252,14 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 				w.now.Sub(f.lastHelp[fmt.Sprint(node.name, set.ScaleSetID, w.keyOf(job))]) < 5*time.Minute {
 				continue
 			}
-			coming, sameRepo := 0, 0
+			coming := 0
 			for _, guest := range seen.Instances {
 				if guest.HelpsSet == set.ScaleSetID && guest.State != domain.InstanceRunning && guest.State != domain.InstanceFailed && !guest.State.TearingDown() {
 					coming++
 				}
-				if guest.Repo == job.repo && guest.Live() {
-					sameRepo++
-				}
 			}
 			fit, ok := scheduler.ProfileHeadroom(in, set.Profile.ID)
-			if ok && fit > 0 && seen.Plan.Envelope.Free.CanFit(set.Profile.Resources) && coming < len(f.queuedIn(set.ScaleSetID)) && sameRepo < w.cfg.Scheduler.RepoCaps[job.repo] {
+			if ok && fit > 0 && seen.Plan.Envelope.Free.CanFit(set.Profile.Resources) && coming < len(f.queuedIn(set.ScaleSetID)) && !scheduler.AtRepositoryCap(in, job.repo) {
 				t.Fatalf("tick %d: %s is free and could run job %d, which has waited %s at %s", w.tick, node.name, job.requestID, w.now.Sub(job.queuedAt), other.name)
 			}
 		}
