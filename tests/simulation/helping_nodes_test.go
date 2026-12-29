@@ -128,7 +128,7 @@ func (f *helpingFleet) broker(tick int, now time.Time) {
 			if len(queued) == 0 {
 				continue
 			}
-			job := queued[0]
+			job := queued[f.random.IntN(len(queued))]
 			f.spent[guest.ID] = true
 			f.helped++
 			job.runner, job.status, job.startedAt, job.remaining = guest.ID, jobRunning, now, simJobTicks+job.extraTicks
@@ -243,7 +243,7 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 			}
 			coming, sameRepo := 0, 0
 			for _, guest := range seen.Instances {
-				if guest.HelpsSet == set.ScaleSetID && guest.State != domain.InstanceRunning && !guest.State.TearingDown() {
+				if guest.HelpsSet == set.ScaleSetID && guest.State != domain.InstanceRunning && guest.State != domain.InstanceFailed && !guest.State.TearingDown() {
 					coming++
 				}
 				if guest.Repo == job.repo && guest.Live() {

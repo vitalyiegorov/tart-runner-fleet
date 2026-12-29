@@ -161,9 +161,11 @@ func TestWhenANodeHelps(t *testing.T) {
 			n.jobs = append(n.jobs, waitingJob(71, time.Second))
 			n.jobs[1].Labels = []string{"Set-There"}
 		}},
-		"a guest helps a set of another account": {change: and(guest(domain.InstanceBooting, 7, 71), func(n *helpNode) { n.instances[0].Demand.Repo = "stranger/repo" }), helps: true, asked: true},
-		"an own job is there to start":           {change: ownJob(time.Minute), asked: true},
-		"there is no room":                       {change: noRoom, asked: true},
+		"a guest helps that number in another scope": {change: and(guest(domain.InstanceBooting, 7, 71), func(n *helpNode) {
+			n.instances[0].Repo, n.engine.Bindings[0].Targets = "owner/elsewhere", []string{"owner/repo"}
+		}), helps: true, asked: true},
+		"an own job is there to start": {change: ownJob(time.Minute), asked: true},
+		"there is no room":             {change: noRoom, asked: true},
 		"a young own job must wait for its cap": {change: and(guest(domain.InstanceRunning, 0, 1), ownJob(time.Minute), func(n *helpNode) {
 			n.engine.Config.RepoCaps = map[string]int{"owner/repo": 1, "owner/other": 1}
 			n.jobs[0].Repository.Name = "other"
@@ -329,6 +331,21 @@ func TestANodeIsAdmittingOnceItsRefusalIsOver(t *testing.T) {
 		if advertisement.Observe(step.result, step.err); advertisement.Admitting() != step.admitting {
 			t.Fatalf("step %d: Admitting() = %t", index, !step.admitting)
 		}
+	}
+}
+
+// What an unavailable observation shows is no reason to do anything.
+func TestABlockedPlanChangesNothing(t *testing.T) {
+	node := newHelpNode()
+	if err := node.survey(t); err != nil {
+		t.Fatal(err)
+	}
+	node.engine.Help.observeStart(node.now, domain.Demand{Key: domain.DemandKey{Repo: "owner/repo", RunID: 8, Attempt: 2, JobID: 70}, HelpsSet: 7})
+	in := scheduler.Input{Now: node.now, Config: node.engine.Config, Instances: domain.Observation[[]domain.Instance]{
+		State: domain.ObservationUnavailable, Value: []domain.Instance{node.guest(domain.InstanceRunning, 7, 70)}}}
+	in.Instances.Value[0].OccupiedSince = node.now
+	if _, helped := node.engine.Help.plan(in, scheduler.PlanTick(in), nil); len(helped) != 0 || len(node.engine.Help.started) != 1 {
+		t.Fatalf("helped %+v, remembers %v", helped, node.engine.Help.started)
 	}
 }
 

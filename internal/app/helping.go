@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -58,12 +57,6 @@ type helpCandidate struct {
 }
 
 func (c helpCandidate) target() helpTarget { return helpTarget{c.demand.Key, c.demand.HelpsSet} }
-
-// account is the installation that numbers the set: two of them may use one number.
-func (t helpTarget) account() string {
-	owner, _, _ := strings.Cut(t.job.Repo, "/")
-	return fmt.Sprintf("%s/%d", strings.ToLower(owner), t.set)
-}
 
 type helpSurvey struct {
 	until      time.Time
@@ -204,7 +197,7 @@ func sharedLabels(name string, labels []string) []string {
 // the newest demand.
 func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand) (scheduler.Plan, []domain.Demand) {
 	young := func(own domain.Demand) bool { return in.Now.Sub(own.CreatedAt) < in.Config.FairnessAge }
-	if h == nil || len(first.Operations) > 0 || slices.ContainsFunc(waiting, young) || !h.Admitting() {
+	if h == nil || first.Status != scheduler.PlanReady || len(first.Operations) > 0 || slices.ContainsFunc(waiting, young) || !h.Admitting() {
 		return first, nil
 	}
 	// Of a candidate only the profile and the repository decide whether it fits.
@@ -237,7 +230,7 @@ func (h *Helping) due(now time.Time, instances []domain.Instance) []helpCandidat
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	maps.DeleteFunc(h.started, func(_ helpTarget, at time.Time) bool { return now.Sub(at) >= helpAgainAfter })
-	coming := map[string]int{}
+	var coming []domain.Instance
 	for _, guest := range instances {
 		target := helpTarget{guest.Demand, guest.HelpsSet}
 		switch {
@@ -249,7 +242,7 @@ func (h *Helping) due(now time.Time, instances []domain.Instance) []helpCandidat
 				delete(h.started, target)
 			}
 		default:
-			coming[target.account()]++
+			coming = append(coming, guest)
 		}
 	}
 	var due []helpCandidate
@@ -257,7 +250,14 @@ func (h *Helping) due(now time.Time, instances []domain.Instance) []helpCandidat
 		for _, candidate := range survey.candidates {
 			target := candidate.target()
 			_, recent := h.started[target]
-			if now.Before(survey.until) && survey.waiting[target.set] > coming[target.account()] && !recent {
+			// Two scopes may number their sets alike, and a repository is in one of them.
+			expected := 0
+			for _, guest := range coming {
+				if guest.HelpsSet == target.set && candidate.own.accepts(guest.Repo) {
+					expected++
+				}
+			}
+			if now.Before(survey.until) && survey.waiting[target.set] > expected && !recent {
 				due = append(due, candidate)
 			}
 		}
