@@ -552,6 +552,10 @@ func assignmentRecoveries(now time.Time, config Config, instances []domain.Insta
 	return recoveries
 }
 
+// surplusGrace is how long a guest whose job another runner started stays for
+// the next job of its set, which GitHub hands over within seconds (ADR 0115).
+const surplusGrace = time.Minute
+
 // stalledAssignment reports whether an assigned instance has exceeded the
 // assignment deadline with no evidence a job ever started. The instance FSM is
 // the evidence: only a JobStarted demand event advances Assigned -> Running, so
@@ -561,6 +565,9 @@ func assignmentRecoveries(now time.Time, config Config, instances []domain.Insta
 // gates — and stays fail-closed when the entry time or deadline is unknown, so
 // it can only open the guarded recovery path, never bypass its evidence check.
 func stalledAssignment(now time.Time, assignedTimeout time.Duration, instance domain.Instance) bool {
+	if instance.JobElsewhere {
+		assignedTimeout = min(assignedTimeout, surplusGrace)
+	}
 	return instance.State == domain.InstanceAssigned && instance.Power == domain.InstancePowerRunning &&
 		!instance.RecoveryReady && assignedTimeout > 0 && !instance.AssignedSince.IsZero() &&
 		now.Sub(instance.AssignedSince) >= assignedTimeout

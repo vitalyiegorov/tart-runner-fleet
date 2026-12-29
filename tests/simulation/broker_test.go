@@ -330,6 +330,13 @@ func (w *world) pendingEvents(binding int) []operations.DemandEvent {
 			job.announced[kind] = true
 			events = append(events, w.demandEvent(job, kind))
 		}
+		if job.takenFrom != "" {
+			// One message carries the hand-over's end, the job's return and even its
+			// next start, and the client passes them on by kind: the end comes last.
+			gone := w.demandEvent(job, operations.DemandJobCompleted)
+			gone.RunnerName, gone.Result, job.takenFrom = job.takenFrom, "canceled", ""
+			events = append(events, gone)
+		}
 	}
 	return events
 }
@@ -342,6 +349,9 @@ func demandEventProgression(job *simJob) []operations.DemandEventKind {
 	kinds := []operations.DemandEventKind{operations.DemandJobAvailable}
 	switch job.status {
 	case jobAcquired:
+		if job.handedToDead {
+			return kinds // nothing says so until GitHub takes the job back
+		}
 		kinds = append(kinds, operations.DemandJobAssigned)
 	case jobRunning:
 		kinds = append(kinds, operations.DemandJobAssigned, operations.DemandJobStarted)
@@ -388,7 +398,9 @@ func (w *world) statisticsFor(binding int) (available, assigned, running int) {
 		case jobQueued:
 			available++
 		case jobAcquired:
-			assigned++
+			if !job.handedToDead {
+				assigned++
+			}
 		case jobRunning:
 			assigned++
 			running++
@@ -511,6 +523,7 @@ func convertEvents(events []operations.DemandEvent) []githubscaleset.JobEvent {
 // documented at-least-once answer -- the message is redelivered -- but a durable
 // refusal of well-formed evidence is a defect the simulation must surface.
 func (w *world) noteIngestFailure(err error) {
+	w.refusedBatches++
 	if errors.Is(err, operations.ErrUncertain) || errors.Is(err, operations.ErrConflict) {
 		return
 	}
@@ -531,7 +544,7 @@ func (w *world) captureSnapshot() {
 			snapshot.outstanding++
 		case jobDone, jobCancelled:
 		}
-		if job.status != jobQueued || job.silentCancel {
+		if (job.status != jobQueued && !job.handedToDead) || job.silentCancel {
 			// A silently cancelled run is absent from REST while the broker still
 			// advertises it. That disagreement is the only evidence ADR 0026 accepts.
 			continue

@@ -26,6 +26,7 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{"failed", "trf-a", completed, "failed", time.Minute, at.Add(4 * time.Second)},
 		{"cancelled", "trf-b", completed, "canceled", time.Minute, at.Add(3 * time.Second)},
 		{"waited a day", "", completed, "canceled", 24 * time.Hour, at.Add(2 * time.Second)},
+		{"runs on another node", "trf-elsewhere", operations.DemandJobStarted, "", time.Minute, at.Add(1500 * time.Millisecond)},
 		{"runner row gone", "trf-gone", completed, "failed", time.Minute, at.Add(time.Second)},
 		{"passed", "trf-c", completed, "succeeded", time.Minute, at},
 		{"still running", "trf-d", operations.DemandJobStarted, "", time.Minute, at},

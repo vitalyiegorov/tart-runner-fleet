@@ -12,7 +12,8 @@ import (
 // FailedJobs is every job that stopped at or after since and is not known to have
 // passed, newest first, at most limit rows. GitHub's last word on a job can get
 // lost, so a job whose instance no longer runs counts without one, and so does a
-// job that failed or expired here and never had its runner named.
+// job that failed or expired here and never had its runner named. One that another
+// node's runner started counts once it has ended (ADR 0115).
 func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]operations.FailedJob, error) {
 	if limit <= 0 {
 		return nil, operations.ErrInvalid
@@ -27,7 +28,7 @@ func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]o
 			WHEN d.runner_name='' THEN (d.status_rank=? AND d.result<>'canceled')
 				OR (d.expired_at>0 AND (d.status_rank IN (?,?) OR d.runner_request_id>=?))
 				OR (d.queue_time>0 AND d.updated_at-COALESCE(NULLIF(d.first_queue_time,0),d.queue_time)>=?)
-			WHEN d.status_rank=? THEN COALESCE(i.state,'')<>?
+			WHEN d.status_rank=? THEN i.state<>?
 			ELSE d.status_rank=? END
 		ORDER BY ended DESC LIMIT ?`, lifecycle.OperationDrain, since.UTC().UnixNano(), demandRank(operations.DemandJobCompleted),
 		demandRank(operations.DemandJobAssigned), demandRank(operations.DemandJobStarted), operations.PreassignedRequestIDFloor, int64(operations.QueuedJobLimit), demandRank(operations.DemandJobStarted),

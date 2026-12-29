@@ -1915,9 +1915,10 @@ type parkedScaleSetAuditor struct {
 	next          time.Time
 	// holding is how long each bound set has read "GitHub holds work, no runner
 	// registered, no instance here". A reading shorter than the node's boot
-	// timeout is an ordinary boot; one longer than it is issue #336, and the
-	// map is the only state this auditor keeps between cadences.
+	// timeout is an ordinary boot; one longer than it is issue #336.
 	holding map[scalesetaudit.Key]time.Time
+	// unassigned is each set's unbroken run of readings with no assigned job.
+	unassigned map[scalesetaudit.Key][]scalesetaudit.Span
 }
 
 func (a *parkedScaleSetAuditor) Ingest(ctx context.Context) error {
@@ -1964,7 +1965,9 @@ func (a *parkedScaleSetAuditor) audit(ctx context.Context, now time.Time) error 
 		// An audit that failed publishes nothing. The last completed audit keeps
 		// standing, and a node that has never completed one keeps reading "not
 		// audited": inventing an empty parked set here would report "no set is
-		// parked" on the evidence of a failed request.
+		// parked" on the evidence of a failed request. Nobody saw what the sets
+		// held meanwhile, so no zero has stood through it.
+		a.unassigned = nil
 		return err
 	}
 	// The PUBLISHED timestamp is when the audit completed, which is what the
@@ -1976,11 +1979,12 @@ func (a *parkedScaleSetAuditor) audit(ctx context.Context, now time.Time) error 
 	// this run is judged against what the previous one saw and a first sighting
 	// can never be a finding.
 	a.holding = scalesetaudit.Track(a.holding, result, now)
+	a.unassigned = scalesetaudit.TrackUnassigned(a.unassigned, result, scalesetaudit.Span{Started: now, Ended: a.now().UTC()})
 	// Both halves of one audit are published together, and neither failure hides
 	// the other: a node that could publish its parked rows and not its findings
 	// would read healthier than it is.
 	return errors.Join(a.health.SetStrandedScaleSets(strandedScaleSetMetrics(result)),
-		a.health.SetScaleSetAudit(scaleSetMetrics(result, false), scaleSetMetrics(result, true), a.now().UTC()))
+		a.health.SetScaleSetAudit(scaleSetMetrics(result, a.unassigned, false), scaleSetMetrics(result, a.unassigned, true), a.now().UTC()))
 }
 
 // local is how the audit sees the node it runs on: the instances this node
@@ -2055,13 +2059,14 @@ func strandedScaleSetMetrics(result scalesetaudit.Result) []telemetry.StrandedSc
 }
 
 // scaleSetMetrics retains either the full audit or its parked subset.
-func scaleSetMetrics(result scalesetaudit.Result, parkedOnly bool) []telemetry.ParkedScaleSetMetric {
+func scaleSetMetrics(result scalesetaudit.Result, unassigned map[scalesetaudit.Key][]scalesetaudit.Span, parkedOnly bool) []telemetry.ParkedScaleSetMetric {
 	rows := make([]telemetry.ParkedScaleSetMetric, 0, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
 		if parkedOnly && set.State != scalesetaudit.Parked {
 			continue
 		}
-		rows = append(rows, telemetry.ParkedScaleSetMetric{Scope: set.Scope, ScaleSetID: set.ID, Name: set.Name, Labels: append([]string(nil), set.Labels...), Assigned: set.Assigned, Busy: set.Busy, Registered: set.Registered, ObservedAt: set.ObservedAt})
+		rows = append(rows, telemetry.ParkedScaleSetMetric{Scope: set.Scope, ScaleSetID: set.ID, Name: set.Name, Labels: append([]string(nil), set.Labels...), Assigned: set.Assigned, Busy: set.Busy, Registered: set.Registered, ObservedAt: set.ObservedAt,
+			UnassignedSince: scalesetaudit.StoodSince(unassigned[scalesetaudit.Key{Scope: set.Scope, ID: set.ID}])})
 	}
 	return rows
 }
@@ -2278,7 +2283,7 @@ func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssi
 	}
 	var rows []app.ScaleSetAssignment
 	for _, row := range snapshot.AuditedScaleSets {
-		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, ObservedAt: row.ObservedAt, Fresh: fresh(row.ObservedAt)})
+		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, UnassignedSince: row.UnassignedSince, ObservedAt: row.ObservedAt, Fresh: fresh(row.ObservedAt)})
 	}
 	return rows
 }

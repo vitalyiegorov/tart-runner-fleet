@@ -18,6 +18,7 @@ import (
 type DemandStore interface {
 	ApplyDemandBatch(context.Context, int64, int64, []operations.DemandEvent) (operations.DemandBatchResult, error)
 	ActiveDemands(context.Context, int64) ([]operations.DemandRecord, error)
+	Instance(context.Context, string) (operations.Instance, error)
 }
 
 type DemandStatisticsStore interface {

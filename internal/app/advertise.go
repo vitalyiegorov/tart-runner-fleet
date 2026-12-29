@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,10 +36,13 @@ type ScaleSetHeadroom struct {
 	// never an offer: NodeFit is the whole residual, and offering it on every set
 	// is the over-offer ADR 0076 removed.
 	NodeFit int
-	// Placed is the part of Held that already has a guest on this node. Held
-	// beyond it is work waiting for one, which is what the standing offer of
-	// one (issue #422) may never exceed.
+	// Placed is the part of Held that already has a guest, on this node or on
+	// another one that helps (ADR 0115). Held beyond it is work waiting for one,
+	// which is what the standing offer of one (issue #422) may never exceed.
 	Placed int
+	// Elsewhere is the part of Placed on other nodes. It takes no room here, so it
+	// does not use up the configured capacity either.
+	Elsewhere int
 	// Gated is the node's own guardrails refusing admission for host pressure
 	// (hostHealthy is false): memory, swap, CPU, disk or inode. An update drain
 	// is not a gate. A stalled-assignment hold is (ADR 0105): its guests are not
@@ -61,6 +65,7 @@ type ScaleSetHeadroom struct {
 // stays the ceiling and `fleet config validate` keeps its meaning. It never
 // lowers it below what the set holds (up to that ceiling): GitHub has already
 // placed that work here, and an assigned job cannot be moved without a cancel.
+// The set's jobs that other nodes run take no room here and come on top (ADR 0115).
 //
 // Nor does it ever leave a set without one free slot while none of its work is
 // waiting for a guest, a standing offer (issue #422). GitHub assigns a job only
@@ -101,7 +106,7 @@ type ScaleSetHeadroom struct {
 // node that has never planned has no better answer, and advertising zero would
 // withdraw it from every scope it serves.
 func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) int {
-	if !known {
+	if !known || configured <= 0 {
 		return configured
 	}
 	offered := max(0, headroom.Held)
@@ -115,7 +120,7 @@ func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) i
 			offered = max(offered, max(0, headroom.Placed)+1+bid)
 		}
 	}
-	return max(0, min(configured, offered))
+	return max(0, min(configured+headroom.Elsewhere, offered))
 }
 
 // ResidualAdvertisement carries the scheduler's latest view of the node's
@@ -270,7 +275,11 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 	rows := make([]ScaleSetHeadroom, 0, len(bindings))
 	claims := make([]scheduler.Claim, 0, len(bindings))
 	for _, binding := range bindings {
-		broker, err := c.brokerHeld(ctx, binding)
+		broker, last, err := c.brokerHeld(ctx, binding)
+		if err != nil {
+			continue
+		}
+		elsewhere, err := c.startedElsewhere(ctx, binding, in)
 		if err != nil {
 			continue
 		}
@@ -280,12 +289,14 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 				placed++
 			}
 		}
+		elsewhere = min(elsewhere, max(0, last-placed))
+		placed += elsewhere
 		local := held[binding.durableKey()] + placed
-		row := ScaleSetHeadroom{StoreKey: binding.durableKey(), Held: max(local, broker), Placed: placed,
+		row := ScaleSetHeadroom{StoreKey: binding.durableKey(), Held: max(local, broker), Placed: placed, Elsewhere: elsewhere,
 			Gated: gated, Stranded: !scheduler.FitsOnceLinuxDrains(in, binding.Profile.ID)}
 		room := math.MaxInt
 		if binding.Capacity > 0 {
-			room = max(0, binding.Capacity-row.Held)
+			room = max(0, binding.Capacity+elsewhere-row.Held)
 		}
 		rows = append(rows, row)
 		claims = append(claims, scheduler.Claim{Profile: binding.Profile.ID, Room: room,
@@ -314,6 +325,37 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 	return sized
 }
 
+// startedElsewhere counts the set's jobs that run on guests of other nodes. This
+// node holds them until they end, so GitHub counts them against its offer
+// (ADR 0115). One that a guest here still waits for is counted as that
+// guest's, and one that this tick still read as waiting as such.
+//
+// The runner is another node's if no guest here ever had its name, which is how
+// the inbox tells them apart. A start whose own guest is gone is a lost completion.
+func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding, in scheduler.Input) (int, error) {
+	records, err := c.Store.ActiveDemands(ctx, binding.durableKey())
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, record := range records {
+		waitsHere := func(instance domain.Instance) bool {
+			return instance.HoldsAssignment() && instance.Demand == record.DemandKey()
+		}
+		waited := func(demand domain.Demand) bool { return demand.Key == record.DemandKey() }
+		if record.Status != operations.DemandJobStarted || record.RunnerName == "" || slices.ContainsFunc(in.Instances.Value, waitsHere) ||
+			slices.ContainsFunc(in.Demands.Value, waited) {
+			continue
+		}
+		if _, err := c.Store.Instance(ctx, record.RunnerName); errors.Is(err, operations.ErrNotFound) {
+			count++
+		} else if err != nil {
+			return 0, err
+		}
+	}
+	return count, nil
+}
+
 // brokerHeld is GitHub's own count of the work it has placed on this set and
 // not finished: TotalAssignedJobs, which includes running jobs and is the
 // figure the protocol scales by. The other counters are not documented as
@@ -322,22 +364,29 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 // zero when the statistics are absent or stale, because then the set's durable
 // demand and live instances are the better record of what it holds; an
 // unreadable store is an error, not a zero.
-func (c DemandCoordinator) brokerHeld(ctx context.Context, binding Binding) (int, error) {
+//
+// last is the same count from the latest message, however old. Less the guests
+// here, it bounds the jobs that run elsewhere, whose starts came with that message
+// or before it: a lost completion must not keep one of them for longer than GitHub
+// counts it.
+func (c DemandCoordinator) brokerHeld(ctx context.Context, binding Binding) (fresh, last int, err error) {
 	store, ok := c.Store.(DemandStatisticsStore)
 	if !ok {
-		return 0, nil
+		return 0, math.MaxInt, nil
 	}
 	statistics, err := store.DemandStatistics(ctx, binding.durableKey())
 	if errors.Is(err, operations.ErrNotFound) {
-		return 0, nil
+		return 0, math.MaxInt, nil
 	}
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	now := c.now()
-	if !statistics.Valid() || statistics.ObservedAt.IsZero() || statistics.ObservedAt.After(now) ||
-		now.Sub(statistics.ObservedAt) > c.statisticsMaxAge() {
-		return 0, nil
+	if !statistics.Valid() || statistics.ObservedAt.IsZero() || statistics.ObservedAt.After(now) {
+		return 0, math.MaxInt, nil
 	}
-	return statistics.Assigned, nil
+	if now.Sub(statistics.ObservedAt) > c.statisticsMaxAge() {
+		return 0, statistics.Assigned, nil
+	}
+	return statistics.Assigned, statistics.Assigned, nil
 }

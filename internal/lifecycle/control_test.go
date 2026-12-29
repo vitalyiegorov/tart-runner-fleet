@@ -179,6 +179,15 @@ func TestControlRouterJobActiveReflectsDemandProgress(t *testing.T) {
 			t.Fatalf("progress(%s) active=%v/%v; want %v", test.status, active, err, test.wantActive)
 		}
 	}
+	for runner, elsewhere := range map[string]bool{"": false, state.instance.ID: false, "trf-elsewhere": true} {
+		router := newRouter(fakeDemandReader{record: operations.DemandRecord{Status: operations.DemandJobStarted, RunnerName: runner}})
+		if got, err := router.JobElsewhere(context.Background(), state.instance); err != nil || got != elsewhere {
+			t.Fatalf("job on %q: elsewhere=%v, %v", runner, got, err)
+		}
+	}
+	if got, err := newRouter(fakeDemandReader{err: operations.ErrUncertain}).JobElsewhere(context.Background(), state.instance); err == nil || got {
+		t.Fatalf("unread demand: elsewhere=%v, %v", got, err)
+	}
 	// Fail-closed: an unresolvable binding and a demand-lookup error both surface
 	// as errors, which the inventory reads as "not inactive".
 	if _, err := (ControlRouter{State: state}).JobActive(context.Background(), state.instance); !errors.Is(err, operations.ErrUncertain) {

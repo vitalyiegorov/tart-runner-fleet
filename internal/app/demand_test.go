@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,8 @@ import (
 )
 
 type fakeDemandStore struct {
+	guests      []string
+	guestErr    error
 	batches     []operations.DemandEvent
 	records     []operations.DemandRecord
 	scaleSetID  int64
@@ -33,6 +36,10 @@ type noStatisticsStore struct{ inner *fakeDemandStore }
 func (s noStatisticsStore) ApplyDemandBatch(ctx context.Context, scaleSetID, messageID int64, events []operations.DemandEvent) (operations.DemandBatchResult, error) {
 	return s.inner.ApplyDemandBatch(ctx, scaleSetID, messageID, events)
 }
+func (s noStatisticsStore) Instance(ctx context.Context, id string) (operations.Instance, error) {
+	return s.inner.Instance(ctx, id)
+}
+
 func (s noStatisticsStore) ActiveDemands(ctx context.Context, scaleSetID int64) ([]operations.DemandRecord, error) {
 	return s.inner.ActiveDemands(ctx, scaleSetID)
 }
@@ -41,6 +48,12 @@ type statisticsReadErrorStore struct{ *fakeDemandStore }
 
 func (s statisticsReadErrorStore) DemandStatistics(context.Context, int64) (operations.DemandStatistics, error) {
 	return operations.DemandStatistics{}, errors.New("statistics down")
+}
+
+type activeDemandsErrorStore struct{ *fakeDemandStore }
+
+func (s activeDemandsErrorStore) ActiveDemands(context.Context, int64) ([]operations.DemandRecord, error) {
+	return nil, errors.New("demand rows down")
 }
 
 type statisticsNotFoundStore struct{ *fakeDemandStore }
@@ -235,6 +248,18 @@ func (f *fakeDemandStore) ApplyDemandBatch(_ context.Context, scaleSetID, messag
 	f.batches = append([]operations.DemandEvent(nil), events...)
 	return operations.DemandBatchResult{Applied: f.applied, Reset: f.reset}, nil
 }
+
+// Instance knows the guests in f.guests, live or deleted.
+func (f *fakeDemandStore) Instance(_ context.Context, id string) (operations.Instance, error) {
+	if f.guestErr != nil {
+		return operations.Instance{}, f.guestErr
+	}
+	if slices.Contains(f.guests, id) {
+		return operations.Instance{ID: id}, nil
+	}
+	return operations.Instance{}, operations.ErrNotFound
+}
+
 func (f *fakeDemandStore) ActiveDemands(context.Context, int64) ([]operations.DemandRecord, error) {
 	return append([]operations.DemandRecord(nil), f.records...), f.err
 }

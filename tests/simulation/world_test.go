@@ -645,6 +645,11 @@ func (r simRecovery) JobActive(ctx context.Context, instance operations.Instance
 	return record.Status == operations.DemandJobStarted, nil
 }
 
+func (r simRecovery) JobElsewhere(ctx context.Context, instance operations.Instance) (bool, error) {
+	record, err := r.world.store.DemandRecord(ctx, r.world.storeKeyFor(instance), instance.Demand.JobID)
+	return err == nil && record.RunnerName != "" && record.RunnerName != instance.ID, err
+}
+
 // simGuestProbe is the node's guest-liveness probe. It answers from the
 // simulator's own physics rather than from anything the fleet has learned,
 // because the discrimination under test IS the classification: a dead guest
@@ -922,6 +927,11 @@ type world struct {
 	known map[string]finding
 	// checkers are the property oracles evaluated after every tick.
 	checkers []checker
+	// elsewhere is what other nodes do to this node's jobs between two ticks; nil
+	// is a node that nobody helps. refusedBatches counts broker messages the fleet
+	// answered with an error, each of which costs production a session.
+	elsewhere      func()
+	refusedBatches int
 }
 
 type jobStatus string
@@ -979,7 +989,14 @@ type simJob struct {
 	// emptyExits is how many more runners this job will waste before GitHub hands
 	// it to one, and exitedEmpty how many it has (issue #493).
 	emptyExits, exitedEmpty int
-	lastEmptyExit           time.Time
+	// takenFrom is the dead runner GitHub has just taken this job back from and
+	// not yet reported (ADR 0115).
+	takenFrom string
+	// handedToDead marks an acquired job whose runner died before it began. GitHub
+	// keeps it there for five minutes: REST lists it as queued, no set counts it as
+	// assigned, and the runner cannot be removed (ADR 0115).
+	handedToDead  bool
+	lastEmptyExit time.Time
 }
 
 // simMessage is one scale-set message in flight.
@@ -1131,7 +1148,7 @@ func (w *world) jobByRequest(requestID int64) *simJob {
 // job that has actually started blocks removal.
 func (w *world) runnerExecuting(name string) bool {
 	for _, job := range w.jobs {
-		if job.runner == name && job.status == jobRunning {
+		if job.runner == name && (job.status == jobRunning || job.handedToDead) {
 			return true
 		}
 	}
@@ -1152,6 +1169,9 @@ func (w *world) run() []finding {
 	for w.tick = 1; w.tick <= w.trace.Ticks; w.tick++ {
 		w.now = simEpoch.Add(time.Duration(w.tick) * simTick)
 		w.applyTraceEvents()
+		if w.elsewhere != nil {
+			w.elsewhere() // before a runner that has just been handed a job starts it
+		}
 		w.advancePhysics()
 		w.restartSequence()
 		w.produceMessages()
@@ -1759,6 +1779,9 @@ func (w *world) storeKeyFor(instance operations.Instance) int64 {
 func (w *world) releaseRunner(name string) {
 	for _, job := range w.jobs {
 		if job.runner != name {
+			continue
+		}
+		if job.handedToDead {
 			continue
 		}
 		job.runner = ""

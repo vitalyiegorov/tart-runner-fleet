@@ -60,7 +60,7 @@ func TestIssue526FreshAuditReoffersAllGatedArrival(t *testing.T) {
 	}
 	job := githubscaleset.WorkflowJob{ID: 520, RunID: 520, RunAttempt: 1, Repository: githubscaleset.Repository{Owner: "a", Name: "repo"}, Name: "large", Status: "queued", Labels: binding.ScaleSetLabels, CreatedAt: simEpoch.Add(4 * simTick), QueueTimeExact: true}
 	snapshot := simSnapshotView{snapshot: &simSnapshot{at: w.now, jobs: []githubscaleset.WorkflowJob{job}}}
-	coordinator := app.DemandCoordinator{Store: w.store, Now: func() time.Time { return w.now }, AuditedAssignments: []app.ScaleSetAssignment{{Scope: binding.Scope, ID: binding.ScaleSetID, Labels: binding.ScaleSetLabels, Fresh: true}}}
+	coordinator := app.DemandCoordinator{Store: w.store, Now: func() time.Time { return w.now }, AuditedAssignments: []app.ScaleSetAssignment{{Scope: binding.Scope, ID: binding.ScaleSetID, Labels: binding.ScaleSetLabels, UnassignedSince: w.now, Fresh: true}}}
 	broker := &orphanBrokerRecovery{world: w}
 	audits := 0
 	recovery := app.OrphanRecovery{Config: config.OrphanRequeue{Mode: "act"}, AuditMaxAge: 2 * time.Minute, Store: w.store, API: broker, RequestAudit: func(context.Context) error {
@@ -281,7 +281,7 @@ func TestIssue520OrphanRecoveryWaitsForOpenGateInsteadOfStranding(t *testing.T) 
 				Now:   func() time.Time { return w.now },
 				AuditedAssignments: []app.ScaleSetAssignment{{
 					Scope: binding.Scope, ID: binding.ScaleSetID,
-					Labels: binding.ScaleSetLabels, ObservedAt: w.now, Fresh: true,
+					Labels: binding.ScaleSetLabels, ObservedAt: w.now, UnassignedSince: w.now, Fresh: true,
 				}},
 			}
 			findings, err := recovery.Reconcile(w.ctx, coordinator, []app.Binding{binding}, snapshot, 10*time.Minute)
@@ -372,7 +372,7 @@ func TestIssue520OrphanRecoveryRequestsAuditWhenAuditMissing(t *testing.T) {
 			audits++
 			coordinator.AuditedAssignments = []app.ScaleSetAssignment{{
 				Scope: binding.Scope, ID: binding.ScaleSetID,
-				Labels: binding.ScaleSetLabels, ObservedAt: w.now, Fresh: true,
+				Labels: binding.ScaleSetLabels, ObservedAt: w.now, UnassignedSince: w.now, Fresh: true,
 			}}
 			return nil
 		},

@@ -68,6 +68,9 @@ func TestAdvertisedCapacityOnlyLowersAndNeverBelowWhatIsHeld(t *testing.T) {
 		{"a node with one slot left keeps the old offer", 4, ScaleSetHeadroom{Fit: 1, NodeFit: 1}, true, 1},
 		{"the bid stays under the configured ceiling", 1, ScaleSetHeadroom{Fit: 1, NodeFit: 6}, true, 1},
 		{"a gated set suppresses the bid", 4, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 3, Gated: true}, true, 1},
+		{"a job on another node leaves the capacity free", 1, ScaleSetHeadroom{Held: 1, Placed: 1, Elsewhere: 1, Fit: 1, NodeFit: 1}, true, 2},
+		{"a withdrawn set stays at zero beside it", 0, ScaleSetHeadroom{Held: 1, Placed: 1, Elsewhere: 1, Fit: 1, NodeFit: 1}, true, 0},
+		{"a gated node offers nothing beside it", 1, ScaleSetHeadroom{Held: 1, Placed: 1, Elsewhere: 1, Fit: 1, NodeFit: 1, Gated: true}, true, 1},
 		{"a stranded set suppresses the bid", 4, ScaleSetHeadroom{Held: 1, Placed: 1, Fit: 1, NodeFit: 3, Stranded: true}, true, 2},
 	}
 	for _, tc := range cases {
@@ -125,6 +128,42 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	if len(rows) != 1 || rows[0].Held != 2 {
 		t.Fatalf("stale statistics leave the local count (one queued, one live): %+v", rows)
 	}
+	// A job that another node runs is held here until it ends, and it waits for no
+	// guest, so the free slot stays offered (ADR 0115). One on a guest of this node
+	// is not elsewhere, also when that guest is gone and its completion got lost.
+	store.guests = []string{live.ID, "trf-deleted"}
+	store.records = []operations.DemandRecord{{Status: operations.DemandJobStarted, RunnerName: "trf-elsewhere"},
+		{Status: operations.DemandJobStarted, RunnerName: live.ID}, {Status: operations.DemandJobStarted},
+		{Status: operations.DemandJobStarted, RunnerName: "trf-deleted"},
+		{Status: operations.DemandJobAvailable},
+		{Status: operations.DemandJobStarted, RunnerName: "trf-faster", Owner: "owner", Repository: "repo", RunnerRequestID: live.Demand.JobID, WorkflowRunID: live.Demand.RunID}}
+	rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil)
+	if len(rows) != 1 || rows[0].Held != 2 || rows[0].Placed != 2 {
+		t.Fatalf("a job that another node runs is held here: %+v", rows)
+	}
+	// The queue was read before a job started there: it is one of the waiting ones.
+	early := in
+	early.Demands = domain.Fresh([]domain.Demand{{Key: store.records[0].DemandKey()}}, in.Now)
+	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, early, map[int64]int{7: 1}, nil); len(rows) != 1 || rows[0].Held != 2 || rows[0].Placed != 1 {
+		t.Fatalf("one job counted as waiting and as started: %+v", rows)
+	}
+	// GitHub counted one job in its last message, the guest here, so that end got lost.
+	assigned := store.statistics.Assigned
+	store.statistics.Assigned = 1
+	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 1 || rows[0].Held != 1 || rows[0].Elsewhere != 0 {
+		t.Fatalf("a job that GitHub no longer counts still runs elsewhere: %+v", rows)
+	}
+	store.statistics.Assigned = assigned
+	store.guestErr = errors.New("instances down")
+	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
+		t.Fatalf("unreadable instances are unknown, not another node's: %+v", rows)
+	}
+	store.guestErr = nil
+	store.records, store.err = nil, errors.New("demand down")
+	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
+		t.Fatalf("unreadable demand is unknown, not zero: %+v", rows)
+	}
+	store.err = nil
 	missing := DemandCoordinator{Store: statisticsNotFoundStore{store}, Now: coordinator.Now}
 	if rows = missing.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 1 || rows[0].Held != 1 {
 		t.Fatalf("absent statistics leave the live instance: %+v", rows)
@@ -132,6 +171,10 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	broken := DemandCoordinator{Store: statisticsReadErrorStore{store}, Now: coordinator.Now}
 	if rows = broken.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
 		t.Fatalf("unreadable statistics are unknown, not zero: %+v", rows)
+	}
+	unlisted := DemandCoordinator{Store: activeDemandsErrorStore{store}, Now: coordinator.Now}
+	if rows = unlisted.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
+		t.Fatalf("unreadable jobs are unknown, not absent elsewhere: %+v", rows)
 	}
 	unknownProfile := binding
 	unknownProfile.Profile.ID = "absent"

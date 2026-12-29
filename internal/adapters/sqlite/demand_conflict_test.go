@@ -94,16 +94,16 @@ func TestDemandConflictChecks(t *testing.T) {
 				_, err = store.Advance(ctx, lifecycle.StateChange{InstanceID: instance.ID, ExpectedState: instance.State, ExpectedVersion: 99, NextState: operations.StateAssigned})
 			case "transition_instance_cas":
 				instance.Version = 99
-				err = store.enqueueDemandDrain(ctx, instance, nil)
+				err = store.enqueueDemandDrain(ctx, instance, operations.DrainPhaseEvent, nil)
 			case "transition_idempotent_state":
-				if err = store.enqueueDemandDrain(ctx, instance, nil); err != nil {
+				if err = store.enqueueDemandDrain(ctx, instance, operations.DrainPhaseEvent, nil); err != nil {
 					t.Fatal(err)
 				}
 				// An already recorded operation cannot prove a later state is still its target.
 				if _, err = store.db.ExecContext(ctx, `UPDATE instances SET state=? WHERE id=?`, operations.StateDeregistering, instance.ID); err != nil {
 					t.Fatal(err)
 				}
-				err = store.enqueueDemandDrain(ctx, instance, nil)
+				err = store.enqueueDemandDrain(ctx, instance, operations.DrainPhaseEvent, nil)
 			}
 			assertDemandConflict(t, err, check, instance.ID)
 		})

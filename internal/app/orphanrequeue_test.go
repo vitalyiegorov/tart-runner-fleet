@@ -100,7 +100,7 @@ func TestIssue520AutomaticOrphanRequeue(t *testing.T) {
 	for _, scenario := range []string{"act", "running", "excluded", "observe", "off", "sibling owner", "cooldown restart", "rate", "permission", "threshold", "queue slo", "dedupe jobs", "not rerunnable"} {
 		t.Run(scenario, func(t *testing.T) {
 			store := newShardedDemandStore()
-			c := DemandCoordinator{Store: store, Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}}}
+			c := DemandCoordinator{Store: store, Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}}
 			job := restJob(42, 78*time.Minute)
 			snapshot := fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{job}}
 			ledger := &requeueMemory{}
@@ -129,7 +129,7 @@ func TestIssue520AutomaticOrphanRequeue(t *testing.T) {
 				cfg.Mode = "off"
 			case "sibling owner":
 				snapshot.jobs[0].CreatedAt = restShareEpoch.Add(-20 * time.Minute)
-				c.AuditedAssignments = append(c.AuditedAssignments, ScaleSetAssignment{Scope: "sudoku-repo", ID: 0, Labels: job.Labels, Fresh: true})
+				c.AuditedAssignments = append(c.AuditedAssignments, ScaleSetAssignment{Scope: "sudoku-repo", ID: 0, Labels: job.Labels, UnassignedSince: restShareEpoch, Fresh: true})
 			case "rate":
 				for i := range 3 {
 					ledger.records = append(ledger.records, operations.OrphanRequeue{Repository: "other/repo", RunID: int64(i), At: restShareEpoch})
@@ -208,7 +208,7 @@ func TestOrphanRecoveryErrorsFailClosed(t *testing.T) {
 	for _, failure := range []string{"history", "claim", "finish", "action", "observe", "candidate"} {
 		t.Run(failure, func(t *testing.T) {
 			store := newShardedDemandStore()
-			c := DemandCoordinator{Store: store, Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}}}
+			c := DemandCoordinator{Store: store, Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}}
 			snapshot := fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{restJob(42, time.Hour)}}
 			ledger := failingRequeueStore{requeueMemory: &requeueMemory{}, fail: failure}
 			r := OrphanRecovery{Config: config.OrphanRequeue{Mode: "act"}, Store: ledger, API: &requeueAPI{}}
@@ -241,7 +241,7 @@ func TestOrphanOwnerElectsAcrossDifferentJobLabels(t *testing.T) {
 	second.RunID = first.RunID
 	second.Labels = []string{"self-hosted", "other"}
 	snapshot := fakeQueueSnapshot{jobs: []githubscaleset.WorkflowJob{first, second}}
-	rows := []ScaleSetAssignment{{Scope: low.Scope, ID: 1, Labels: first.Labels, Fresh: true}, {Scope: high.Scope, ID: 2, Labels: second.Labels, Fresh: true}}
+	rows := []ScaleSetAssignment{{Scope: low.Scope, ID: 1, Labels: first.Labels, UnassignedSince: restShareEpoch, Fresh: true}, {Scope: high.Scope, ID: 2, Labels: second.Labels, UnassignedSince: restShareEpoch, Fresh: true}}
 	if orphanOwner(rows, []Binding{low}, snapshot, first, 20*time.Minute, 15*time.Minute, 30*time.Minute) != "" || orphanOwner(rows, []Binding{high}, snapshot, second, 20*time.Minute, 15*time.Minute, 30*time.Minute) == "" {
 		t.Fatal("nodes disagreed on actor")
 	}
@@ -252,7 +252,7 @@ func TestOrphanOwnerElectsAcrossDifferentJobLabels(t *testing.T) {
 	snapshot.jobs = append(snapshot.jobs, first)
 	snapshot.jobs[2].RunID = 421
 	rows[0].Fresh = true
-	rows = append(rows, ScaleSetAssignment{Scope: "foreign", ID: 0, Fresh: true})
+	rows = append(rows, ScaleSetAssignment{Scope: "foreign", ID: 0, UnassignedSince: restShareEpoch, Fresh: true})
 	if orphanOwner(rows, []Binding{low}, snapshot, first, 20*time.Minute, 15*time.Minute, 30*time.Minute) != "" {
 		t.Fatal("unrelated run/scope interfered")
 	}
@@ -264,7 +264,7 @@ func TestOrphanCandidateAmbiguityCannotAuthorizeRecovery(t *testing.T) {
 	other.Profile.ID = "different"
 	job := restJob(42, time.Hour)
 	snapshot := fakeQueueSnapshot{at: restShareEpoch, jobs: []githubscaleset.WorkflowJob{job}}
-	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: low.Scope, ID: 1, Fresh: true}}}
+	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: low.Scope, ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}}
 	if _, err := c.orphanCandidates(context.Background(), []Binding{low, other}, snapshot, time.Minute); err == nil {
 		t.Fatal("ambiguous routing authorized recovery")
 	}
@@ -280,7 +280,7 @@ func TestOrphanObserveCooldownAndStagger(t *testing.T) {
 	for _, scenario := range []string{"observe cooldown", "offline owner", "stale audit"} {
 		t.Run(scenario, func(t *testing.T) {
 			job := restJob(42, 78*time.Minute)
-			rows := []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}, {Scope: "sudoku-repo", ID: 0, Labels: job.Labels, Fresh: true}}
+			rows := []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}, {Scope: "sudoku-repo", ID: 0, Labels: job.Labels, UnassignedSince: restShareEpoch, Fresh: true}}
 			if scenario == "stale audit" {
 				rows[0].Fresh = false
 			}
@@ -442,9 +442,10 @@ func TestIssue526OrphanOwnerReasons(t *testing.T) {
 		want string
 	}{
 		{"missing", nil, "awaiting fresh audit"},
+		{"zero from the second of the job", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, UnassignedSince: job.CreatedAt.Add(time.Second - 1), Fresh: true}}, "awaiting fresh audit"},
 		{"stale", []ScaleSetAssignment{{Scope: b.Scope, ID: 2}}, "awaiting fresh audit"},
 		{"assigned", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, Fresh: true, Assigned: 1}}, "assigned to set 2"},
-		{"sibling", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, Fresh: true}, {Scope: b.Scope, ID: 1, Labels: job.Labels, Fresh: true}}, "sibling owner (rank 1)"},
+		{"sibling", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, UnassignedSince: restShareEpoch, Fresh: true}, {Scope: b.Scope, ID: 1, Labels: job.Labels, UnassignedSince: restShareEpoch, Fresh: true}}, "sibling owner (rank 1)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := orphanOwner(tc.rows, []Binding{b}, snapshot, job, 20*time.Minute, 15*time.Minute, 30*time.Minute)
@@ -458,7 +459,7 @@ func TestIssue526OrphanOwnerReasons(t *testing.T) {
 func TestIssue526ThresholdRequestsAuditThenRecovers(t *testing.T) {
 	now := restShareEpoch
 	job := restJob(42, 14*time.Minute)
-	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true, ObservedAt: now.Add(-10 * time.Minute)}}}
+	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true, ObservedAt: now.Add(-10 * time.Minute)}}}
 	snapshot := fakeQueueSnapshot{at: now, jobs: []githubscaleset.WorkflowJob{job}}
 	api := &requeueAPI{}
 	requests := 0
@@ -487,7 +488,7 @@ func TestIssue526ThresholdRequestsAuditThenRecovers(t *testing.T) {
 }
 
 func TestIssue526AuditRequestFailureStaysClosed(t *testing.T) {
-	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}}}
+	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return restShareEpoch }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}}
 	api := &requeueAPI{}
 	r := OrphanRecovery{Config: config.OrphanRequeue{Mode: "act"}, AuditMaxAge: time.Minute, Store: &requeueMemory{}, API: api, RequestAudit: func(context.Context) error { return context.Canceled }}
 	_, err := r.Reconcile(context.Background(), c, []Binding{sharedLabelBinding(1)}, fakeQueueSnapshot{jobs: []githubscaleset.WorkflowJob{restJob(42, time.Hour)}}, time.Minute)
@@ -513,7 +514,7 @@ func TestIssue526DynamicDoesNotStarvePush(t *testing.T) {
 	}
 	defer ledger.Close()
 	now := restShareEpoch
-	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, Fresh: true}}}
+	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now }, AuditedAssignments: []ScaleSetAssignment{{Scope: "sudoku-repo", ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}}
 	dynamic, push := restJob(42, 78*time.Minute), restJob(43, 78*time.Minute)
 	dynamic.RunID = 420
 	push.RunID = 430
@@ -556,7 +557,7 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 		RequestAudit: func(context.Context) error { audits++; return nil },
 	}
 	c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now },
-		AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: 1, Fresh: true}}}
+		AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: 1, UnassignedSince: restShareEpoch, Fresh: true}}}
 	findings, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -588,7 +589,7 @@ func TestIssue520OrphanRecoveryGatesOnLocalOfferingAndMissingAudit(t *testing.T)
 	// Open gate with missing audit wakes auditor and surfaces audit request errors.
 	offering = true
 	// A foreign scope row in AuditedAssignments does not satisfy local coverage.
-	c.AuditedAssignments = []ScaleSetAssignment{{Scope: "other-scope", ID: 99, Fresh: true}}
+	c.AuditedAssignments = []ScaleSetAssignment{{Scope: "other-scope", ID: 99, UnassignedSince: restShareEpoch, Fresh: true}}
 	if findings, err := r.Reconcile(ctx, c, []Binding{binding}, snapshot, 10*time.Minute); err != nil || audits != 1 || !strings.Contains(strings.Join(findings, " "), "awaiting fresh audit") {
 		t.Fatalf("missing audit while open: err=%v audits=%d findings=%v", err, audits, findings)
 	}
@@ -654,7 +655,7 @@ func TestIssue520OfferClosesDuringFinalGitHubReads(t *testing.T) {
 			r := OrphanRecovery{Config: config.OrphanRequeue{Mode: "act"}, Store: ledger, API: observer,
 				CanOffer: func(Binding) bool { return offering }}
 			c := DemandCoordinator{Store: newShardedDemandStore(), Now: func() time.Time { return now },
-				AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: binding.ScaleSetID, Fresh: true}}}
+				AuditedAssignments: []ScaleSetAssignment{{Scope: binding.Scope, ID: binding.ScaleSetID, UnassignedSince: restShareEpoch, Fresh: true}}}
 			findings, err := r.Reconcile(context.Background(), c, []Binding{binding}, fakeQueueSnapshot{jobs: []githubscaleset.WorkflowJob{job}}, 15*time.Minute)
 			if err != nil || !checkedWorkflow || len(ledger.records) != 1 || ledger.records[0].Outcome != "held" ||
 				!strings.Contains(strings.Join(findings, " "), "awaiting open gate") {

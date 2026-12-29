@@ -252,6 +252,10 @@ type Instance struct {
 	// counterpart: both are false when the demand cannot be read, so an unread job
 	// is neither idle nor running (ADR 0105).
 	JobStarted bool
+	// JobElsewhere reports that another runner started the job this Assigned
+	// instance was spawned for, so it is spare: GitHub gives it the next job of its
+	// set, or nothing (ADR 0115). False when the demand cannot be read.
+	JobElsewhere bool
 	// OccupiedSince is when the instance began holding its resource vector: the
 	// instant its durable row was created, because a planned instance already
 	// charges the host envelope (see ConsumesHostResources) whether or not its VM

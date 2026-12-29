@@ -32,6 +32,10 @@ func (s *shardedDemandStore) ApplyDemandBatch(context.Context, int64, int64, []o
 	return operations.DemandBatchResult{}, nil
 }
 
+func (*shardedDemandStore) Instance(context.Context, string) (operations.Instance, error) {
+	return operations.Instance{}, operations.ErrNotFound
+}
+
 func (s *shardedDemandStore) ActiveDemands(_ context.Context, scaleSetID int64) ([]operations.DemandRecord, error) {
 	if s.recordErr != nil {
 		return nil, s.recordErr
@@ -388,6 +392,10 @@ type statisticsFreeStore struct{ inner *shardedDemandStore }
 
 func (s *statisticsFreeStore) ApplyDemandBatch(ctx context.Context, scaleSetID, messageID int64, events []operations.DemandEvent) (operations.DemandBatchResult, error) {
 	return s.inner.ApplyDemandBatch(ctx, scaleSetID, messageID, events)
+}
+
+func (*statisticsFreeStore) Instance(context.Context, string) (operations.Instance, error) {
+	return operations.Instance{}, operations.ErrNotFound
 }
 
 func (s *statisticsFreeStore) ActiveDemands(ctx context.Context, scaleSetID int64) ([]operations.DemandRecord, error) {

@@ -174,6 +174,8 @@ type RecoveryObserver interface {
 	// shows a job currently executing. Its negation is the lingering-runner
 	// evidence the scheduler measures against the idle-runner deadline.
 	JobActive(context.Context, operations.Instance) (bool, error)
+	// JobElsewhere reports whether another runner started that job.
+	JobElsewhere(context.Context, operations.Instance) (bool, error)
 }
 
 type ProductionInventory struct {
@@ -292,9 +294,13 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 		// An Assigned instance advances to Running only when a JobStarted event
 		// arrives, so its dwell time in Assigned is the age the scheduler measures
 		// against the assignment deadline. UpdatedAt marks entry into the state.
-		assignedSince := time.Time{}
+		assignedSince, jobElsewhere := time.Time{}, false
 		if instance.State == operations.StateAssigned {
 			assignedSince = instance.UpdatedAt
+			if power == domain.InstancePowerRunning && p.Recovery != nil {
+				elsewhere, elsewhereErr := p.Recovery.JobElsewhere(ctx, instance)
+				jobElsewhere = elsewhereErr == nil && elsewhere
+			}
 		}
 		// A provisioning attempt that fails leaves the row in the state it failed
 		// in, so UpdatedAt marks how long provisioning has been stuck at that step.
@@ -337,7 +343,7 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 			// evidence issue #246 spent five reproduction attempts not having.
 			PowerUnreadable: unreadable,
 			AssignedSince:   assignedSince, RunningSince: runningSince, ProvisioningSince: provisioningSince,
-			JobInactive: jobInactive, JobStarted: jobStarted, OccupiedSince: instance.CreatedAt})
+			JobInactive: jobInactive, JobStarted: jobStarted, JobElsewhere: jobElsewhere, OccupiedSince: instance.CreatedAt})
 	}
 	for name := range byName {
 		if strings.HasPrefix(name, "trf-") {

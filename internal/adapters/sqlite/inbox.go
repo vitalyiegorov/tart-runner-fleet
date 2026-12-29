@@ -226,7 +226,31 @@ func toNanos(value time.Time) int64 {
 	return value.UTC().UnixNano()
 }
 
+// takenBack reports that GitHub gave up on a runner that died before the job it
+// was handed began: `canceled`, naming the runner, for a job that waits or that
+// another runner has had since. The same message assigns the job to the set
+// again, but its parts carry no order (ADR 0115). A person who cancels in that
+// moment looks the same; then the row waits until REST proves the job absent.
+func takenBack(record operations.DemandRecord, event operations.DemandEvent) bool {
+	if event.Kind != operations.DemandJobCompleted || event.Result != "canceled" || event.RunnerName == "" {
+		return false
+	}
+	switch record.Status {
+	case operations.DemandJobAvailable, operations.DemandJobAssigned:
+		return true
+	default:
+		return record.RunnerName != "" && record.RunnerName != event.RunnerName
+	}
+}
+
 func mergeDemandEvent(record *operations.DemandRecord, event operations.DemandEvent, now time.Time) {
+	if takenBack(*record, event) {
+		if demandRank(record.Status) < demandRank(operations.DemandJobStarted) {
+			record.Status, record.RunnerID, record.RunnerName = operations.DemandJobAvailable, 0, ""
+		}
+		record.UpdatedAt = now
+		return
+	}
 	if demandRank(event.Kind) >= demandRank(record.Status) {
 		record.Status = event.Kind
 	}
@@ -394,6 +418,12 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 	if err != nil {
 		return err
 	}
+	if takenBack(record, event) {
+		return s.drainDeadRunner(ctx, event.RunnerName)
+	}
+	if record.Status == operations.DemandJobAvailable {
+		return nil // assigned and taken back in one message: it waits
+	}
 	repo := record.Owner + "/" + record.Repository
 	instances, err := s.LiveInstances(ctx)
 	if err != nil {
@@ -427,9 +457,35 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 		if record.Status == operations.DemandJobCompleted {
 			return nil
 		}
+		if record.RunnerName != "" {
+			// A runner that never had a guest here is another node's, which helps
+			// with a job that waited (ADR 0115). There is nothing to project.
+			if _, err := s.Instance(ctx, record.RunnerName); errors.Is(err, operations.ErrNotFound) {
+				return nil
+			}
+		}
 		return operations.ErrUncertain
 	}
 	return s.projectDemandRank(ctx, instance, record.Status)
+}
+
+// drainDeadRunner ends the guest whose runner died with a job that GitHub took
+// back. The job's row says that it waits again, so nothing but GitHub's removal
+// of the runner may decide this drain: that is the stalled assignment's.
+func (s *Store) drainDeadRunner(ctx context.Context, runner string) error {
+	instance, err := s.Instance(ctx, runner)
+	if errors.Is(err, operations.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch instance.State {
+	case operations.StateOnlineIdle, operations.StateAssigned: // one that runs a job is not dead
+		return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseStalledAssignment, nil)
+	default:
+		return nil
+	}
 }
 
 // alignRunnerDemand reconciles the reservation used to provision a JIT runner
@@ -678,13 +734,13 @@ func (s *Store) projectDemandRank(ctx context.Context, instance operations.Insta
 		case operations.DemandJobCompleted:
 			switch instance.State {
 			case operations.StatePlanned, operations.StateCloning, operations.StateBooting, operations.StateReachable:
-				return s.enqueueDemandDrain(ctx, instance, []string{instance.Ownership.OperationID})
+				return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseEvent, []string{instance.Ownership.OperationID})
 			case operations.StateRegistering:
 				if err := advance(operations.StateOnlineIdle); err != nil {
 					return err
 				}
 			case operations.StateOnlineIdle, operations.StateAssigned, operations.StateRunning:
-				return s.enqueueDemandDrain(ctx, instance, nil)
+				return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseEvent, nil)
 			case operations.StateDraining, operations.StateDeregistering, operations.StateStopping, operations.StateDeleted:
 				return nil
 			default:
@@ -783,7 +839,7 @@ func (s *Store) DrainCompletedRunners(ctx context.Context, scaleSetID int64) ([]
 // and a drain an abort ended never blocks the next one (#447). A first event
 // drain keeps `event-drain-<id>` byte-for-byte. The effect key is not scoped: it
 // names the one physical deregistration.
-func (s *Store) enqueueDemandDrain(ctx context.Context, instance operations.Instance, dependencies []string) error {
+func (s *Store) enqueueDemandDrain(ctx context.Context, instance operations.Instance, phase int, dependencies []string) error {
 	now := s.instant()
 	generation, err := s.DrainGeneration(ctx, instance.ID)
 	if err != nil {
@@ -794,7 +850,7 @@ func (s *Store) enqueueDemandDrain(ctx context.Context, instance operations.Inst
 		id += "-g" + strconv.Itoa(generation)
 	}
 	_, _, err = s.Transition(ctx, operations.Transition{InstanceID: instance.ID, ExpectedState: instance.State,
-		ExpectedVersion: instance.Version, NextState: operations.StateDraining, DrainPhase: operations.DrainPhaseEvent,
+		ExpectedVersion: instance.Version, NextState: operations.StateDraining, DrainPhase: phase,
 		Operation: operations.Operation{ID: id, IdempotencyKey: id, EffectKey: "deregister:" + instance.ID,
 			Kind: lifecycle.OperationDrain, ResourceID: instance.ID, Payload: json.RawMessage(`{}`), AvailableAt: now,
 			DependsOn: append([]string(nil), dependencies...)}})

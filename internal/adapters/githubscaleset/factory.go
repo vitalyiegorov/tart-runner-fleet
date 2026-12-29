@@ -47,8 +47,7 @@ type GitHubAppScaleSetConfig struct {
 	ScaleSetID      int
 	Owner           string
 	MaxCapacity     int
-	// Capacity is ScaleSetConfig.Capacity: the per-poll advertisement, which
-	// can only lower MaxCapacity.
+	// Capacity is ScaleSetConfig.Capacity: the per-poll advertisement.
 	Capacity                              func() int
 	InitialCursor                         int
 	PollTimeout                           time.Duration

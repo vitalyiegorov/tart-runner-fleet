@@ -54,9 +54,9 @@ type ScaleSetConfig struct {
 	ScaleSetID  int
 	MaxCapacity int
 	// Capacity, when set, is asked on every long poll for the capacity to
-	// advertise (issue #388). It can only lower MaxCapacity: a larger answer is
-	// clamped to it and a negative one to zero, so the configured truthful
-	// capacity stays the ceiling whatever the caller computes.
+	// advertise (issue #388), in place of MaxCapacity. The caller keeps the
+	// configured ceiling (app.AdvertisedCapacity): only it knows the jobs that other
+	// nodes run, which come on top (ADR 0115). A negative answer is zero.
 	Capacity       func() int
 	PollTimeout    time.Duration
 	RequestTimeout time.Duration
@@ -155,7 +155,7 @@ func (s *ScaleSet) advertisedCapacity() int {
 	if s.advertise == nil {
 		return s.capacity
 	}
-	return min(s.capacity, max(0, s.advertise()))
+	return max(0, s.advertise())
 }
 
 // Handle makes the required ordering explicit: durable work is committed

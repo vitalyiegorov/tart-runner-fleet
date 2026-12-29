@@ -619,10 +619,10 @@ func TestSnapshotCopiesAndTokenFunc(t *testing.T) {
 	}
 }
 
-// TestScaleSetAdvertisesTheProvidedCapacityButNeverMoreThanConfigured is the
-// adapter half of issue #388: each long poll asks the provider afresh, and the
-// answer can only lower the configured truthful capacity.
-func TestScaleSetAdvertisesTheProvidedCapacityButNeverMoreThanConfigured(t *testing.T) {
+// TestScaleSetAdvertisesTheProvidedCapacity is the
+// adapter half of issue #388: each long poll asks the provider afresh. The provider
+// keeps the configured ceiling, above which jobs on other nodes come (ADR 0115).
+func TestScaleSetAdvertisesTheProvidedCapacity(t *testing.T) {
 	answers := []int{0, 1, 9, -3}
 	next := 0
 	f := &fakeScaleSet{}
@@ -645,7 +645,7 @@ func TestScaleSetAdvertisesTheProvidedCapacityButNeverMoreThanConfigured(t *test
 			t.Fatal(err)
 		}
 	}
-	if want := []int{0, 1, 2, 0}; fmt.Sprint(f.capacities) != fmt.Sprint(want) {
+	if want := []int{0, 1, 9, 0}; fmt.Sprint(f.capacities) != fmt.Sprint(want) {
 		t.Fatalf("advertised %v, want %v", f.capacities, want)
 	}
 	static, err := NewScaleSet(ScaleSetConfig{Messages: f, JIT: f, ScaleSetID: 9, MaxCapacity: 2,

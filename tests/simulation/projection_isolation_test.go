@@ -8,10 +8,11 @@ import (
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/lifecycle"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
-// A retained message can name a runner whose local instance is unavailable.
+// A retained message can name a runner whose guest is still booting here.
 // Generate that state beside valid lifecycle events, rather than assuming every
 // delivered event can project. This is a fleet defect, not total demand loss:
 // ApplyDemandBatch has already durably recorded ALL events before projection.
@@ -27,19 +28,20 @@ func TestIssue134ProjectionFailureDoesNotBlockNeighbors(t *testing.T) {
 			}
 			good := []githubscaleset.JobEvent{event(71, githubscaleset.JobStarted), event(72, githubscaleset.JobCompleted)}
 			bad := event(73, githubscaleset.JobStarted)
-			bad.RunnerName = "trf-missing-projection"
-			makeInstance := func(request int64, id string) {
+			bad.RunnerName = "trf-early-projection"
+			makeInstance := func(request int64, id string, state operations.State) {
 				t.Helper()
 				instance := operations.Instance{ID: id, Repo: "a/repo", Platform: binding.Profile.Platform,
 					Profile: binding.Profile.ID, Route: binding.Profile.Route, Resources: binding.Profile.Resources,
 					Demand: domain.DemandKey{Repo: "a/repo", RunID: request, Attempt: 1, JobID: request},
-					State:  operations.StateRegistering, Ownership: operations.Ownership{ControllerID: simOwner, ResourceID: id, OperationID: "spawn-" + id}, CreatedAt: w.now}
+					State:  state, Ownership: operations.Ownership{ControllerID: simOwner, ResourceID: id, OperationID: "spawn-" + id}, CreatedAt: w.now}
 				if err := w.store.CreateInstance(ctx, instance); err != nil {
 					t.Fatal(err)
 				}
 			}
-			makeInstance(71, "trf-projection-start")
-			makeInstance(72, "trf-projection-complete")
+			makeInstance(71, "trf-projection-start", operations.StateRegistering)
+			makeInstance(72, "trf-projection-complete", operations.StateRegistering)
+			makeInstance(73, bad.RunnerName, operations.StateReachable)
 			events := append([]githubscaleset.JobEvent(nil), good[:badIndex]...)
 			events = append(events, bad)
 			events = append(events, good[badIndex:]...)
@@ -67,7 +69,14 @@ func TestIssue134ProjectionFailureDoesNotBlockNeighbors(t *testing.T) {
 			}
 			// Repair only the missing observation, then redeliver the identical message.
 			// The committed inbox is a duplicate; lifecycle retries must still run.
-			makeInstance(73, bad.RunnerName)
+			early, err := w.store.Instance(ctx, bad.RunnerName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = w.store.Advance(ctx, lifecycle.StateChange{InstanceID: early.ID, ExpectedState: early.State,
+				ExpectedVersion: early.Version, NextState: operations.StateRegistering}); err != nil {
+				t.Fatal(err)
+			}
 			changed, err := w.demand.IngestOnceResult(ctx, binding, source)
 			if err != nil || changed || source.acks != 1 {
 				t.Fatalf("recovered replay: changed=%v error=%v acks=%d", changed, err, source.acks)
