@@ -277,6 +277,9 @@ func (h *SystemdHost) Install(ctx context.Context, candidate Generation) error {
 // record of the installed generation goes first, as it does on a Mac: a node whose removal
 // stops halfway must count as not installed, so that it can be installed again.
 func (h *SystemdHost) Remove(ctx context.Context) error {
+	// The daemon may take 30 seconds to stop, and an updater 90.
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
 	if err := h.systemctl(ctx, "show-environment"); err != nil {
 		return fmt.Errorf("the systemd user manager does not answer; log in as this user directly: %w", err)
 	}

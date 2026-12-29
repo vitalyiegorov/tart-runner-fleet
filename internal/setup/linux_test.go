@@ -105,13 +105,18 @@ func TestALinuxMachineThatIsNotReadyIsRefused(t *testing.T) {
 	w := newLinuxWorld(t)
 	w.guests = []executor.Instance{{Name: "trf-linux-2x4-0123456789abcdef", Power: domain.InstancePowerRunning}}
 	w.setup.Machine = func(context.Context) (Machine, error) {
-		return Machine{CPU: 4, MemoryGB: 7, DiskGB: 200, FreeGB: 29}, nil
+		return Machine{CPU: 4, MemoryGB: 7, DiskGB: 200, FreeGB: 20, StoreGB: 29}, nil
 	}
 	mustFail(t, w.setup.Run(context.Background()), "this machine is not ready", "delete it with `podman rm trf-linux-2x4-0123456789abcdef`",
 		"30 GB of free disk space is required; this machine has 29 GB")
 	if len(w.calls) != 0 {
 		t.Errorf("calls %v", w.calls)
 	}
+	// The image is not on the system disk, and the daemon guards that one.
+	w.setup.Machine = func(context.Context) (Machine, error) {
+		return Machine{CPU: 4, MemoryGB: 7, DiskGB: 200, FreeGB: 19, StoreGB: 900}, nil
+	}
+	mustFail(t, w.setup.Run(context.Background()), "20 GB of free space is required on the system disk; it has 19 GB")
 	// A machine without a screen is not asked to open a page.
 	w = newLinuxWorld(t, "acme")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -136,14 +141,14 @@ func TestEveryLinuxMachineGetsAConfigurationThatFits(t *testing.T) {
 		machine      Machine
 		large, small int
 	}{
-		{Machine{2, 7, 60, 0}, 0, 1},
-		{Machine{4, 7, 80, 0}, 0, 1},
-		{Machine{4, 15, 250, 0}, 0, 1},
-		{Machine{6, 15, 250, 0}, 1, 2},
-		{Machine{8, 31, 500, 0}, 1, 3},
-		{Machine{16, 62, 1000, 0}, 3, 7},
-		{Machine{24, 59, 1000, 0}, 5, 10},
-		{Machine{128, 503, 4000, 0}, 16, 16},
+		{Machine{2, 7, 60, 0, 0}, 0, 1},
+		{Machine{4, 7, 80, 0, 0}, 0, 1},
+		{Machine{4, 15, 250, 0, 0}, 0, 1},
+		{Machine{6, 15, 250, 0, 0}, 1, 2},
+		{Machine{8, 31, 500, 0, 0}, 1, 3},
+		{Machine{16, 62, 1000, 0, 0}, 3, 7},
+		{Machine{24, 59, 1000, 0, 0}, 5, 10},
+		{Machine{128, 503, 4000, 0, 0}, 16, 16},
 	} {
 		t.Run(fmt.Sprintf("%dx%d", tc.machine.CPU, tc.machine.MemoryGB), func(t *testing.T) {
 			s, err := fitLinux(tc.machine)
@@ -173,14 +178,15 @@ func TestEveryLinuxMachineGetsAConfigurationThatFits(t *testing.T) {
 			}
 		})
 	}
-	for _, small := range []Machine{{1, 16, 100, 0}, {4, 5, 100, 0}} {
+	for _, small := range []Machine{{1, 16, 100, 0, 0}, {4, 5, 100, 0, 0}} {
 		if _, err := fitLinux(small); err == nil {
 			t.Errorf("%+v was accepted", small)
 		}
 	}
 }
 
-const readyPodman = "4.9.3 true v2 2 2 [cpu io memory pids]\n"
+const readyPodman = `{"host":{"cgroupVersion":"v2","cgroupControllers":["cpu","io","memory","pids"],"security":{"rootless":true},` +
+	`"idMappings":{"uidmap":[{"container_id":0,"size":1},{"size":65536}],"gidmap":[{"size":1},{"size":65536}]}},"version":{"APIVersion":"4.9.3","Version":"4.9.3"}}` + "\n"
 
 // linuxHost is an account and what its commands answer.
 type linuxHost map[string]string
@@ -231,14 +237,14 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 		{linuxHost{"podman info": "!Error: cannot set up namespace"}, "does not work for this account: Error: cannot set up namespace"},
 		{linuxHost{"podman info": "!"}, "does not work for this account: exit status 125"},
 		{linuxHost{"podman info": "nothing"}, "does not work for this account: nothing"},
-		{linuxHost{"podman info": "5.7.0 false v2 2 2 [cpu memory]"}, "must run without root"},
-		{linuxHost{"podman info": "4.8.3 true v2 2 2 [cpu memory]"}, "Podman 4.9 or later is required; this one is 4.8.3"},
-		{linuxHost{"podman info": "3.4.4 true v2 2 2 [cpu memory]"}, "this one is 3.4.4"},
-		{linuxHost{"podman info": "new true v2 2 2 [cpu memory]"}, "does not work for this account: new"},
-		{linuxHost{"podman info": "5.7.0 true v2 2 1 [cpu memory]"}, "--add-subgids"},
-		{linuxHost{"podman info": "5.7.0 true v2 1 2 [cpu memory]"}, "--add-subuids 100000-165535 --add-subgids 100000-165535 ada"},
-		{linuxHost{"podman info": "5.7.0 true v2 2 2 [memory pids]"}, "may not limit the CPU and memory of its containers (cgroup v2, memory pids)"},
-		{linuxHost{"podman info": "5.7.0 true v1 2 2 []"}, "(cgroup v1, )"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `true`, `false`, 1)}, "must run without root"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `"Version":"4.9.3"`, `"Version":"4.8.3"`, 1)}, "Podman 4.9 or later is required; this one is 4.8.3"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `"Version":"4.9.3"`, `"Version":"3.4.4"`, 1)}, "this one is 3.4.4"},
+		{linuxHost{"podman info": "{}"}, "does not work for this account: {}"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `"gidmap":[{"size":1},{"size":65536}]`, `"gidmap":[{"size":1},{"size":100}]`, 1)}, "--add-subgids"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `{"container_id":0,"size":1},{"size":65536}`, `{"size":1}`, 1)}, "--add-subuids 100000-165535 --add-subgids 100000-165535 ada"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `"cpu","io",`, ``, 1)}, "may not limit the CPU and memory of its containers (cgroup v2, memory pids)"},
+		{linuxHost{"podman info": strings.Replace(readyPodman, `"v2","cgroupControllers":["cpu","io","memory","pids"]`, `"v1","cgroupControllers":[]`, 1)}, "(cgroup v1, )"},
 	} {
 		if missing := ask(tc.host); !strings.Contains(missing, tc.want) || strings.Contains(missing, "\n") {
 			t.Errorf("%v: %q", tc.host, missing)
@@ -263,10 +269,12 @@ func TestASessionMustSeeWhatTheServiceSees(t *testing.T) {
 	t.Setenv("HOME", "/home/ada")
 	for _, tc := range []struct{ name, here, there, want string }{
 		{"XDG_CONFIG_HOME", "", "", ""},
-		{"XDG_CONFIG_HOME", "/home/ada/.config", "", ""},
+		{"XDG_CONFIG_HOME", "/home/ada/.config/", "", ""},
+		{"XDG_DATA_HOME", "relative", "", ""},
 		{"XDG_DATA_HOME", "/srv/data", "/srv/data", ""},
-		{"XDG_DATA_HOME", "/srv/data", "", "XDG_DATA_HOME is /srv/data here and /home/ada/.local/share for"},
-		{"XDG_CONFIG_HOME", "", "/srv/config", "XDG_CONFIG_HOME is /home/ada/.config here and /srv/config for"},
+		{"XDG_DATA_HOME", "/srv/data", "", "this session uses /srv/data/tart-runner-fleet and"},
+		{"XDG_CONFIG_HOME", "", "/srv/config", "the services of this account /home/ada/.local/share/tart-runner-fleet and /srv/config/systemd/user"},
+		{"HOME", "/tmp/other", "", "this session uses /tmp/other/"},
 		{"CONTAINER_HOST", "ssh://192.0.2.9", "", "CONTAINER_HOST sends Podman to another machine"},
 		{"CONTAINER_CONNECTION", "", "farm", "CONTAINER_CONNECTION sends Podman to another machine"},
 	} {
@@ -302,18 +310,18 @@ func TestTheRunnerImageIsListedBesideTheContainers(t *testing.T) {
 
 func TestALinuxMachineIsMeasured(t *testing.T) {
 	meminfo := filepath.Join(t.TempDir(), "meminfo")
-	_, err := measureLinux(meminfo)
+	_, err := measureLinux(meminfo, "/")
 	mustFail(t, err, "no such file")
 	for body, want := range map[string]int{"MemTotal:       16269788 kB\nMemFree: 1 kB\n": 15, "nothing": 0} {
 		if err := os.WriteFile(meminfo, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		machine, err := measureLinux(meminfo, "/", t.TempDir())
+		machine, err := measureLinux(meminfo, t.TempDir())
 		if want == 0 {
 			mustFail(t, err, meminfo)
 			continue
 		}
-		if err != nil || machine.MemoryGB != want || machine.CPU != runtime.NumCPU() || machine.DiskGB <= 0 {
+		if err != nil || machine.MemoryGB != want || machine.CPU != runtime.NumCPU() || machine.DiskGB <= 0 || machine.StoreGB <= 0 {
 			t.Errorf("machine %+v, %v", machine, err)
 		}
 	}

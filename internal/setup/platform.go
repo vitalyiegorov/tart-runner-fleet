@@ -30,8 +30,9 @@ type platform struct {
 	config                         func(size, record) map[string]any
 }
 
-// Machine is what the size of a node depends on.
-type Machine struct{ CPU, MemoryGB, DiskGB, FreeGB int }
+// Machine is what the size of a node depends on. DiskGB and FreeGB are of the disk whose
+// free space the daemon guards, and StoreGB is free where the images are.
+type Machine struct{ CPU, MemoryGB, DiskGB, FreeGB, StoreGB int }
 
 // shape is one kind of runner and how many of it run at once.
 type shape struct {

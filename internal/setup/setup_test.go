@@ -115,7 +115,7 @@ func newWorldOn(t *testing.T, platform platform, answers ...string) *world {
 	_ = free.Close()
 	w.setup = Setup{platform: platform, Layout: layout, ReleaseDir: release, Version: testVersion, Out: w.out, Web: w.github.URL, API: w.github.URL + "/api",
 		HTTP: w.github.Client(), Command: w, Machine: func(context.Context) (Machine, error) {
-			return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 200}, nil
+			return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 200, StoreGB: 200}, nil
 		},
 		Missing: func(context.Context, bool) []string { return nil },
 		Guests:  func(context.Context) ([]executor.Instance, error) { return slices.Clone(w.guests), nil },
@@ -602,12 +602,12 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 		builder, compact shape
 		freeDisk         int
 	}{
-		{"M1 mini", Machine{8, 16, 256, 0}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M4 mini", Machine{10, 16, 256, 0}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M3 Pro", Machine{11, 18, 512, 0}, shape{builderLabel, 9, 10, 1}, shape{compactLabel, 4, 7, 1}, 40},
-		{"M4 mini 24", Machine{10, 24, 512, 0}, shape{builderLabel, 8, 14, 1}, shape{compactLabel, 4, 8, 2}, 40},
-		{"M4 Pro mini", Machine{14, 48, 1000, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 40},
-		{"M2 Ultra", Machine{24, 192, 8000, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M1 mini", Machine{8, 16, 256, 0, 0}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M4 mini", Machine{10, 16, 256, 0, 0}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M3 Pro", Machine{11, 18, 512, 0, 0}, shape{builderLabel, 9, 10, 1}, shape{compactLabel, 4, 7, 1}, 40},
+		{"M4 mini 24", Machine{10, 24, 512, 0, 0}, shape{builderLabel, 8, 14, 1}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M4 Pro mini", Machine{14, 48, 1000, 0, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M2 Ultra", Machine{24, 192, 8000, 0, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 40},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, err := fitMac(tc.machine)
@@ -634,7 +634,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 			}
 		})
 	}
-	for _, small := range []Machine{{8, 8, 256, 0}, {4, 32, 256, 0}} {
+	for _, small := range []Machine{{8, 8, 256, 0, 0}, {4, 32, 256, 0, 0}} {
 		if _, err := fitMac(small); err == nil {
 			t.Errorf("%+v was accepted", small)
 		}
@@ -1135,7 +1135,7 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 		{"disk", func(w *world) {
 			w.guests = []executor.Instance{{Name: w.own(macImage), Power: domain.InstancePowerStopped}}
 			w.setup.Machine = func(context.Context) (Machine, error) {
-				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 30}, nil
+				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 30, StoreGB: 30}, nil
 			}
 		}, "40 GB of free disk space is required; this machine has 30 GB"},
 		{"key mode", func(w *world) { w.chmod(w.setup.state(keyFile), 0o644) }, "0600"},

@@ -324,6 +324,35 @@ func TestTheViewIsReadableByTheContainersMappedUser(t *testing.T) {
 	}
 }
 
+// Podman labels the files for SELinux when a container starts, and a replaced file has lost
+// its label while another container of that width starts.
+func TestTheViewOfAWidthIsWrittenOnce(t *testing.T) {
+	adapter := viewAdapter(t, hostCPUInfo, hostStat)
+	inode := func() uint64 {
+		_, stat, ok := adapter.writeVectorView(2)
+		info, err := os.Stat(stat)
+		if !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		return info.Sys().(*syscall.Stat_t).Ino
+	}
+	first := inode()
+	held, err := os.Open(filepath.Join(adapter.VectorViewDir, "2", "stat")) // so that its number is not given again
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if inode() != first {
+		t.Error("the second container replaced the file of the first")
+	}
+	if err := os.Remove(held.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if inode() == first {
+		t.Error("a file that is gone was not written again")
+	}
+}
+
 // A chmod that fails must clean up its staging file and narrow nothing, the
 // same fail-open contract every other failure in writeFileAtomic keeps.
 func TestAFailedChmodLeavesNoStagingFileBehind(t *testing.T) {

@@ -316,6 +316,9 @@ type Adapter struct {
 	mu      sync.Mutex
 	healthy bool
 
+	vectorViewMu sync.Mutex
+	vectorViews  map[int]bool
+
 	oomScoreAdjOnce sync.Once
 	oomScoreAdj     int
 }
