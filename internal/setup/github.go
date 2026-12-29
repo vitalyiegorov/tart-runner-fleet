@@ -126,7 +126,7 @@ func (s Setup) register(ctx context.Context, r record) (registration, error) {
 		defer cancel()
 		_ = server.Shutdown(closing)
 	}()
-	s.browse(ctx, "Create the App in the browser window that opens", home+"/")
+	s.browse(ctx, "Create the App in your browser", home+"/")
 	if s.Remote != "" {
 		_, port, _ := net.SplitHostPort(listener.Addr().String())
 		s.say("If your browser is on another computer, run this there first, and open the address on it:\n  ssh -N -L %[1]s:127.0.0.1:%[1]s %[2]s\n", port, s.Remote)
