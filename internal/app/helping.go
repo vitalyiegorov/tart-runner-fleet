@@ -197,10 +197,15 @@ func sharedLabels(name string, labels []string) []string {
 // plan returns a plan that starts one guest for another node, and its job, in place
 // of a first plan that is empty. Without one it returns the first plan and no job.
 // While an own job waits for room nothing is started, or the jobs of other nodes could
-// take that room again and again. One that only waits for its repository's cap does not
-// count, and if it is old the planner keeps its room from the candidate.
+// take that room again and again. One that would fit and only waits for its repository's
+// cap does not count, and once it is old the planner keeps its room from the candidate.
 func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand) (scheduler.Plan, []domain.Demand) {
-	waitsForRoom := func(own domain.Demand) bool { return !scheduler.AtRepositoryCap(in, own.Key.Repo) }
+	waitsForRoom := func(own domain.Demand) bool {
+		alone := in
+		alone.Demands.Value = nil
+		room, known := scheduler.ProfileHeadroom(alone, own.Profile)
+		return !known || room < 1 || !scheduler.AtRepositoryCap(in, own.Key.Repo)
+	}
 	if h == nil || first.Status != scheduler.PlanReady {
 		return first, nil
 	}

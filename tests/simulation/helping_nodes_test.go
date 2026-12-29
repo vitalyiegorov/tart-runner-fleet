@@ -220,12 +220,15 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 	}
 	in := scheduler.Input{Now: w.now, Config: w.cfg.Scheduler, Demands: domain.Fresh(seen.Demands, w.now),
 		Instances: domain.Fresh(seen.Instances, w.now), Host: domain.Fresh(seen.Host, w.now)}
-	waitsForRoom := func(own domain.DemandKey) bool {
+	alone := in
+	alone.Demands.Value = nil
+	waitsForRoom := func(own domain.DemandKey, profile domain.ProfileID) bool {
 		served := func(guest domain.Instance) bool { return guest.IncarnatesDemand() && guest.Demand == own }
-		return !scheduler.AtRepositoryCap(in, own.Repo) && !slices.ContainsFunc(seen.Instances, served)
+		room, known := scheduler.ProfileHeadroom(alone, profile)
+		return (!known || room < 1 || !scheduler.AtRepositoryCap(in, own.Repo)) && !slices.ContainsFunc(seen.Instances, served)
 	}
 	for _, own := range seen.Demands {
-		if waitsForRoom(own.Key) && slices.ContainsFunc(seen.Plan.Operations, func(operation scheduler.Operation) bool { return operation.HelpsSet != 0 }) {
+		if waitsForRoom(own.Key, own.Profile) && slices.ContainsFunc(seen.Plan.Operations, func(operation scheduler.Operation) bool { return operation.HelpsSet != 0 }) {
 			t.Fatalf("tick %d: %s helps while its own job %s waits for room", w.tick, node.name, own.Key)
 		}
 	}
@@ -234,7 +237,7 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 		return
 	}
 	for _, own := range w.jobs {
-		if own.status == jobQueued && waitsForRoom(w.keyOf(own)) {
+		if own.status == jobQueued && waitsForRoom(w.keyOf(own), w.cfg.Bindings[own.binding].Profile.ID) {
 			return
 		}
 	}
@@ -339,6 +342,11 @@ func TestNoNodeStaysFreeBesideAWaitingJob(t *testing.T) {
 						node := defaultWorld()
 						node.Name, node.Repos, node.BrokerHonorsAdvertisedCapacity = name, []string{"a/repo", "b/repo", "c/repo"}, true
 						configs = append(configs, node.withScopes(int64(index)*100, profiles...))
+					}
+				}
+				if seed%8 >= 4 { // repositories that often reach their caps
+					for _, config := range configs {
+						config.Scheduler.RepoCaps["a/repo"], config.Scheduler.RepoCaps["b/repo"] = 1, 2
 					}
 				}
 				fleet := newHelpingFleet(t, configs, 200, seed)

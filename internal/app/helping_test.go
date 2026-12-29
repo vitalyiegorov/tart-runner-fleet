@@ -226,7 +226,6 @@ func TestNoHelpWhileAnOwnJobWaitsForRoom(t *testing.T) {
 	large.ID, large.Route, large.Resources = "large", "large", domain.Resources{CPU: 4, MemoryMB: 8192, Slots: 1}
 	cfg.Profiles["large"] = large
 	cfg.LinuxCapacity = domain.Resources{CPU: 6, MemoryMB: 12_288, Slots: 3}
-	cfg.RepoCaps = map[string]int{"owner/repo": 1, "owner/own": 3}
 	first, second := node.guest(domain.InstanceRunning, 0, 1), node.guest(domain.InstanceRunning, 0, 2)
 	second.ID = "second"
 	guests := []domain.Instance{first, second}
@@ -238,10 +237,13 @@ func TestNoHelpWhileAnOwnJobWaitsForRoom(t *testing.T) {
 	host := domain.Host{Available: domain.Resources{CPU: 2, MemoryMB: 4096, Slots: 1}, Pressure: domain.HostPressure{FreeDiskGB: 200, AdmissionAllowed: true}}
 	in := scheduler.Input{Now: helpNow, Config: cfg, Demands: domain.Fresh([]domain.Demand{own}, helpNow), Instances: domain.Fresh(guests, helpNow), Host: domain.Fresh(host, helpNow)}
 	for _, waited := range []time.Duration{time.Second, time.Hour} {
-		own.CreatedAt = helpNow.Add(-waited)
-		in.Demands = domain.Fresh([]domain.Demand{own}, helpNow)
-		if plan, helped := node.engine.Help.plan(in, scheduler.PlanTick(in), []domain.Demand{own}); len(helped) != 0 || len(plan.Operations) != 0 {
-			t.Fatalf("own job waited %s: helped %+v", waited, helped)
+		for _, limit := range []int{3, 2} { // at its cap of two it lacks the room all the same
+			own.CreatedAt = helpNow.Add(-waited)
+			in.Demands = domain.Fresh([]domain.Demand{own}, helpNow)
+			in.Config.RepoCaps = map[string]int{"owner/repo": 1, "owner/own": limit}
+			if plan, helped := node.engine.Help.plan(in, scheduler.PlanTick(in), []domain.Demand{own}); len(helped) != 0 || len(plan.Operations) != 0 {
+				t.Errorf("own job waited %s with cap %d: helped %+v", waited, limit, helped)
+			}
 		}
 	}
 	in.Demands = domain.Fresh([]domain.Demand(nil), helpNow)
