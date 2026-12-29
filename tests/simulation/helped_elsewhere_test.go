@@ -3,6 +3,7 @@ package simulation_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,15 +31,16 @@ func (h *helpedNode) step() {
 			continue
 		}
 		delete(h.dead, job)
+		job.handedToDead = false
 		if job.status != jobAcquired {
 			continue // its guest was already gone, and with it the job's assignment
 		}
 		job.takenFrom, job.runner, job.status = job.runner, "", jobQueued
 		job.announced = map[operations.DemandEventKind]bool{operations.DemandJobAvailable: true}
-		if w.vms[job.takenFrom] {
-			h.takenHere++
-		} else {
+		if strings.HasPrefix(job.takenFrom, "trf-elsewhere-") {
 			h.takenElsewhere++
+		} else {
+			h.takenHere++
 		}
 	}
 	for _, job := range w.jobs {
@@ -48,12 +50,13 @@ func (h *helpedNode) step() {
 			job.runner = fmt.Sprintf("trf-elsewhere-%d", h.helped)
 			job.status, job.startedAt, job.remaining = jobRunning, w.now, simJobTicks
 			if h.random.IntN(4) == 0 {
-				job.status = jobAcquired
+				job.status, job.handedToDead = jobAcquired, true
 				w.stalledRunner[job.runner] = true
 				h.dead[job] = w.tick
 			}
 		case job.status == jobAcquired && h.random.IntN(16) == 0:
-			if _, dead := h.dead[job]; !dead {
+			if !job.handedToDead {
+				job.handedToDead = true
 				w.stalledRunner[job.runner] = true
 				h.dead[job] = w.tick
 			}

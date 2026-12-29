@@ -1980,7 +1980,7 @@ func (a *parkedScaleSetAuditor) audit(ctx context.Context, now time.Time) error 
 	// this run is judged against what the previous one saw and a first sighting
 	// can never be a finding.
 	a.holding = scalesetaudit.Track(a.holding, result, now)
-	a.unassigned = trackUnassigned(a.unassigned, result, now)
+	a.unassigned = trackUnassigned(a.unassigned, result, now, a.now().UTC())
 	// Both halves of one audit are published together, and neither failure hides
 	// the other: a node that could publish its parked rows and not its findings
 	// would read healthier than it is.
@@ -2283,16 +2283,18 @@ const takeBack = 5 * time.Minute
 
 // trackUnassigned adds one audit to each set's unbroken run of zeros. The run's
 // first entry is the latest reading that is older than takeBack, or the first one
-// of a run that is not. Older ones say nothing more, so they go.
-func trackUnassigned(previous map[scalesetaudit.Key][]time.Time, result scalesetaudit.Result, now time.Time) map[scalesetaudit.Key][]time.Time {
+// of a run that is not. Older ones say nothing more, so they go. A reading happened
+// at some time between the audit's start and its end: a later one is dated by its
+// start and an earlier one by its end, so the time between them is never too long.
+func trackUnassigned(previous map[scalesetaudit.Key][]time.Time, result scalesetaudit.Result, started, ended time.Time) map[scalesetaudit.Key][]time.Time {
 	tracked := make(map[scalesetaudit.Key][]time.Time, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
 		if set.Assigned > 0 {
 			continue
 		}
 		key := scalesetaudit.Key{Scope: set.Scope, ID: set.ID}
-		readings := append(slices.Clone(previous[key]), now)
-		for len(readings) > 1 && now.Sub(readings[1]) > takeBack {
+		readings := append(slices.Clone(previous[key]), ended)
+		for len(readings) > 1 && started.Sub(readings[1]) > takeBack {
 			readings = readings[1:]
 		}
 		tracked[key] = readings

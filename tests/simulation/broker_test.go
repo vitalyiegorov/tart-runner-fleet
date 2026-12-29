@@ -395,7 +395,9 @@ func (w *world) statisticsFor(binding int) (available, assigned, running int) {
 		case jobQueued:
 			available++
 		case jobAcquired:
-			assigned++
+			if !job.handedToDead {
+				assigned++
+			}
 		case jobRunning:
 			assigned++
 			running++
@@ -539,7 +541,7 @@ func (w *world) captureSnapshot() {
 			snapshot.outstanding++
 		case jobDone, jobCancelled:
 		}
-		if job.status != jobQueued || job.silentCancel {
+		if (job.status != jobQueued && !job.handedToDead) || job.silentCancel {
 			// A silently cancelled run is absent from REST while the broker still
 			// advertises it. That disagreement is the only evidence ADR 0026 accepts.
 			continue

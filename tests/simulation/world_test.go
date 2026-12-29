@@ -991,7 +991,11 @@ type simJob struct {
 	emptyExits, exitedEmpty int
 	// takenFrom is the dead runner GitHub has just taken this job back from and
 	// not yet reported (ADR 0115).
-	takenFrom     string
+	takenFrom string
+	// handedToDead marks an acquired job whose runner died before it began. GitHub
+	// keeps it there for five minutes: REST lists it as queued, no set counts it as
+	// assigned, and the runner cannot be removed (ADR 0115).
+	handedToDead  bool
 	lastEmptyExit time.Time
 }
 
@@ -1144,7 +1148,7 @@ func (w *world) jobByRequest(requestID int64) *simJob {
 // job that has actually started blocks removal.
 func (w *world) runnerExecuting(name string) bool {
 	for _, job := range w.jobs {
-		if job.runner == name && job.status == jobRunning {
+		if job.runner == name && (job.status == jobRunning || job.handedToDead) {
 			return true
 		}
 	}
@@ -1775,6 +1779,9 @@ func (w *world) storeKeyFor(instance operations.Instance) int64 {
 func (w *world) releaseRunner(name string) {
 	for _, job := range w.jobs {
 		if job.runner != name {
+			continue
+		}
+		if job.handedToDead {
 			continue
 		}
 		job.runner = ""

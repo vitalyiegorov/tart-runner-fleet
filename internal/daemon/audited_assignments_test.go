@@ -73,3 +73,22 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 		t.Fatalf("a stale audit says nothing: %+v", rows)
 	}
 }
+
+// An audit takes time, and nobody knows when in it GitHub counted. Two audits are
+// as far apart as the first one's end and the second one's start.
+func TestASlowAuditDoesNotAgeAZero(t *testing.T) {
+	start := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	set := scalesetaudit.ScaleSet{Scope: "owner", ID: 2}
+	result := scalesetaudit.Result{ScaleSets: []scalesetaudit.ScaleSet{set}}
+	first, second := start.Add(20*time.Second), start.Add(takeBack+20*time.Second)
+	readings := trackUnassigned(nil, result, start, first)
+	readings = trackUnassigned(readings, result, second, second)
+	third := second.Add(time.Second)
+	if rows := scaleSetMetrics(result, readings, false); !rows[0].UnassignedSince.Equal(first) || second.Sub(first) > takeBack {
+		t.Fatalf("zero since %s, want the first audit's end %s", rows[0].UnassignedSince, first)
+	}
+	readings = trackUnassigned(readings, result, second.Add(takeBack), third.Add(takeBack))
+	if since := readings[scalesetaudit.Key{Scope: "owner", ID: 2}][0]; !since.Equal(first) {
+		t.Fatalf("an audit that starts within the five minutes moved the run's start to %s", since)
+	}
+}

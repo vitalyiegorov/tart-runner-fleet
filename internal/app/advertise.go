@@ -325,6 +325,9 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 // startedElsewhere counts the set's jobs that run on guests of other nodes. This
 // node holds them until they end, so GitHub counts them against its offer
 // (ADR 0115). One that a guest here still waits for is counted as that guest's.
+//
+// The runner is another node's if no guest here ever had its name, which is how
+// the inbox tells them apart. A start whose own guest is gone is a lost completion.
 func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding, instances []domain.Instance) (int, error) {
 	records, err := c.Store.ActiveDemands(ctx, binding.durableKey())
 	if err != nil {
@@ -332,12 +335,16 @@ func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding
 	}
 	count := 0
 	for _, record := range records {
-		here := func(instance domain.Instance) bool {
-			return instance.ID == record.RunnerName ||
-				instance.HoldsAssignment() && instance.Demand == record.DemandKey()
+		waitsHere := func(instance domain.Instance) bool {
+			return instance.HoldsAssignment() && instance.Demand == record.DemandKey()
 		}
-		if record.Status == operations.DemandJobStarted && record.RunnerName != "" && !slices.ContainsFunc(instances, here) {
+		if record.Status != operations.DemandJobStarted || record.RunnerName == "" || slices.ContainsFunc(instances, waitsHere) {
+			continue
+		}
+		if _, err := c.Store.Instance(ctx, record.RunnerName); errors.Is(err, operations.ErrNotFound) {
 			count++
+		} else if err != nil {
+			return 0, err
 		}
 	}
 	return count, nil

@@ -321,6 +321,10 @@ func (memoryDemandStore) ApplyDemandBatch(context.Context, int64, int64, []opera
 	return operations.DemandBatchResult{}, nil
 }
 
+func (memoryDemandStore) Instance(context.Context, string) (operations.Instance, error) {
+	return operations.Instance{}, operations.ErrNotFound
+}
+
 func (memoryDemandStore) ActiveDemands(context.Context, int64) ([]operations.DemandRecord, error) {
 	return nil, nil
 }
