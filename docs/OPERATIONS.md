@@ -1963,8 +1963,8 @@ question repeats on every tick. For `runner_scope_unresolved` check that the sco
 and profile are still configured, for `deregister_failed` the guest's ownership
 record, and otherwise both the App's permissions and whether GitHub is reachable: a
 denied removal reads `runner_removal_failed`. `peer_survey_failed` is the start
-instead: this node could not read its own job rows, or an equal set of another node at
-GitHub, and starts no guest there until it can
+instead: this node could not read its own job rows, or its own set or an equal set of another
+node at GitHub, and starts no guest there until it can
 ([ADR 0115](adr/0115-a-free-node-runs-a-job-that-waits-at-an-equal-node.md)).
 
 The warning above is rate limited to one line per component and reason per

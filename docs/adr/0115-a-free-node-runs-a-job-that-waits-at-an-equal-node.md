@@ -89,7 +89,7 @@ Such a job can still arrive just after a helper registered. Work that must never
 Only while the node's admission is open and its refusal episode is over (ADR 0096), the session of its own set is open, the planner's plan
 contains no operation, and **no own job waits for room**. Otherwise the small jobs of other nodes could take the room that a large own job
 waits for, again and again. An own job that would fit, and whose repository runs as many jobs as its cap allows, waits for one of those and not for room. It does
-not count, and once it reaches the reservation age the planner keeps its room. When its cap frees up and it does not fit any more,
+not count, and once it reaches the reservation age the planner keeps its room from any job as large (ADR 0038). When its cap frees up and it does not fit any more,
 helping stops, so it waits at most for the jobs of other nodes that run at that moment.
 
 The planner that exists decides about room: it runs once more per candidate, oldest first, with the same input plus that candidate as the

@@ -204,7 +204,7 @@ func sharedLabels(name string, labels []string) []string {
 // of a first plan that is empty. Without one it returns the first plan and no job.
 // While an own job waits for room nothing is started, or the jobs of other nodes could
 // take that room again and again. One that would fit and only waits for its repository's
-// cap does not count, and once it is old the planner keeps its room from the candidate.
+// cap does not count, and once it is old the planner keeps its room from any job as large.
 func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand) (scheduler.Plan, []domain.Demand) {
 	waitsForRoom := func(own domain.Demand) bool {
 		alone := in
