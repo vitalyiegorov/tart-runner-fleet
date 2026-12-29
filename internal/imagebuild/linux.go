@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	// DefaultLinuxName is the image of a Linux node unless the operator names another.
+	DefaultLinuxName = "linux-runner-base"
 	// linuxHelperAsset is the guest helper a Linux release carries beside `fleet`.
 	linuxHelperAsset = "tart-runner-fleet-bootstrap-linux-amd64"
 	// DefaultLinuxRunnerSHA256 is the linux-x64 archive of DefaultRunnerVersion.
@@ -53,12 +55,18 @@ func (b LinuxBuilder) Build(ctx context.Context, request Request) error {
 		return fmt.Errorf("run fleet from an installed release; %s in %s: %w", linuxHelperAsset, b.ReleaseDir, err)
 	}
 	reference := LinuxReference(request.Name)
-	var exit *exec.ExitError
-	switch err := b.podman(ctx, "image", "exists", reference); {
-	case err == nil:
+	if there, err := b.exists(ctx, reference); err != nil {
+		return err
+	} else if there {
 		return fmt.Errorf("an image named %s already exists and was not changed; use it, or build another with --name", reference)
-	case !errors.As(err, &exit) || exit.ExitCode() != 1: // 1 is Podman's answer that there is none
-		return fmt.Errorf("ask Podman for %s: %w", reference, err)
+	}
+	if there, err := b.exists(ctx, linuxBase); err != nil {
+		return err
+	} else if !there {
+		// The finished image keeps what it needs of the Ubuntu image that this build pulls.
+		quiet := b
+		quiet.Out = io.Discard
+		defer func() { _ = quiet.podman(context.WithoutCancel(ctx), "image", "rm", "--ignore", linuxBase) }()
 	}
 	directory, err := os.MkdirTemp("", "fleet-image-build-")
 	if err != nil {
@@ -80,12 +88,17 @@ func (b LinuxBuilder) Build(ctx context.Context, request Request) error {
 	return nil
 }
 
-// Clean deletes the Ubuntu image that builds started from. Podman keeps it while
-// something else uses it, and that is not an error.
-func (b LinuxBuilder) Clean(ctx context.Context) error {
-	b.Out = io.Discard
-	_ = b.podman(ctx, "image", "rm", linuxBase)
-	return ctx.Err()
+// exists asks Podman for an image, whose answer that there is none is the status 1.
+func (b LinuxBuilder) exists(ctx context.Context, reference string) (bool, error) {
+	err := b.podman(ctx, "image", "exists", reference)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("ask Podman for %s: %w", reference, err)
+	}
+	return true, nil
 }
 
 func (b LinuxBuilder) podman(ctx context.Context, args ...string) error {

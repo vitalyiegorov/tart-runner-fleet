@@ -61,9 +61,10 @@ func (a *Adapter) vectorViewMounts(spec executor.InstanceSpec) []string {
 	if !ok {
 		return nil
 	}
+	// Without `z`, SELinux keeps every container from reading them. It does nothing elsewhere.
 	return []string{
-		"-v", cpuinfo + ":" + procCPUInfo + ":ro",
-		"-v", stat + ":" + procStat + ":ro",
+		"-v", cpuinfo + ":" + procCPUInfo + ":ro,z",
+		"-v", stat + ":" + procStat + ":ro,z",
 	}
 }
 

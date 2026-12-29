@@ -42,6 +42,18 @@ left to the system, and at most 16. The service starts with the machine and need
 **What a job cannot do here:** use Docker, `services:` or `container:`, or start an Android
 emulator. The machine must be x86-64.
 
+**CPU and memory limits.** Every job runs within the size of its label, so systemd must let the
+account limit both. The current Ubuntu, Debian, Fedora and Arch do. Where setup says that it may
+not, allow it and restart the machine:
+
+```sh
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+```
+
+A machine that starts with the old cgroup v1 also needs `systemd.unified_cgroup_hierarchy=1` as a
+kernel parameter.
+
 **When GitHub releases a new runner**, it stops accepting older ones after about 30 days, and
 `fleet doctor` warns before. Build a new image, put its name and runner version in
 `state/fleet.json` (`executor.image` and `baseImageRunnerVersion`), and restart the service:

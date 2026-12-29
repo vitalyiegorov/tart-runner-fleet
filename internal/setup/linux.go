@@ -11,7 +11,7 @@ import (
 const (
 	smallLabel = "linux-2x4"
 	largeLabel = "linux-4x8"
-	linuxImage = "linux-runner-base"
+	linuxImage = imagebuild.DefaultLinuxName
 	// maxContainers is the most a configuration accepts on any machine.
 	maxContainers = 16
 )
@@ -29,7 +29,7 @@ var linux = platform{
 		return []string{"podman", "rm", name}
 	},
 	stop:     "podman stop",
-	workflow: "linux", example: smallLabel, try: "cat /etc/os-release && nproc",
+	workflow: "linux", example: smallLabel, try: "cat /etc/os-release",
 	advice: "The service starts with this machine and installs new releases by itself.",
 	fit:    fitLinux, config: linuxConfig,
 }

@@ -207,7 +207,7 @@ func TestCreateArgsMountTheNarrowedViewReadOnly(t *testing.T) {
 
 	args := strings.Join(adapter.createArgs(executor.InstanceSpec{Name: "trf-small-a", CPU: 2, MemoryMB: 4096}), " ")
 
-	for _, want := range []string{":" + procCPUInfo + ":ro", ":" + procStat + ":ro"} {
+	for _, want := range []string{":" + procCPUInfo + ":ro,z", ":" + procStat + ":ro,z"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("create args omit %q: %s", want, args)
 		}

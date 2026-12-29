@@ -202,6 +202,8 @@ func TestInstallScriptLeavesAnInstallationAlone(t *testing.T) {
 		{".config/systemd/user/tart-runner-fleet-authority.service"},
 		{".config/systemd/user/tart-runner-fleet-shadow.service"},
 		{".config/systemd/user/tart-runner-fleet-canary.service"},
+		{".config/systemd/user/tart-runner-fleet-updater.timer"},
+		{".config/systemd/user/tart-runner-fleet-updater.service"},
 		{".local/share/tart-runner-fleet/state/setup.json", ".local/share/tart-runner-fleet/state/installed-generation.json"},
 	} {
 		h := newInstallHost(t)

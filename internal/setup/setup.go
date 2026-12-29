@@ -111,7 +111,7 @@ type Setup struct {
 	// Guests lists the VMs or containers here, and the finished image as one that is stopped.
 	Guests     func(context.Context) ([]executor.Instance, error)
 	BuildImage func(context.Context, string) error
-	// CleanBuild removes what image builds keep outside the image itself.
+	// CleanBuild removes what image builds keep outside the image itself, if they do.
 	CleanBuild func(context.Context) error
 	Provision  func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error)
 	Retirer    func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error)
@@ -521,7 +521,7 @@ func (s Setup) Remove(ctx context.Context) error {
 			return fmt.Errorf("%s: %w", strings.Join(remove, " "), err)
 		}
 	}
-	if r.ImageRunner != "" {
+	if r.ImageRunner != "" && s.CleanBuild != nil {
 		if err := s.CleanBuild(ctx); err != nil {
 			return fmt.Errorf("what the image build left: %w", err)
 		}

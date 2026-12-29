@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +33,9 @@ echo "$*" >> calls
 [ -e broken ] && { echo "no storage" >&2; exit 125; }
 case "$1 $2" in
 "image exists") [ -e "image-${3##*/}" ] ;;
-"image rm") [ -e in-use ] && exit 2; exit 0 ;;
+"image rm") rm -f "image-${4##*/}" ;;
 "build "*)
-	for context; do :; done
+	for context; do case "$context" in BASE=*) touch "image-${context##*/}" ;; esac; done
 	ls "$context" > context; cat "$context/tart-runner-fleet-bootstrap" >> context
 	[ -e hangs ] && { trap 'touch cleaned; exit 1' TERM; touch started; while :; do sleep 0.01; done; }
 	[ -e fails ] && { echo "no network"; exit 1; }
@@ -59,7 +59,7 @@ func (w *podmanWorld) read(name string) string {
 }
 
 func linuxRequest() Request {
-	return Request{Name: "linux-runner-base", RunnerVersion: DefaultRunnerVersion, RunnerSHA256: DefaultLinuxRunnerSHA256}
+	return Request{Name: DefaultLinuxName, RunnerVersion: DefaultRunnerVersion, RunnerSHA256: DefaultLinuxRunnerSHA256}
 }
 
 func TestLinuxBuildMakesOneImageFromPinnedInputs(t *testing.T) {
@@ -80,6 +80,9 @@ func TestLinuxBuildMakesOneImageFromPinnedInputs(t *testing.T) {
 	}
 	if left, err := os.ReadDir(os.Getenv("TMPDIR")); err != nil || len(left) != 0 {
 		t.Errorf("left %v, %v", left, err)
+	}
+	if images := w.images(); !slices.Equal(images, []string{"image-linux-runner-base"}) {
+		t.Errorf("images %v", images)
 	}
 	// The service may start its next container from the image that is there.
 	if err := w.builder.Build(context.Background(), linuxRequest()); err == nil || !strings.Contains(err.Error(), "already exists") {
@@ -110,12 +113,20 @@ func TestLinuxBuildStopsAtTheFirstFailure(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("got %v", err)
 			}
-			if images, _ := filepath.Glob(filepath.Join(w.root, "image-*")); len(images) != 0 {
+			if images := w.images(); len(images) != 0 {
 				t.Errorf("images %v", images)
 			}
 		})
 		t.Setenv("TMPDIR", "")
 	}
+}
+
+func (w *podmanWorld) images() []string {
+	found, _ := filepath.Glob(filepath.Join(w.root, "image-*"))
+	for i := range found {
+		found[i] = filepath.Base(found[i])
+	}
+	return found
 }
 
 // sealed is a directory in which nothing can be made.
@@ -150,16 +161,15 @@ func TestACancelledLinuxBuildLetsPodmanCleanUp(t *testing.T) {
 	}
 }
 
-func TestLinuxCleanLeavesABaseThatIsInUse(t *testing.T) {
+func TestLinuxBuildKeepsAnUbuntuImageThatWasThere(t *testing.T) {
 	w := newPodmanWorld(t)
-	for range 2 {
-		if err := w.builder.Clean(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		w.write("in-use", "")
+	ubuntu := "image-" + filepath.Base(linuxBase)
+	w.write(ubuntu, "")
+	if err := w.builder.Build(context.Background(), linuxRequest()); err != nil {
+		t.Fatal(err)
 	}
-	if calls := w.read("calls"); calls != strings.Repeat(fmt.Sprintf("image rm %s\n", linuxBase), 2) {
-		t.Errorf("calls %q", calls)
+	if images := w.images(); !slices.Contains(images, ubuntu) || len(images) != 2 {
+		t.Errorf("images %v", images)
 	}
 }
 

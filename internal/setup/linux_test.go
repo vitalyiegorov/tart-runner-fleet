@@ -1,9 +1,11 @@
 package setup
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,7 +23,7 @@ import (
 func newLinuxWorld(t *testing.T, answers ...string) *world {
 	t.Helper()
 	w := newWorldOn(t, linux, answers...)
-	w.setup.Remote = "ada@192.0.2.7"
+	w.setup.Remote, w.setup.CleanBuild = "ada@192.0.2.7", nil
 	return w
 }
 
@@ -68,7 +70,7 @@ func TestSetupInstallsALinuxMachineAndUninstallRemovesIt(t *testing.T) {
 	if err := w.setup.Remove(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if left := w.tree(); len(left) != 0 || len(w.units) != 0 || len(w.sets) != 1 || w.cleaned != 1 || !w.uninstalled {
+	if left := w.tree(); len(left) != 0 || len(w.units) != 0 || len(w.sets) != 1 || !w.uninstalled {
 		t.Errorf("left %v, units %v, sets %v", left, w.units, w.sets)
 	}
 	if len(w.guests) != 1 || w.guests[0].Name != other {
@@ -113,16 +115,17 @@ func TestALinuxMachineThatIsNotReadyIsRefused(t *testing.T) {
 	// A machine without a screen is not asked to open a page.
 	w = newLinuxWorld(t, "acme")
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.setup.Run(ctx) }()
-	for !strings.Contains(w.said(), "ssh -N -L ") {
-		if len(done) > 0 {
-			t.Fatal(<-done)
+	defer cancel()
+	screen, terminal := io.Pipe()
+	w.setup.Out = terminal
+	go func() {
+		for lines := bufio.NewScanner(screen); lines.Scan(); {
+			if strings.Contains(lines.Text(), "ssh -N -L ") {
+				cancel()
+			}
 		}
-		runtime.Gosched()
-	}
-	cancel()
-	mustFail(t, <-done, "was not created")
+	}()
+	mustFail(t, w.setup.Run(ctx), "was not created")
 	if len(w.calls) != 0 {
 		t.Errorf("calls %v", w.calls)
 	}
@@ -177,7 +180,7 @@ func TestEveryLinuxMachineGetsAConfigurationThatFits(t *testing.T) {
 	}
 }
 
-const readyPodman = "true v2 2 [cpu io memory pids]\n"
+const readyPodman = "4.9.3 true v2 2 2 [cpu io memory pids]\n"
 
 // linuxHost is an account and what its commands answer.
 type linuxHost map[string]string
@@ -202,6 +205,9 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "/home/ada/.config")
+	t.Setenv("HOME", "/home/ada")
 	found := servicePodman
 	servicePodman = append(slices.Clone(found), program)
 	t.Cleanup(func() { servicePodman = found })
@@ -228,15 +234,28 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 		{linuxHost{"podman info": "!Error: cannot set up namespace"}, "does not work for this account: Error: cannot set up namespace"},
 		{linuxHost{"podman info": "!"}, "does not work for this account: exit status 125"},
 		{linuxHost{"podman info": "nothing"}, "does not work for this account: nothing"},
-		{linuxHost{"podman info": "false v2 2 [cpu memory]"}, "must run without root"},
-		{linuxHost{"podman info": "true v2 1 [cpu memory]"}, "--add-subuids 100000-165535 --add-subgids 100000-165535 ada"},
-		{linuxHost{"podman info": "true v2 2 [memory pids]"}, "may not limit the CPU and memory of its containers (cgroup v2, memory pids)"},
-		{linuxHost{"podman info": "true v1 2 []"}, "(cgroup v1, )"},
+		{linuxHost{"podman info": "5.7.0 false v2 2 2 [cpu memory]"}, "must run without root"},
+		{linuxHost{"podman info": "4.8.3 true v2 2 2 [cpu memory]"}, "Podman 4.9 or later is required; this one is 4.8.3"},
+		{linuxHost{"podman info": "3.4.4 true v2 2 2 [cpu memory]"}, "this one is 3.4.4"},
+		{linuxHost{"podman info": "new true v2 2 2 [cpu memory]"}, "does not work for this account: new"},
+		{linuxHost{"systemctl": "XDG_CONFIG_HOME=/srv/config\nHOME=/home/ada\n"}, "XDG_CONFIG_HOME is /home/ada/.config here and /srv/config for the services"},
+		{linuxHost{"podman info": "5.7.0 true v2 2 1 [cpu memory]"}, "--add-subgids"},
+		{linuxHost{"podman info": "5.7.0 true v2 1 2 [cpu memory]"}, "--add-subuids 100000-165535 --add-subgids 100000-165535 ada"},
+		{linuxHost{"podman info": "5.7.0 true v2 2 2 [memory pids]"}, "may not limit the CPU and memory of its containers (cgroup v2, memory pids)"},
+		{linuxHost{"podman info": "5.7.0 true v1 2 2 []"}, "(cgroup v1, )"},
 	} {
 		if missing := ask(tc.host); !strings.Contains(missing, tc.want) || strings.Contains(missing, "\n") {
 			t.Errorf("%v: %q", tc.host, missing)
 		}
 	}
+	t.Setenv("XDG_DATA_HOME", "/srv/data")
+	if missing := ask(linuxHost{"systemctl": "HOME=/home/ada\nXDG_DATA_HOME=/srv/data\nLANG=C\n"}); missing != "" {
+		t.Errorf("a directory both see: %q", missing)
+	}
+	if missing := ask(nil); !strings.Contains(missing, "XDG_DATA_HOME is /srv/data here and /home/ada/.local/share for") {
+		t.Errorf("a directory only this session sees: %q", missing)
+	}
+	t.Setenv("XDG_DATA_HOME", "")
 	servicePodman = found
 	if missing := ask(nil); !strings.Contains(missing, "this one is "+program) {
 		t.Errorf("a Podman the service cannot see: %q", missing)
@@ -265,13 +284,13 @@ func TestTheRunnerImageIsListedBesideTheContainers(t *testing.T) {
 
 func TestALinuxMachineIsMeasured(t *testing.T) {
 	meminfo := filepath.Join(t.TempDir(), "meminfo")
-	_, err := measureLinux(meminfo, "/")
+	_, err := measureLinux(meminfo)
 	mustFail(t, err, "no such file")
 	for body, want := range map[string]int{"MemTotal:       16269788 kB\nMemFree: 1 kB\n": 15, "nothing": 0} {
 		if err := os.WriteFile(meminfo, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		machine, err := measureLinux(meminfo, "/")
+		machine, err := measureLinux(meminfo, "/", t.TempDir())
 		if want == 0 {
 			mustFail(t, err, meminfo)
 			continue
@@ -311,6 +330,10 @@ func TestALinuxSetupUsesTheToolsOfItsHost(t *testing.T) {
 	if _, err := s.Machine(context.Background()); err == nil {
 		t.Error("the disk of a directory that does not exist was measured")
 	}
+	t.Setenv("CONTAINER_HOST", "ssh://build@192.0.2.9/run/podman.sock")
+	_, err = forLinux(strings.NewReader(""), os.Stderr, host, testVersion)
+	mustFail(t, err, "sends Podman to another machine")
+	t.Setenv("CONTAINER_HOST", "")
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	t.Setenv("SSH_CONNECTION", "198.51.100.4 50000 192.0.2.7 2222")
 	s, err = forLinux(strings.NewReader(""), os.Stderr, host, testVersion)
@@ -325,10 +348,4 @@ func TestALinuxSetupUsesTheToolsOfItsHost(t *testing.T) {
 			t.Errorf("this host is %q, %v", s.platform.workflow, err)
 		}
 	}
-}
-
-func (w *world) said() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.out.String()
 }

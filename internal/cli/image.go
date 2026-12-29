@@ -22,7 +22,7 @@ type imageKind struct {
 	configuration func(imagebuild.Request) string
 }
 
-var macImage = imageKind{name: "macos-runner-base", sum: imagebuild.DefaultRunnerSHA256, archive: "osx-arm64", build: buildImage,
+var macImage = imageKind{name: imagebuild.DefaultName, sum: imagebuild.DefaultRunnerSHA256, archive: "osx-arm64", build: buildImage,
 	configuration: func(request imagebuild.Request) string {
 		return fmt.Sprintf(`
 Name it in the node's configuration, under macosBurst:
@@ -32,7 +32,7 @@ Name it in the node's configuration, under macosBurst:
 `, request.Name, request.RunnerVersion, strings.Join(imagebuild.Capabilities, `", "`))
 	}}
 
-var linuxImage = imageKind{name: "linux-runner-base", sum: imagebuild.DefaultLinuxRunnerSHA256, archive: "linux-x64", build: buildLinuxImage,
+var linuxImage = imageKind{name: imagebuild.DefaultLinuxName, sum: imagebuild.DefaultLinuxRunnerSHA256, archive: "linux-x64", build: buildLinuxImage,
 	configuration: func(request imagebuild.Request) string {
 		return fmt.Sprintf(`
 Name it in the node's configuration:

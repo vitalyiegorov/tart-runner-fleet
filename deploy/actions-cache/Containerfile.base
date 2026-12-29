@@ -1,7 +1,8 @@
 # The runner image that `fleet image build` and `fleet setup` make on a Linux node
 # (ADR 0114): Ubuntu 24.04, the tools of runner-tools.txt, GitHub's runner and the
 # release's own guest helper. Every input is pinned by digest or SHA-256, except the
-# Ubuntu packages, which apt verifies and which are the current ones on purpose.
+# Ubuntu packages, which apt verifies and which are the current ones on purpose. The output
+# of a step that works is hidden: the dependency script reports errors while it searches.
 ARG BASE
 FROM ${BASE}
 ARG RUNNER_VERSION
@@ -23,10 +24,10 @@ RUN set -eu; \
       "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"; \
     echo "$RUNNER_SHA256  /tmp/runner.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/runner.tar.gz --no-same-owner; \
-    ./bin/installdependencies.sh >/dev/null; \
+    ./bin/installdependencies.sh >/tmp/dependencies.log 2>&1 || { cat /tmp/dependencies.log >&2; exit 1; }; \
     chown -R runner:runner .; \
     test "$(runuser -u runner -- ./bin/Runner.Listener --version)" = "$RUNNER_VERSION"; \
-    rm -rf /tmp/runner.tar.gz /var/lib/apt/lists/*
+    rm -rf _diag /tmp/runner.tar.gz /tmp/dependencies.log /var/lib/apt/lists/*
 
 COPY --chmod=0755 tart-runner-fleet-bootstrap /usr/local/libexec/tart-runner-fleet-bootstrap
 ENV HOME=/home/runner LANG=C.UTF-8 LC_ALL=C.UTF-8

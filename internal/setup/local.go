@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -103,6 +104,11 @@ func forLinux(in io.Reader, out io.Writer, command autoupdate.Command, version s
 	if err != nil {
 		return Setup{}, err
 	}
+	for _, name := range []string{"CONTAINER_HOST", "CONTAINER_CONNECTION"} {
+		if remote := os.Getenv(name); remote != "" {
+			return Setup{}, fmt.Errorf("%s=%q sends Podman to another machine; unset it", name, remote)
+		}
+	}
 	s := forEither(in, out, command, version)
 	s.platform, s.ReleaseDir = linux, builder.ReleaseDir
 	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
@@ -111,7 +117,8 @@ func forLinux(in io.Reader, out io.Writer, command autoupdate.Command, version s
 			"--setenv=DISPLAY", "--setenv=WAYLAND_DISPLAY", "xdg-open"}
 	}
 	s.Machine = func(context.Context) (Machine, error) {
-		return measureLinux("/proc/meminfo", filepath.Dir(s.Layout.Root))
+		// The daemon guards the root file system, and the images are on this account's.
+		return measureLinux("/proc/meminfo", "/", filepath.Dir(s.Layout.Root))
 	}
 	s.Missing = func(ctx context.Context, _ bool) []string {
 		return linuxAccount(ctx, command, runtime.GOOS+"/"+runtime.GOARCH, account.Username)
@@ -121,7 +128,6 @@ func forLinux(in io.Reader, out io.Writer, command autoupdate.Command, version s
 		return builder.Build(ctx, imagebuild.Request{Name: name, RunnerVersion: imagebuild.DefaultRunnerVersion,
 			RunnerSHA256: imagebuild.DefaultLinuxRunnerSHA256})
 	}
-	s.CleanBuild = builder.Clean
 	return s, nil
 }
 
@@ -154,9 +160,9 @@ func measureMac(ctx context.Context, command autoupdate.Command, directory strin
 	return withDisk(Machine{CPU: cpu, MemoryGB: int(memory >> 30)}, directory)
 }
 
-// measureLinux reads the size of this machine from meminfo, and of the disk that holds
-// directory.
-func measureLinux(meminfo, directory string) (Machine, error) {
+// measureLinux reads the size of this machine from meminfo, and of the smallest disk that
+// holds one of the directories.
+func measureLinux(meminfo string, directories ...string) (Machine, error) {
 	body, err := os.ReadFile(meminfo) // #nosec G304 -- the kernel's own file.
 	if err != nil {
 		return Machine{}, err
@@ -165,7 +171,17 @@ func measureLinux(meminfo, directory string) (Machine, error) {
 	if _, err := fmt.Sscanf(string(body), "MemTotal: %d kB", &kilobytes); err != nil {
 		return Machine{}, fmt.Errorf("read %s: %w", meminfo, err)
 	}
-	return withDisk(Machine{CPU: runtime.NumCPU(), MemoryGB: int(kilobytes >> 20)}, directory)
+	machine := Machine{CPU: runtime.NumCPU(), MemoryGB: int(kilobytes >> 20)}
+	for i, directory := range directories {
+		disk, err := withDisk(machine, directory)
+		if err != nil {
+			return Machine{}, err
+		}
+		if i == 0 || disk.FreeGB < machine.FreeGB {
+			machine = disk
+		}
+	}
+	return machine, nil
 }
 
 func withDisk(m Machine, directory string) (Machine, error) {
@@ -192,7 +208,8 @@ func macAccount(ctx context.Context, command autoupdate.Command, domain string) 
 }
 
 // podmanFacts is one line of what decides whether Podman can run a job here.
-const podmanFacts = "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}} {{len .Host.IDMappings.UIDMap}} {{.Host.CgroupControllers}}"
+const podmanFacts = "{{.Version.Version}} {{.Host.Security.Rootless}} {{.Host.CgroupsVersion}} " +
+	"{{len .Host.IDMappings.UIDMap}} {{len .Host.IDMappings.GIDMap}} {{.Host.CgroupControllers}}"
 
 // linuxAccount lists what keeps a service of this account from running containers.
 func linuxAccount(ctx context.Context, command autoupdate.Command, system, name string) []string {
@@ -202,6 +219,8 @@ func linuxAccount(ctx context.Context, command autoupdate.Command, system, name 
 	var missing []string
 	if output, err := command.Run(ctx, "systemctl", "--user", "show-environment"); err != nil {
 		missing = append(missing, fmt.Sprintf("this account has no systemd session (%s); log in as %s itself, not with su or sudo", lastLine(output, err), name))
+	} else {
+		missing = append(missing, unseen(string(output))...)
 	}
 	if output, err := command.Run(ctx, "loginctl", "show-user", name, "--property=Linger"); err != nil || lastLine(output, nil) != "Linger=yes" {
 		missing = append(missing, "the services of this account end when it logs out; run: sudo loginctl enable-linger "+name)
@@ -215,20 +234,43 @@ func linuxAccount(ctx context.Context, command autoupdate.Command, system, name 
 	}
 	output, err := command.Run(ctx, "podman", "info", "--format", podmanFacts)
 	facts := strings.Fields(lastLine(output, err))
-	if err != nil || len(facts) < 4 {
+	var major, minor int
+	if err == nil && len(facts) > 5 {
+		_, err = fmt.Sscanf(facts[0], "%d.%d", &major, &minor)
+	}
+	if err != nil || len(facts) < 6 {
 		return append(missing, "Podman does not work for this account: "+lastLine(output, err))
 	}
-	if facts[0] != "true" {
-		missing = append(missing, "Podman must run without root; it answers for another account, so unset CONTAINER_HOST and any remote connection")
+	if major < 4 || major == 4 && minor < 9 {
+		missing = append(missing, "Podman 4.9 or later is required; this one is "+facts[0])
 	}
-	if facts[2] == "0" || facts[2] == "1" {
-		missing = append(missing, "this account has no user IDs for containers; run: sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "+
-			name+" && podman system migrate")
+	if facts[1] != "true" {
+		missing = append(missing, "Podman must run without root; it answers for another account")
 	}
-	controllers := strings.FieldsFunc(strings.Join(facts[3:], " "), func(r rune) bool { return strings.ContainsRune("[] ", r) })
-	if facts[1] != "v2" || !slices.Contains(controllers, "cpu") || !slices.Contains(controllers, "memory") {
-		missing = append(missing, "this account may not limit the CPU and memory of its containers (cgroup "+facts[1]+", "+strings.Join(controllers, " ")+
-			"); INSTALL-linux.md says how to allow it")
+	if slices.ContainsFunc(facts[3:5], func(ranges string) bool { return ranges == "0" || ranges == "1" }) {
+		missing = append(missing, "this account has no user and group IDs for containers; if no line of /etc/subuid and /etc/subgid has these, run: "+
+			"sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "+name+" && podman system migrate")
+	}
+	controllers := strings.FieldsFunc(strings.Join(facts[5:], " "), func(r rune) bool { return strings.ContainsRune("[] ", r) })
+	if facts[2] != "v2" || !slices.Contains(controllers, "cpu") || !slices.Contains(controllers, "memory") {
+		missing = append(missing, "this account may not limit the CPU and memory of its containers (cgroup "+facts[2]+", "+strings.Join(controllers, " ")+
+			"); see \"CPU and memory limits\" in INSTALL-linux.md")
+	}
+	return missing
+}
+
+// unseen names what this session has set and the service, whose environment is given, has
+// not: systemd would not find the units, or its Podman the image.
+func unseen(environment string) []string {
+	var missing []string
+	for name, usual := range map[string]string{"XDG_DATA_HOME": ".local/share", "XDG_CONFIG_HOME": ".config"} {
+		_, there, _ := strings.Cut("\n"+environment, "\n"+name+"=")
+		there, _, _ = strings.Cut(there, "\n")
+		usual = filepath.Join(os.Getenv("HOME"), usual)
+		here := cmp.Or(os.Getenv(name), usual)
+		if there = cmp.Or(there, usual); here != there {
+			missing = append(missing, fmt.Sprintf("%s is %s here and %s for the services of this account; make them the same, or unset both", name, here, there))
+		}
 	}
 	return missing
 }

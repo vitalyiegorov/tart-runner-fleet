@@ -26,7 +26,7 @@ main() {
     Linux/x86_64)
       ROOT="$(absolute "${XDG_DATA_HOME:-}" "$HOME/.local/share")/tart-runner-fleet"
       service="$(absolute "${XDG_CONFIG_HOME:-}" "$HOME/.config")/systemd/user/tart-runner-fleet"
-      services='.service -authority.service -shadow.service -canary.service'
+      services='.service -authority.service -shadow.service -canary.service -updater.timer -updater.service'
       platform=linux-amd64 controller=fleet-linux-amd64 ;;
     *) fail 'An Apple silicon Mac or an x86-64 Linux machine is required.' ;;
   esac

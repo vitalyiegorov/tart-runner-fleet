@@ -11,7 +11,7 @@ import (
 const (
 	builderLabel = "macos-builder"
 	compactLabel = "macos-maestro"
-	macImage     = "macos-runner-base"
+	macImage     = imagebuild.DefaultName
 	// maxGuests is Apple's limit of running macOS VMs per Mac.
 	maxGuests = 2
 )
