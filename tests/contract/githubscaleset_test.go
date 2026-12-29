@@ -28,7 +28,7 @@ func (f *protocolFake) AcquireJobs(_ context.Context, ids []int64) ([]int64, err
 	return append([]int64(nil), ids...), nil
 }
 func (f *protocolFake) GenerateJitRunnerConfig(_ context.Context, _ *scaleset.RunnerScaleSetJitRunnerSetting, _ int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
-	return &scaleset.RunnerScaleSetJitRunnerConfig{EncodedJITConfig: "secret"}, nil
+	return &scaleset.RunnerScaleSetJitRunnerConfig{EncodedJITConfig: "secret", Runner: &scaleset.RunnerReference{ID: 41}}, nil
 }
 
 func TestOfficialScaleSetV040Boundary(t *testing.T) {

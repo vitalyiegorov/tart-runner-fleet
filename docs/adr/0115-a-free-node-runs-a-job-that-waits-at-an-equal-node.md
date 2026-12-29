@@ -59,9 +59,9 @@ the guest under its job. The randomized test of this step reproduces that on the
 
 Where it is asked:
 
-- **Every drain**, by `Deregister` and by each confirmation during the teardown. The order of a drain stays: one that stops the
-  guest first for its own reason (dead guest, stopped VM, occupancy budget) still does. The inventory asks for a
-  confirmation of working guests on every tick; outside a drain that question looks up and never removes.
+- **Every drain**, before it may stop the guest. The order of a drain stays: one that stops the guest first for its own reason (dead
+  guest, stopped VM, occupancy budget) still does. The confirmations after the removal stay lookups by name and only observe, because
+  the inventory asks for them too, on every tick and without authority. Alone they no longer allow a stop.
 - **A retry of a provision**: removed means clear the ID and register again; refused means the bootstrap did succeed, so
   go on.
 - **Registering**: the ID is the proof of registration, so no lookup follows. The lookup also left a guest in `registering` for good when a

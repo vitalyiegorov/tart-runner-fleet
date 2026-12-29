@@ -309,14 +309,13 @@ func (s *ScaleSet) GenerateJIT(ctx context.Context, name, workFolder string) (*J
 	if err != nil {
 		return nil, fmt.Errorf("generate JIT runner configuration: %w", err)
 	}
-	if config == nil || config.EncodedJITConfig == "" {
-		return nil, errors.New("GitHub returned an empty JIT runner configuration")
+	// Without its ID the runner could only be ended by a lookup (ADR 0115).
+	if config == nil || config.EncodedJITConfig == "" || config.Runner == nil || config.Runner.ID <= 0 {
+		return nil, errors.New("GitHub returned an incomplete JIT runner configuration")
 	}
 	secret := NewJITSecret(config.EncodedJITConfig)
 	config.EncodedJITConfig = ""
-	if config.Runner != nil {
-		secret.RunnerID = int64(config.Runner.ID)
-	}
+	secret.RunnerID = int64(config.Runner.ID)
 	return secret, nil
 }
 
@@ -343,33 +342,26 @@ func (s *ScaleSet) Deregister(ctx context.Context, name string, runnerID int64) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.requestTimeout)
 	defer cancel()
-	if runnerID > 0 {
-		return s.removeRunner(ctx, runnerID)
-	}
-	runner, err := s.runners.GetRunnerByName(ctx, name)
-	if err != nil {
+	if runnerID <= 0 {
+		runner, err := s.runners.GetRunnerByName(ctx, name)
 		// The deregistration post-condition is "this runner is not registered".
 		// GitHub proving it has no such runner satisfies that condition whichever
 		// call carries the proof, so the actions service answering the observation
 		// with its own runner-not-found signal completes the effect exactly as an
 		// empty observation does. No other failure may conclude absence: a denied
 		// or unreadable observation leaves existence unknown.
-		if errors.Is(err, scaleset.RunnerNotFoundError) {
+		if err != nil && !errors.Is(err, scaleset.RunnerNotFoundError) {
+			return fmt.Errorf("observe scale-set runner before removal: %w: %w", ErrRunnerLookup, err)
+		}
+		if err != nil || runner == nil {
 			return nil
 		}
-		return fmt.Errorf("observe scale-set runner before removal: %w: %w", ErrRunnerLookup, err)
+		runnerID = int64(runner.ID)
 	}
-	if runner == nil {
-		return nil
-	}
-	return s.removeRunner(ctx, int64(runner.ID))
-}
-
-func (s *ScaleSet) removeRunner(ctx context.Context, id int64) error {
 	// JIT runners are ephemeral and may remove themselves before this DELETE
 	// reaches GitHub. The official client preserves RunnerNotFoundError through
 	// wrapping, so an absent runner is a removed one.
-	if err := s.runners.RemoveRunner(ctx, id); err != nil && !errors.Is(err, scaleset.RunnerNotFoundError) {
+	if err := s.runners.RemoveRunner(ctx, runnerID); err != nil && !errors.Is(err, scaleset.RunnerNotFoundError) {
 		return fmt.Errorf("remove scale-set runner: %w: %w", ErrRunnerRemoval, err)
 	}
 	return nil

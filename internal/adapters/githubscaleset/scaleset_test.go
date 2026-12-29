@@ -494,10 +494,16 @@ func TestScaleSetErrorsAndDefaults(t *testing.T) {
 	}
 	f.jitErr = nil
 	f.messages = nil
-	fakeEmpty := &emptyJIT{fakeScaleSet: *f}
-	s.jit = fakeEmpty
-	if _, err = s.GenerateJIT(context.Background(), "r", "w"); err == nil {
-		t.Fatal("empty JIT missing")
+	for name, config := range map[string]*scaleset.RunnerScaleSetJitRunnerConfig{
+		"no answer":        nil,
+		"no configuration": {Runner: &scaleset.RunnerReference{ID: 77}},
+		"no runner":        {EncodedJITConfig: "jit"},
+		"no runner ID":     {EncodedJITConfig: "jit", Runner: &scaleset.RunnerReference{}},
+	} {
+		s.jit = incompleteJIT{config}
+		if _, err = s.GenerateJIT(context.Background(), "r", "w"); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
 	}
 	var nilMessage *PendingMessage
 	if nilMessage.Ack(context.Background()) == nil {
@@ -505,10 +511,12 @@ func TestScaleSetErrorsAndDefaults(t *testing.T) {
 	}
 }
 
-type emptyJIT struct{ fakeScaleSet }
+type incompleteJIT struct {
+	config *scaleset.RunnerScaleSetJitRunnerConfig
+}
 
-func (f *emptyJIT) GenerateJitRunnerConfig(context.Context, *scaleset.RunnerScaleSetJitRunnerSetting, int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
-	return nil, nil
+func (f incompleteJIT) GenerateJitRunnerConfig(context.Context, *scaleset.RunnerScaleSetJitRunnerSetting, int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
+	return f.config, nil
 }
 
 type fixedRNG float64

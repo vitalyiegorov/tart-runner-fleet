@@ -165,19 +165,13 @@ func (r ControlRouter) Deregister(ctx context.Context, instance operations.Insta
 	return binding.Source.Deregister(ctx, instance.ID, instance.RunnerID)
 }
 
+// ConfirmDeletion only observes: the inventory asks it on every tick, without the
+// authority to change anything. The runner itself is ended by Deregister, which a
+// drain passes before any confirmation can count (ADR 0115).
 func (r ControlRouter) ConfirmDeletion(ctx context.Context, name string) (operations.DeletionConfirmation, error) {
 	instance, binding, err := r.resolve(ctx, name)
 	if err != nil {
 		return operations.DeletionConfirmation{}, err
-	}
-	if instance.RunnerID > 0 && instance.State.TearingDown() {
-		// Only a drain may ask this way, because asking removes an idle runner. GitHub
-		// refuses while a job holds the runner, so an accepted removal also proves that
-		// no job runs on it and none can come (ADR 0115).
-		if err := binding.Source.Deregister(ctx, name, instance.RunnerID); err != nil {
-			return operations.DeletionConfirmation{}, err
-		}
-		return operations.DeletionConfirmation{Fresh: true, RunnerInactive: true, JobsInactive: true, ObservedAt: r.now()}, nil
 	}
 	registered, err := binding.Source.Registered(ctx, name)
 	if err != nil {

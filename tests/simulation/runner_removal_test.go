@@ -126,6 +126,9 @@ func (w *removalWorld) RemoveRunner(_ context.Context, id int64) error {
 		if w.busy == id {
 			return scaleset.JobStillRunningError
 		}
+		if !w.registered(id) {
+			return scaleset.RunnerNotFoundError
+		}
 		w.forget(id)
 		return nil
 	})
@@ -296,8 +299,8 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	}
 	return removalRun{t: t, world: w, store: store, id: id,
 		provision: lifecycle.ProvisionExecutor{State: store, VM: w, Ready: w, Registration: router, Bootstrap: w,
-			Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}, RegistrationTimeout: 5 * time.Millisecond, After: immediately},
-		drain: lifecycle.DrainExecutor{State: store, VM: w, Control: router, ConfirmationTimeout: 5 * time.Millisecond, After: immediately}}
+			Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}, After: immediately},
+		drain: lifecycle.DrainExecutor{State: store, VM: w, Control: router, After: immediately}}
 }
 
 func TestNoGuestIsStoppedWhileAJobRunsOnIt(t *testing.T) {

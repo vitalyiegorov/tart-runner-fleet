@@ -2,7 +2,6 @@ package lifecycle
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -67,7 +66,7 @@ func TestARetryReplacesTheRunnerOfAFailedBootstrap(t *testing.T) {
 	if err := executor.Execute(context.Background(), provisionSmall); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"remove:trf-small-1:41", "remove:trf-small-1:0", "acquire:trf-small-1:_work", "bootstrap:trf-small-1"}
+	want := []string{"remove:trf-small-1:41", "acquire:trf-small-1:_work", "bootstrap:trf-small-1"}
 	if !reflect.DeepEqual(*registration.calls, want) || state.instance.RunnerID != 42 || state.instance.State != operations.StateAssigned {
 		t.Fatalf("calls=%#v state=%s runner=%d", *registration.calls, state.instance.State, state.instance.RunnerID)
 	}
@@ -102,19 +101,16 @@ func TestADrainAsksGitHubToRemoveTheRunnerByItsID(t *testing.T) {
 	if len(calls) != 0 || source.removedID != 41 {
 		t.Fatalf("a working guest was touched: %v, asked for runner %d", calls, source.removedID)
 	}
-	if _, err := router.ConfirmDeletion(context.Background(), state.instance.ID); !errors.Is(err, scaleset.JobStillRunningError) {
-		t.Fatalf("confirmation beside a running job = %v", err)
-	}
 	source.err = nil
 	if err := drain.Execute(context.Background(), operation); err != nil || state.instance.State != operations.StateDeleted {
 		t.Fatalf("drain after the job = %v, state %s", err, state.instance.State)
 	}
 }
 
-// The inventory asks for a confirmation of every working guest on every tick.
-// Outside a drain that question must never remove anything.
-func TestAConfirmationOutsideADrainRemovesNothing(t *testing.T) {
-	state := &memoryState{instance: lifecycleInstance(operations.StateRunning)}
+// The inventory asks for confirmations on every tick, in shadow mode too, and the
+// row can start draining between its read and that question.
+func TestAConfirmationNeverRemovesARunner(t *testing.T) {
+	state := &memoryState{instance: lifecycleInstance(operations.StateDraining)}
 	state.instance.RunnerID = 41
 	source := &fakeScaleControl{registered: true}
 	router := ControlRouter{State: state, Demand: fakeDemandReader{record: operations.DemandRecord{Status: operations.DemandJobStarted}},

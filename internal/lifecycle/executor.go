@@ -319,11 +319,12 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 				instance, err = e.advance(ctx, instance, operations.StateRegistering)
 				break
 			}
+			// Cleared before the next registration, so that a crash which loses the new
+			// ID leaves a row that looks for its runner by name.
 			if instance.RunnerID > 0 {
-				// The next pass looks for a runner registered under this name whose ID a
-				// crash kept from being stored.
-				instance, err = e.State.RecordRunner(ctx, instance, 0)
-				break
+				if instance, err = e.State.RecordRunner(ctx, instance, 0); err != nil {
+					return safeError(StagePersist)
+				}
 			}
 			secret, acquireErr := e.Registration.AcquireAndGenerateJIT(ctx, instance.Demand.JobID, instance.ID, e.workFolder())
 			if acquireErr != nil || secret == nil || secret.Reveal() == "" {
