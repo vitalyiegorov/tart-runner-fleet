@@ -26,8 +26,10 @@ func TestASlowAuditDoesNotAgeAZero(t *testing.T) {
 	if since := StoodSince(readings[key]); !since.Equal(start.Add(TakeBack+20*time.Second)) || len(readings[key]) != 3 {
 		t.Fatalf("zero since %s with %d readings, want the second audit's start and the first one gone", since, len(readings[key]))
 	}
-	busy := Result{ScaleSets: []ScaleSet{{Scope: "owner", ID: 2, Assigned: 1}}}
-	if readings = TrackUnassigned(readings, busy, audit(time.Hour, time.Hour)); len(readings) != 0 {
-		t.Fatalf("a set with an assigned job keeps its run of zeros: %v", readings)
+	for _, assigned := range []int{1, -1} { // a count below zero is no count
+		other := Result{ScaleSets: []ScaleSet{{Scope: "owner", ID: 2, Assigned: assigned}}}
+		if kept := TrackUnassigned(readings, other, audit(time.Hour, time.Hour)); len(kept) != 0 {
+			t.Fatalf("a set with %d assigned jobs keeps its run of zeros: %v", assigned, kept)
+		}
 	}
 }

@@ -216,7 +216,7 @@ type Span struct{ Started, Ended time.Time }
 func TrackUnassigned(previous map[Key][]Span, result Result, audit Span) map[Key][]Span {
 	tracked := make(map[Key][]Span, len(result.ScaleSets))
 	for _, set := range result.ScaleSets {
-		if set.Assigned > 0 {
+		if set.Assigned != 0 {
 			continue
 		}
 		key := Key{Scope: set.Scope, ID: set.ID}
