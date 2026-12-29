@@ -263,8 +263,11 @@ that is still queued needs the owner's approval to cancel and re-run.
 ```sh
 "$FLEET" lost-jobs --endpoint "$ENDPOINT" --since 336h                # the last 14 days
 "$FLEET" lost-jobs --endpoint "$ENDPOINT" --since 336h --output json | \
-  jq '[.jobs[] | select(.fleetCaused)]'                              # only the fleet's
+  jq '{truncated, unchecked, fleetCaused: [.jobs[] | select(.fleetCaused)]}'  # only the fleet's
 ```
+
+No job was lost because of the fleet only if `fleetCaused` is empty, `unchecked` is 0 and
+`truncated` is false.
 
 It lists the jobs that GitHub gave up on because it stopped hearing from their runner
 ([ADR 0113](adr/0113-github-says-which-jobs-were-lost.md)). It reads the App key, so run it as
