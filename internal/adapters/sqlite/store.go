@@ -1016,7 +1016,8 @@ func (s *Store) EmptyExits(ctx context.Context, since time.Time) (map[domain.Emp
 			SELECT json_extract(scheduling_metadata,'$.demand.Repo'),json_extract(scheduling_metadata,'$.demand.RunID'),
 				json_extract(scheduling_metadata,'$.demand.Attempt'),json_extract(scheduling_metadata,'$.demand.JobID'),
 				COALESCE(json_extract(scheduling_metadata,'$.image'),''),updated_at
-			FROM instances WHERE state=? AND last_error='' AND updated_at>=? AND json_extract(scheduling_metadata,'$.demand.JobID')>0)
+			FROM instances WHERE state=? AND last_error='' AND updated_at>=? AND json_extract(scheduling_metadata,'$.demand.JobID')>0
+				AND json_extract(scheduling_metadata,'$.helps_set') IS NULL)
 		SELECT e.repo,e.run,e.attempt,e.job,e.image,COUNT(*),MAX(e.at),SUM(e.at>COALESCE(a.at,0)),COALESCE(a.at,0)
 		FROM exits e LEFT JOIN assigned a ON a.image=e.image
 		GROUP BY 1,2,3,4,5`, demandRank(operations.DemandJobAssigned), cutoff, operations.StateDeleted, cutoff)

@@ -40,6 +40,11 @@ func TestEmptyExitsCountsDeletedIncarnationsOnly(t *testing.T) {
 		VALUES('legacy',?,1,0,'{}','{}','',?,?)`, operations.StateDeleted, now.UnixNano(), now.UnixNano()); err != nil {
 		t.Fatal(err)
 	}
+	// A guest that helped another node spent no guest of a job here.
+	if _, err := store.db.Exec(`INSERT INTO instances(id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at)
+		SELECT 'helper',state,1,0,'{}',json_set(scheduling_metadata,'$.helps_set',12),'',created_at,updated_at FROM instances WHERE id='b'`); err != nil {
+		t.Fatal(err)
+	}
 
 	exits, err := store.EmptyExits(context.Background(), now.Add(-48*time.Hour))
 	if err != nil {

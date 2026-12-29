@@ -100,6 +100,19 @@ func TestAHelpingGuestThatMovedIsAskedAgainAndOnlyAFailedWriteIsAnError(t *testi
 	}
 }
 
+func TestADaemonThatStopsReportsNoHelpingGuest(t *testing.T) {
+	store := &helpingStore{memoryState: memoryState{instance: lifecycleInstance(operations.StateRunning)}}
+	store.instance.HelpsSet = 12
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	router := ControlRouter{State: store, Sources: map[SourceKey]SourceBinding{
+		{Repo: store.instance.Repo, Profile: store.instance.Profile}: {StoreKey: 9, Source: &fakeScaleControl{err: ctx.Err()}}}}
+	err := HelpingGuests{Store: store, Control: router, Report: func(component, reason string) { t.Fatal(component, reason) }}.End(ctx, time.Now())
+	if !errors.Is(err, context.Canceled) || len(store.drained) != 0 {
+		t.Fatalf("End() = %v, drained %v", err, store.drained)
+	}
+}
+
 func TestAHelpingGuestRegistersInTheOtherNodesSet(t *testing.T) {
 	state := &memoryState{instance: lifecycleInstance(operations.StateReachable)}
 	state.instance.HelpsSet = 12

@@ -111,15 +111,16 @@ This node hears nothing about its job, and has no row for it. So nothing here is
 - The inventory does not ask its usual questions about the job, which also cost a lookup per guest and tick. So no rule for a stalled,
   lingering or inactive guest applies, and it is no stall evidence. The rules for a stopped or dead guest and the occupancy budget do.
 - Inside a drain, an unreadable start of its own job does not block: the removal that follows is the check.
-- An event of this node's own sets never moves such a guest, even if the numbers of the two jobs are equal.
+- It stands for no job that waits here, even if the numbers of the two jobs are equal: it keeps no such job from its own guest, counts as
+  no empty exit of it, and no event of this node's own sets moves it.
 - It takes no slot of this node's own set, in the offer and in the count of guests per set. It does count as a live guest, so an update
   and a session yield wait for it.
 
 The peer set is a field of the scheduling metadata, not a column like the runner ID. It never changes after the plan that
 creates the guest, and step 4 ships only when every release a node can return to knows it.
 
-Step 4 adds what only a start needs: the set becomes part of the guest's spawn identity, this node's own set salts its name, so neither
-repeats across peers or nodes, and a Running guest no longer stands for the job that justified it.
+Step 4 adds what only a start needs: the set becomes part of the guest's spawn identity, and this node's own set salts its name, so neither
+repeats across peers or nodes.
 
 **There is no lock** (step 4). Two nodes, or the owner and a helper, may both start a guest in the same minute. The surplus runner takes the set's
 next job (5) or is removed at the first question.

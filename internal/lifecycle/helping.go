@@ -52,6 +52,8 @@ func (h HelpingGuests) End(ctx context.Context, now time.Time) error {
 		switch reason := githubscaleset.RunnerFailureDetail(answer); {
 		case reason == "":
 			err = h.Store.DrainIdleRunner(ctx, guest)
+		case ctx.Err() != nil:
+			return ctx.Err() // the daemon stops, GitHub did not fail
 		case reason != githubscaleset.ReasonRunnerBusy:
 			h.Report("helping-guest", reason)
 		case waits:

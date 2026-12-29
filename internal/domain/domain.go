@@ -401,9 +401,11 @@ func (i Instance) Live() bool { return i.State != InstanceDeleted }
 // every other state — from planned through the teardown chain — still holds
 // the demand's content-addressed identity, so planning a fresh spawn for the
 // same demand would collide with this instance. Callers guard on a non-zero
-// Demand key, since not every observed instance carries scheduling metadata.
+// Demand key, since not every observed instance carries scheduling metadata. A
+// guest that helps another node stands for a job of that node's set, never for
+// one that waits here.
 func (i Instance) IncarnatesDemand() bool {
-	return i.Demand != (DemandKey{}) && i.State != InstanceDeleted && i.State != InstanceFailed
+	return i.HelpsSet == 0 && i.Demand != (DemandKey{}) && i.State != InstanceDeleted && i.State != InstanceFailed
 }
 
 // HoldsAssignment reports whether GitHub still counts this instance's job as
@@ -412,10 +414,9 @@ func (i Instance) IncarnatesDemand() bool {
 // teardown chain has finished its job or never received one -- drain guards
 // prove its runner idle first (ADR 0074) -- so neither is a job GitHub still
 // assigns the set. Counting them advertised slots GitHub then filled on a node
-// that had none (issue #397). A guest that helps another node holds a job of that
-// node's set.
+// that had none (issue #397).
 func (i Instance) HoldsAssignment() bool {
-	return i.IncarnatesDemand() && !i.State.TearingDown() && i.HelpsSet == 0
+	return i.IncarnatesDemand() && !i.State.TearingDown()
 }
 
 // TearingDown reports whether the instance state is one of the cleanup states:
