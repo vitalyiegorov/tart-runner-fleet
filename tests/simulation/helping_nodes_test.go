@@ -314,6 +314,51 @@ func TestIssue535AFreeNodeRunsTheJobsThatWaitAtAFullOne(t *testing.T) {
 	}
 }
 
+// A large job waits for a whole node while its repository runs one small job after the
+// other, at its cap, and medium jobs pile up at an equal node. The free room beside the
+// small job must not go to those again and again.
+func TestHelpDoesNotPostponeALargeOwnJob(t *testing.T) {
+	t.Parallel()
+	waited := map[bool]time.Duration{}
+	for _, helps := range []bool{false, true} {
+		busy, full := multiScopeLinuxNode("busy", 0, 4, 16_384, 3), multiScopeLinuxNode("full", 100, 4, 16_384, 2)
+		busy.Scheduler.RepoCaps["a/repo"], busy.PhysicalCPU = 1, 8 // four of them for the fleet
+		fleet := newHelpingFleet(t, []worldConfig{busy, full}, 260, 1)
+		defer fleet.close()
+		step := fleet.step
+		if !helps {
+			fleet.nodes[0].world.engine.Help, fleet.nodes[1].world.engine.Help = nil, nil
+			step = fleet.multiNodeFleet.step
+		}
+		step(t, 1)
+		fleet.queueAt(0, "a/repo", "small")
+		for range 2 {
+			fleet.arriveOnNode(1, "b/repo", "medium", "push", 200)
+		}
+		for range 14 {
+			fleet.queueAt(1, "b/repo", "medium")
+		}
+		var large *simJob
+		for tick := 2; tick <= 240; tick++ {
+			step(t, tick)
+			switch {
+			case tick == 6:
+				large = fleet.queueAt(0, "a/repo", "large")
+			case tick%13 == 1 && tick <= 160:
+				fleet.queueAt(0, "a/repo", "small")
+			}
+		}
+		if large.startedAt.IsZero() {
+			t.Fatalf("helps=%t: the large job never started", helps)
+		}
+		waited[helps] = large.startedAt.Sub(large.queuedAt)
+	}
+	t.Logf("the large job waited %s alone, %s with help", waited[false], waited[true])
+	if waited[true] > waited[false]+2*simJobTicks*simTick {
+		t.Fatalf("help postponed the large own job from %s to %s", waited[false], waited[true])
+	}
+}
+
 // Whatever arrives where, no node stays free beside a job it could run, every job
 // ends, nobody keeps a guest, and no node loses a session over the help it gets. In
 // half of the runs a runner sometimes dies with the job it was given.

@@ -79,7 +79,7 @@ the column. It cannot leave a wrong ID behind for the next upgrade, because an u
 ### Peers (step 4)
 
 For each of its bindings a node knows the sets of the same scope whose labels, without the set's own name, equal its own.
-The parked-set audit already lists them, and the read that brings a peer's counters confirms its name and labels.
+The parked-set audit already lists them, and before a start both sets are read again: labels and runner group must still be equal, and the peer's name unchanged.
 
 A set that some queued job asks for by name is no peer meanwhile: that job wants the very node, and GitHub could hand it to the helper.
 Such a job can still arrive just after a helper registered. Work that must never run elsewhere needs a set with a label of its own.

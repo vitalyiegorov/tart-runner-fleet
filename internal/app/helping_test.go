@@ -25,9 +25,9 @@ type helpNode struct {
 	sets      []ScaleSetAssignment
 	counters  map[int]githubscaleset.ScaleSetStatistics
 	read      []int
-	labels    []string // of set 7 when it is read
-	name      string
+	peer      githubscaleset.ScaleSetSummary // set 7 when it is read
 	readErr   error
+	ownErr    error
 	instances []domain.Instance
 	now       time.Time
 }
@@ -48,7 +48,7 @@ func newHelpNode() *helpNode {
 			{Scope: "s", ID: 7, Name: "set-there", Labels: []string{"Self-Hosted", "Set-There", "tiered", "tiered"}, Fresh: true},
 			{Scope: "s", ID: 8, Name: "set-large", Labels: []string{"self-hosted", "tiered", "large"}, Fresh: true},
 		}}
-	n.name, n.labels = n.sets[1].Name, n.sets[1].Labels
+	n.peer = githubscaleset.ScaleSetSummary{ID: 7, Name: n.sets[1].Name, Labels: n.sets[1].Labels, RunnerGroupID: 3}
 	n.store.statistics = operations.DemandStatistics{MessageID: 1, ObservedAt: helpNow}
 	n.engine = Engine{Store: n.store, Config: cfg, ControllerID: "controller", Mode: reconcile.Authority,
 		Bindings: []Binding{{ScaleSetID: 1, Scope: "s", ScaleSetLabels: []string{"self-hosted", "tiered", "set-here"}, Profile: cfg.Profiles["small"]}},
@@ -65,8 +65,12 @@ func (n *helpNode) survey(t *testing.T) error {
 				t.Fatal("GitHub was asked without a deadline")
 			}
 			n.read = append(n.read, id)
+			if id == 1 {
+				return githubscaleset.ScaleSetSummary{ID: 1, Name: n.sets[0].Name, Labels: n.sets[0].Labels, RunnerGroupID: 3}, n.ownErr
+			}
 			counters := n.counters[id]
-			return githubscaleset.ScaleSetSummary{ID: id, Name: n.name, Labels: n.labels, Statistics: &counters}, n.readErr
+			n.peer.Statistics = &counters
+			return n.peer, n.readErr
 		}})
 }
 
@@ -153,12 +157,14 @@ func TestWhenANodeHelps(t *testing.T) {
 			n.engine.Bindings = append(n.engine.Bindings, n.engine.Bindings[0])
 			n.engine.Bindings[1].ScaleSetID = 7
 		}},
-		"the peer's jobs all run":          {change: func(n *helpNode) { n.counters[7] = githubscaleset.ScaleSetStatistics{AssignedJobs: 2, RunningJobs: 2} }, asked: true},
-		"the counters cannot be read":      {change: func(n *helpNode) { n.readErr = errors.New("down") }, asked: true},
-		"the last refusal is not over":     {change: func(n *helpNode) { n.engine.Help.Admitting = func() bool { return false } }, asked: true},
-		"this node's session is not open":  {change: func(n *helpNode) { n.engine.Help.Connected = func(Binding) bool { return false } }, asked: true},
-		"the peer's labels changed since":  {change: func(n *helpNode) { n.labels = []string{"self-hosted", "large"} }, asked: true},
-		"the peer has another name by now": {change: func(n *helpNode) { n.name = "set-moved" }, asked: true},
+		"the peer's jobs all run":            {change: func(n *helpNode) { n.counters[7] = githubscaleset.ScaleSetStatistics{AssignedJobs: 2, RunningJobs: 2} }, asked: true},
+		"the counters cannot be read":        {change: func(n *helpNode) { n.readErr = errors.New("down") }, asked: true},
+		"the last refusal is not over":       {change: func(n *helpNode) { n.engine.Help.Admitting = func() bool { return false } }, asked: true},
+		"this node's session is not open":    {change: func(n *helpNode) { n.engine.Help.Connected = func(Binding) bool { return false } }, asked: true},
+		"the peer's labels changed since":    {change: func(n *helpNode) { n.peer.Labels = []string{"self-hosted", "large"} }, asked: true},
+		"the peer has another name by now":   {change: func(n *helpNode) { n.peer.Name = "set-moved" }, asked: true},
+		"the peer serves other repositories": {change: func(n *helpNode) { n.peer.RunnerGroupID = 4 }, asked: true},
+		"the own set cannot be read":         {change: func(n *helpNode) { n.ownErr = errors.New("down") }, asked: true},
 		"another job wants that very node": {change: func(n *helpNode) {
 			n.jobs = append(n.jobs, waitingJob(71, time.Second))
 			n.jobs[1].Labels = []string{"Set-There"}
@@ -182,7 +188,7 @@ func TestWhenANodeHelps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			node := newHelpNode()
 			test.change(node)
-			if err := node.survey(t); (err != nil) != (node.readErr != nil) {
+			if err := node.survey(t); (err != nil) != (node.readErr != nil || node.ownErr != nil) {
 				t.Fatalf("Survey() = %v", err)
 			}
 			if result := node.tick(t); len(result.Helped) > 0 != test.helps {

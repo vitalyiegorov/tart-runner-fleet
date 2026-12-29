@@ -31,9 +31,9 @@ func TestTheRESTLoopLooksForJobsThatWaitAtOtherNodes(t *testing.T) {
 		stale, observeOnly bool
 		asked              []int
 	}{
-		"a job is old enough":         {waited: 2 * time.Minute, asked: []int{20}},
+		"a job is old enough":         {waited: 2 * time.Minute, asked: []int{1, 20}},
 		"it is not":                   {waited: time.Minute},
-		"GitHub does not say":         {waited: 2 * time.Minute, readErr: errors.New("down"), asked: []int{20}},
+		"GitHub does not say":         {waited: 2 * time.Minute, readErr: errors.New("down"), asked: []int{1, 20}},
 		"the jobs cannot be listed":   {waited: 2 * time.Minute, restErr: errors.New("down")},
 		"the last audit is too old":   {waited: 2 * time.Minute, stale: true},
 		"this process has no mandate": {waited: 2 * time.Minute, observeOnly: true},

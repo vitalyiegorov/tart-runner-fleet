@@ -89,6 +89,8 @@ type ScaleSetStatistics struct {
 type ScaleSetSummary struct {
 	ID   int
 	Name string
+	// RunnerGroupID is the group whose repositories may use the set.
+	RunnerGroupID int
 	// Labels are the labels the listing says the set advertises, read from the
 	// same response rather than one more request.
 	Labels     []string
@@ -198,7 +200,7 @@ func (a *Auditor) ScaleSet(ctx context.Context, id int) (ScaleSetSummary, error)
 }
 
 func summarize(set scaleset.RunnerScaleSet) ScaleSetSummary {
-	summary := ScaleSetSummary{ID: set.ID, Name: set.Name}
+	summary := ScaleSetSummary{ID: set.ID, Name: set.Name, RunnerGroupID: set.RunnerGroupID}
 	for _, label := range set.Labels {
 		summary.Labels = append(summary.Labels, label.Name)
 	}

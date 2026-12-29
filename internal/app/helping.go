@@ -76,26 +76,32 @@ type HelpInput struct {
 	ScaleSet func(context.Context, int) (githubscaleset.ScaleSetSummary, error)
 }
 
-// Survey replaces what is known about a scope. It reads a peer set only while a job
-// that this node could run is old enough. A set that could not be read gets no help,
-// and the error says so. Nor does one whose name or labels changed since the audit.
+// Survey replaces what is known about a scope. It reads a peer set, and the own set it
+// equals, only while a job that this node could run is old enough. A peer that could not
+// be read gets no help, and the error says so. Nor does one that is no equal any more,
+// or has another name than the audit listed.
 func (h *Helping) Survey(ctx context.Context, coordinator DemandCoordinator, scope string, in HelpInput) error {
 	candidates, err := coordinator.helpCandidates(ctx, in)
 	ctx, cancel := context.WithTimeout(ctx, helpReadTimeout)
 	defer cancel()
+	reads := map[int64]githubscaleset.ScaleSetSummary{}
+	read := func(set int64) githubscaleset.ScaleSetSummary {
+		if _, done := reads[set]; !done {
+			summary, readErr := in.ScaleSet(ctx, int(set))
+			if readErr != nil {
+				summary, err = githubscaleset.ScaleSetSummary{}, errors.Join(err, readErr)
+			}
+			reads[set] = summary
+		}
+		return reads[set]
+	}
 	waiting := map[int64]int{}
 	for _, candidate := range candidates {
-		set := candidate.demand.HelpsSet
-		if _, read := waiting[set]; read {
-			continue
-		}
-		waiting[set] = 0
-		listed := in.Sets[slices.IndexFunc(in.Sets, func(listed ScaleSetAssignment) bool { return listed.ID == set })]
-		read, readErr := in.ScaleSet(ctx, int(set))
-		if readErr != nil {
-			err = errors.Join(err, readErr)
-		} else if read.Name == listed.Name && slices.Equal(sharedLabels(read.Name, read.Labels), sharedLabels(listed.Name, listed.Labels)) {
-			waiting[set] = read.Statistics.AssignedJobs - read.Statistics.RunningJobs
+		own, peer := read(candidate.demand.OwnSet), read(candidate.demand.HelpsSet)
+		listed := func(set ScaleSetAssignment) bool { return set.ID == candidate.demand.HelpsSet && set.Name == peer.Name }
+		if peer.Statistics != nil && slices.ContainsFunc(in.Sets, listed) && peer.RunnerGroupID == own.RunnerGroupID &&
+			slices.Equal(sharedLabels(own.Name, own.Labels), sharedLabels(peer.Name, peer.Labels)) {
+			waiting[candidate.demand.HelpsSet] = peer.Statistics.AssignedJobs - peer.Statistics.RunningJobs
 		}
 	}
 	h.mu.Lock()
