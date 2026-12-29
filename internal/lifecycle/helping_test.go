@@ -37,6 +37,7 @@ func TestGitHubDecidesWhenAHelpingGuestEnds(t *testing.T) {
 	for name, test := range map[string]struct {
 		state    operations.State
 		own      bool
+		unowned  bool
 		age      time.Duration
 		answer   error
 		asked    int
@@ -49,6 +50,7 @@ func TestGitHubDecidesWhenAHelpingGuestEnds(t *testing.T) {
 		"took a job":             {state: operations.StateAssigned, age: time.Minute, answer: busy, asked: 1, after: operations.StateRunning},
 		"still works":            {state: operations.StateRunning, age: time.Hour, answer: busy, asked: 1, after: operations.StateRunning},
 		"GitHub does not answer": {state: operations.StateAssigned, age: time.Hour, answer: down, asked: 1, after: operations.StateAssigned, reported: []string{"helping-guest", githubscaleset.ReasonDeregisterFailed}},
+		"not surely ours":        {state: operations.StateRunning, unowned: true, age: time.Hour, after: operations.StateRunning, reported: []string{"helping-guest", githubscaleset.ReasonDeregisterFailed}},
 		"too young":              {state: operations.StateAssigned, age: time.Minute - 1, after: operations.StateAssigned},
 		"still boots":            {state: operations.StateReachable, age: time.Hour, after: operations.StateReachable},
 		"drains already":         {state: operations.StateDraining, age: time.Hour, after: operations.StateDraining},
@@ -59,6 +61,9 @@ func TestGitHubDecidesWhenAHelpingGuestEnds(t *testing.T) {
 			store.instance.UpdatedAt, store.instance.HelpsSet, store.instance.RunnerID = now.Add(-test.age), 12, 41
 			if test.own {
 				store.instance.HelpsSet = 0
+			}
+			if test.unowned {
+				store.instance.Ownership.OperationID = ""
 			}
 			source, reported := &fakeScaleControl{err: test.answer}, []string(nil)
 			router := ControlRouter{State: store, Sources: map[SourceKey]SourceBinding{

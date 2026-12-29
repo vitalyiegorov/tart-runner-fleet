@@ -28,8 +28,7 @@ type HelpingGuests struct {
 	Control interface {
 		Deregister(context.Context, operations.Instance) error
 	}
-	// Report names a component's failure: GitHub neither removed a runner nor called
-	// it busy.
+	// Report names a component's failure: a runner was neither removed nor called busy.
 	Report func(component, reason string)
 }
 
@@ -45,8 +44,12 @@ func (h HelpingGuests) End(ctx context.Context, now time.Time) error {
 		if guest.HelpsSet == 0 || (!waits && guest.State != operations.StateRunning) || now.Sub(guest.UpdatedAt) < helperSettles {
 			continue
 		}
+		answer := validateOwned(guest, guest.ID)
+		if answer == nil {
+			answer = h.Control.Deregister(ctx, guest)
+		}
 		var err error
-		switch reason := githubscaleset.RunnerFailureDetail(h.Control.Deregister(ctx, guest)); {
+		switch reason := githubscaleset.RunnerFailureDetail(answer); {
 		case reason == "":
 			err = h.Store.DrainIdleRunner(ctx, guest)
 		case reason != githubscaleset.ReasonRunnerBusy:

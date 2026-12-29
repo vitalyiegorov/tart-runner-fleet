@@ -2469,10 +2469,11 @@ func sourceSuspended(source app.MessageSource) bool {
 // most one line per component per window keeps a hot failure loop from
 // drowning the daemon's stderr while still breaking the historical silence
 // that once hid an 18h scheduler outage.
-// failureComponents is the closed inventory of control-plane loops app.Service
-// starts. It lives beside the wiring that starts them so the metric's label
-// space cannot drift from the loops that exist.
-var failureComponents = []string{"ingest", "operations", "scheduler"}
+// failureComponents is the closed inventory of what reports failures: the
+// control-plane loops app.Service starts, and the end of helping guests in the
+// scheduler's tick. It lives beside their wiring so the metric's label space
+// cannot drift from them.
+var failureComponents = []string{"helping-guest", "ingest", "operations", "scheduler"}
 
 // failureCounter is the metric half of a reported failure. It is separated from
 // the logger because the two have opposite duties: the log is rate limited so a

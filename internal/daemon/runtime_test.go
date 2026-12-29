@@ -2380,6 +2380,29 @@ func TestFailureReporterWithoutACounterStillLogs(t *testing.T) {
 	}
 }
 
+type stuckHelper struct{ lifecycle.HelpingGuestStore }
+
+func (stuckHelper) LiveInstances(context.Context) ([]operations.Instance, error) {
+	return []operations.Instance{{ID: "trf-small-1", State: operations.StateRunning, HelpsSet: 12}}, nil
+}
+
+// A name the metric does not know is dropped without a word, so this runs the real one.
+func TestAHelpingGuestThatCannotEndIsCounted(t *testing.T) {
+	health, err := telemetry.NewHealth(wallClock{}, telemetry.HealthConfig{Profiles: []string{"builder"},
+		CriticalObservations: []string{"scheduler"}, FailureComponents: failureComponents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reporter := newFailureReporter(io.Discard, time.Now)
+	reporter.counter = health
+	if err := (lifecycle.HelpingGuests{Store: stuckHelper{}, Report: reporter.report}).End(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := health.Snapshot().ComponentFailures; len(got) != 1 || got[0].Component != "helping-guest" || got[0].Count != 1 {
+		t.Fatalf("counted %#v", got)
+	}
+}
+
 type failureCall struct{ component, reason string }
 
 type recordingFailureCounter struct{ calls []failureCall }
