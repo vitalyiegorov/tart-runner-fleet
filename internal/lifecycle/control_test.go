@@ -16,6 +16,7 @@ type fakeScaleControl struct {
 	acquired   int64
 	generated  int
 	deregister int
+	removedID  int64
 	err        error
 }
 
@@ -30,8 +31,9 @@ func (f *fakeScaleControl) GenerateJIT(context.Context, string, string) (*github
 	f.generated++
 	return githubscaleset.NewJITSecret("jit"), f.err
 }
-func (f *fakeScaleControl) Deregister(context.Context, string) error {
+func (f *fakeScaleControl) Deregister(_ context.Context, _ string, runnerID int64) error {
 	f.deregister++
+	f.removedID = runnerID
 	f.registered = false
 	return f.err
 }
@@ -88,16 +90,12 @@ func TestControlRouterResolvesRegistrationAndFreshDrainState(t *testing.T) {
 	router := ControlRouter{State: state, Demand: fakeDemandReader{record: operations.DemandRecord{Status: operations.DemandJobCompleted}},
 		Sources: map[SourceKey]SourceBinding{{Repo: "owner/repo", Profile: domain.ProfileID("small")}: {StoreKey: 9, Source: source}},
 		Now:     func() time.Time { return now }}
-	registered, err := router.Registered(context.Background(), state.instance.ID)
-	if err != nil || !registered {
-		t.Fatalf("Registered() = %v, %v", registered, err)
-	}
 	runnerRegistered, err := router.RunnerRegistered(context.Background(), state.instance)
 	if err != nil || !runnerRegistered {
 		t.Fatalf("RunnerRegistered() = %v, %v", runnerRegistered, err)
 	}
-	if err := router.ResetRegistration(context.Background(), state.instance.ID); err != nil || source.registered || source.deregister != 1 {
-		t.Fatalf("ResetRegistration() = %v registered=%v count=%d", err, source.registered, source.deregister)
+	if err := router.Deregister(context.Background(), state.instance); err != nil || source.registered || source.deregister != 1 {
+		t.Fatalf("Deregister() = %v registered=%v count=%d", err, source.registered, source.deregister)
 	}
 	secret, err := router.AcquireAndGenerateJIT(context.Background(), state.instance.Demand.JobID, state.instance.ID, "_work")
 	if err != nil || secret == nil || source.acquired != state.instance.Demand.JobID {
@@ -120,14 +118,8 @@ func TestControlRouterResolvesRegistrationAndFreshDrainState(t *testing.T) {
 func TestControlRouterFailsClosedForUnknownOrActiveDemand(t *testing.T) {
 	state := &memoryState{instance: lifecycleInstance(operations.StateDraining)}
 	router := ControlRouter{State: state}
-	if err := router.ResetRegistration(context.Background(), "missing"); err == nil {
-		t.Fatal("unknown runner registration reset accepted")
-	}
 	if _, err := router.AcquireAndGenerateJIT(context.Background(), 1, "missing", "_work"); err == nil {
 		t.Fatal("unknown runner JIT request accepted")
-	}
-	if _, err := router.Registered(context.Background(), state.instance.ID); !errors.Is(err, operations.ErrUncertain) {
-		t.Fatalf("unknown source = %v", err)
 	}
 	if _, err := router.RunnerRegistered(context.Background(), state.instance); !errors.Is(err, operations.ErrUncertain) {
 		t.Fatalf("unknown source for runner registration = %v", err)
@@ -259,7 +251,10 @@ func TestControlRouterPropagatesUnavailableStateAndScopedObservations(t *testing
 	}
 
 	for name, probe := range map[string]func() error{
-		"registration": func() error { _, err := (ControlRouter{}).Registered(ctx, instance.ID); return err },
+		"registration": func() error {
+			_, err := (ControlRouter{}).AcquireAndGenerateJIT(ctx, 1, instance.ID, "_work")
+			return err
+		},
 		"acquire": func() error {
 			_, err := router.AcquireAndGenerateJIT(ctx, instance.Demand.JobID, "", "_work")
 			return err

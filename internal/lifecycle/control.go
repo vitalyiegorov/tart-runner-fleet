@@ -13,7 +13,8 @@ import (
 type ScaleSetControl interface {
 	Registered(context.Context, string) (bool, error)
 	AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
-	Deregister(context.Context, string) error
+	// Deregister removes the runner by GitHub's ID, or by name when the ID is zero.
+	Deregister(context.Context, string, int64) error
 }
 
 type directJITControl interface {
@@ -47,22 +48,6 @@ type ControlRouter struct {
 	Demand  DemandReader
 	Sources map[SourceKey]SourceBinding
 	Now     func() time.Time
-}
-
-func (r ControlRouter) Registered(ctx context.Context, name string) (bool, error) {
-	_, binding, err := r.resolve(ctx, name)
-	if err != nil {
-		return false, err
-	}
-	return binding.Source.Registered(ctx, name)
-}
-
-func (r ControlRouter) ResetRegistration(ctx context.Context, name string) error {
-	_, binding, err := r.resolve(ctx, name)
-	if err != nil {
-		return err
-	}
-	return binding.Source.Deregister(ctx, name)
 }
 
 func (r ControlRouter) AcquireAndGenerateJIT(ctx context.Context, requestID int64, name, workFolder string) (*githubscaleset.JITSecret, error) {
@@ -169,9 +154,12 @@ func (r ControlRouter) Deregister(ctx context.Context, instance operations.Insta
 		// sentinel is preserved for existing callers.
 		return fmt.Errorf("deregister %s: %w: %w", instance.Profile, githubscaleset.ErrRunnerScopeUnresolved, err)
 	}
-	return binding.Source.Deregister(ctx, instance.ID)
+	return binding.Source.Deregister(ctx, instance.ID, instance.RunnerID)
 }
 
+// ConfirmDeletion only observes: the inventory asks it on every tick, without the
+// authority to change anything. The runner itself is ended by Deregister, which a
+// drain passes before any confirmation can count (ADR 0115).
 func (r ControlRouter) ConfirmDeletion(ctx context.Context, name string) (operations.DeletionConfirmation, error) {
 	instance, binding, err := r.resolve(ctx, name)
 	if err != nil {

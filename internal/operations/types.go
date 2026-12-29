@@ -92,7 +92,10 @@ type Instance struct {
 	Demand    domain.DemandKey
 	// Image is the generation this instance was launched from, empty on a row older
 	// than the field. It is an opaque identity, used only to scope empty exits.
-	Image      string
+	Image string
+	// RunnerID is GitHub's ID of the runner registered for this guest, zero before
+	// the registration and on a row older than the field (ADR 0115).
+	RunnerID   int64
 	State      State
 	Version    int64
 	DrainPhase int

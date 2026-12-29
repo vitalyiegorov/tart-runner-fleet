@@ -172,11 +172,15 @@ type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
 
-// JITSecret deliberately has no serializable exported fields. Formatting is
-// always redacted; Reveal should only be used at the runner process boundary.
+// JITSecret keeps the configuration unexported, and refuses to be marshalled.
+// Formatting is always redacted; Reveal should only be used at the runner process
+// boundary.
 type JITSecret struct {
-	mu      sync.Mutex
-	encoded string
+	// RunnerID is GitHub's ID of the runner this configuration registered. It is not
+	// secret: it is stored so the runner can be removed by it (ADR 0115).
+	RunnerID int64
+	mu       sync.Mutex
+	encoded  string
 }
 
 func NewJITSecret(encoded string) *JITSecret { return &JITSecret{encoded: encoded} }

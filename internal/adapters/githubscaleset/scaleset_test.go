@@ -85,7 +85,7 @@ func (f *fakeScaleSet) GenerateJitRunnerConfig(ctx context.Context, s *scaleset.
 	if f.jitErr != nil {
 		return nil, f.jitErr
 	}
-	return &scaleset.RunnerScaleSetJitRunnerConfig{EncodedJITConfig: "top-secret"}, nil
+	return &scaleset.RunnerScaleSetJitRunnerConfig{EncodedJITConfig: "top-secret", Runner: &scaleset.RunnerReference{ID: 77}}, nil
 }
 
 func TestScaleSetAckCursorRedeliveryAndJIT(t *testing.T) {
@@ -130,6 +130,9 @@ func TestScaleSetAckCursorRedeliveryAndJIT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if secret.RunnerID != 77 {
+		t.Fatalf("runner ID = %d, want the registered runner's", secret.RunnerID)
+	}
 	if secret.Reveal() != "top-secret" || f.jitID != 9 || f.jitSetting.Name != "runner" {
 		t.Fatal("bad JIT bridge")
 	}
@@ -164,14 +167,14 @@ func TestScaleSetRunnerRegistrationAndIdempotentDeregistration(t *testing.T) {
 	if err != nil || !registered {
 		t.Fatalf("Registered() = %v, %v", registered, err)
 	}
-	if err := scale.Deregister(context.Background(), "runner"); err != nil || fake.removedRunner != 7 {
+	if err := scale.Deregister(context.Background(), "runner", 0); err != nil || fake.removedRunner != 7 {
 		t.Fatalf("Deregister() = %v, removed=%d", err, fake.removedRunner)
 	}
 	registered, err = scale.Registered(context.Background(), "runner")
 	if err != nil || registered {
 		t.Fatalf("Registered(absent) = %v, %v", registered, err)
 	}
-	if err := scale.Deregister(context.Background(), "runner"); err != nil {
+	if err := scale.Deregister(context.Background(), "runner", 0); err != nil {
 		t.Fatalf("Deregister(absent) = %v", err)
 	}
 
@@ -180,8 +183,29 @@ func TestScaleSetRunnerRegistrationAndIdempotentDeregistration(t *testing.T) {
 	// already-absent state and must not strand the owned VM in draining.
 	fake.runner = &scaleset.RunnerReference{ID: 8, Name: "runner", RunnerScaleSetID: 9}
 	fake.deleteErr = fmt.Errorf("runner disappeared during removal: %w", scaleset.RunnerNotFoundError)
-	if err := scale.Deregister(context.Background(), "runner"); err != nil {
+	if err := scale.Deregister(context.Background(), "runner", 0); err != nil {
 		t.Fatalf("Deregister(disappeared) = %v", err)
+	}
+}
+
+// With the ID GitHub gave at registration there is nothing to look up, so a
+// lookup that fails or wrongly finds nothing cannot decide anything (ADR 0115).
+func TestScaleSetDeregistersByIDWithoutLookingTheRunnerUp(t *testing.T) {
+	fake := &fakeScaleSet{getErr: errors.New("a lookup by name was made")}
+	scale, err := NewScaleSet(ScaleSetConfig{Messages: fake, JIT: fake, Runners: fake, ScaleSetID: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scale.Deregister(context.Background(), "runner", 41); err != nil || fake.removedRunner != 41 {
+		t.Fatalf("Deregister(41) = %v, removed=%d", err, fake.removedRunner)
+	}
+	fake.deleteErr = scaleset.RunnerNotFoundError
+	if err := scale.Deregister(context.Background(), "runner", 41); err != nil {
+		t.Fatalf("Deregister(gone) = %v", err)
+	}
+	fake.deleteErr = scaleset.JobStillRunningError
+	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner", 41)); got != ReasonRunnerBusy {
+		t.Fatalf("Deregister(busy) reason = %q", got)
 	}
 }
 
@@ -194,7 +218,7 @@ func TestScaleSetRunnerAdministrationFailsClosed(t *testing.T) {
 	if _, err := withoutRunners.Registered(context.Background(), "runner"); err == nil {
 		t.Fatal("registration observation accepted without runner administration")
 	}
-	if err := withoutRunners.Deregister(context.Background(), "runner"); err == nil {
+	if err := withoutRunners.Deregister(context.Background(), "runner", 0); err == nil {
 		t.Fatal("deregistration accepted without runner administration")
 	}
 
@@ -205,7 +229,7 @@ func TestScaleSetRunnerAdministrationFailsClosed(t *testing.T) {
 	if _, err := scale.Registered(context.Background(), "bad runner name"); err == nil {
 		t.Fatal("invalid runner name accepted")
 	}
-	if err := scale.Deregister(context.Background(), "bad runner name"); err == nil {
+	if err := scale.Deregister(context.Background(), "bad runner name", 0); err == nil {
 		t.Fatal("invalid runner name accepted for removal")
 	}
 	want := errors.New("github unavailable")
@@ -213,13 +237,13 @@ func TestScaleSetRunnerAdministrationFailsClosed(t *testing.T) {
 	if _, err := scale.Registered(context.Background(), "runner"); !errors.Is(err, want) {
 		t.Fatalf("Registered() error = %v", err)
 	}
-	if err := scale.Deregister(context.Background(), "runner"); !errors.Is(err, want) {
+	if err := scale.Deregister(context.Background(), "runner", 0); !errors.Is(err, want) {
 		t.Fatalf("Deregister() observation error = %v", err)
 	}
 	fake.getErr = nil
 	fake.runner = &scaleset.RunnerReference{ID: 8, Name: "runner", RunnerScaleSetID: 9}
 	fake.deleteErr = want
-	if err := scale.Deregister(context.Background(), "runner"); !errors.Is(err, want) {
+	if err := scale.Deregister(context.Background(), "runner", 0); !errors.Is(err, want) {
 		t.Fatalf("Deregister() removal error = %v", err)
 	}
 }
@@ -470,10 +494,16 @@ func TestScaleSetErrorsAndDefaults(t *testing.T) {
 	}
 	f.jitErr = nil
 	f.messages = nil
-	fakeEmpty := &emptyJIT{fakeScaleSet: *f}
-	s.jit = fakeEmpty
-	if _, err = s.GenerateJIT(context.Background(), "r", "w"); err == nil {
-		t.Fatal("empty JIT missing")
+	for name, config := range map[string]*scaleset.RunnerScaleSetJitRunnerConfig{
+		"no answer":        nil,
+		"no configuration": {Runner: &scaleset.RunnerReference{ID: 77}},
+		"no runner":        {EncodedJITConfig: "jit"},
+		"no runner ID":     {EncodedJITConfig: "jit", Runner: &scaleset.RunnerReference{}},
+	} {
+		s.jit = incompleteJIT{config}
+		if _, err = s.GenerateJIT(context.Background(), "r", "w"); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
 	}
 	var nilMessage *PendingMessage
 	if nilMessage.Ack(context.Background()) == nil {
@@ -481,10 +511,12 @@ func TestScaleSetErrorsAndDefaults(t *testing.T) {
 	}
 }
 
-type emptyJIT struct{ fakeScaleSet }
+type incompleteJIT struct {
+	config *scaleset.RunnerScaleSetJitRunnerConfig
+}
 
-func (f *emptyJIT) GenerateJitRunnerConfig(context.Context, *scaleset.RunnerScaleSetJitRunnerSetting, int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
-	return nil, nil
+func (f incompleteJIT) GenerateJitRunnerConfig(context.Context, *scaleset.RunnerScaleSetJitRunnerSetting, int) (*scaleset.RunnerScaleSetJitRunnerConfig, error) {
+	return f.config, nil
 }
 
 type fixedRNG float64

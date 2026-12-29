@@ -20,6 +20,7 @@ type memoryState struct {
 	instance   operations.Instance
 	changes    []StateChange
 	advanceErr error
+	recordErr  error
 }
 
 func (s *memoryState) Instance(_ context.Context, id string) (operations.Instance, error) {
@@ -41,6 +42,17 @@ func (s *memoryState) Advance(_ context.Context, change StateChange) (operations
 	s.instance.State = change.NextState
 	s.instance.Version++
 	s.instance.LastError = change.FailureCode
+	return s.instance, nil
+}
+
+func (s *memoryState) RecordRunner(_ context.Context, instance operations.Instance, runnerID int64) (operations.Instance, error) {
+	if s.recordErr != nil {
+		return operations.Instance{}, s.recordErr
+	}
+	if instance.ID != s.instance.ID || instance.State != s.instance.State || instance.Version != s.instance.Version {
+		return operations.Instance{}, operations.ErrConflict
+	}
+	s.instance.RunnerID = runnerID
 	return s.instance, nil
 }
 
@@ -116,49 +128,29 @@ func (r fakeReady) Wait(_ context.Context, instance operations.Instance) error {
 }
 
 type fakeRegistration struct {
-	calls         *[]string
-	registered    bool
-	registerOnJIT bool
-	delayedChecks int
-	secret        *githubscaleset.JITSecret
-	registeredErr error
-	acquireErr    error
-	resetErr      error
+	calls      *[]string
+	secret     *githubscaleset.JITSecret
+	acquireErr error
+	resetErr   error
 }
 
-func (r *fakeRegistration) Registered(_ context.Context, name string) (bool, error) {
-	*r.calls = append(*r.calls, "registered:"+name)
-	if r.delayedChecks > 0 {
-		r.delayedChecks--
-		return false, r.registeredErr
-	}
-	return r.registered, r.registeredErr
-}
 func (r *fakeRegistration) AcquireAndGenerateJIT(_ context.Context, requestID int64, name, workFolder string) (*githubscaleset.JITSecret, error) {
 	*r.calls = append(*r.calls, "acquire:"+name+":"+workFolder)
 	if requestID <= 0 {
 		return nil, operations.ErrInvalid
 	}
-	if r.registerOnJIT {
-		r.registered = true
-	}
 	return r.secret, r.acquireErr
 }
 
-func (r *fakeRegistration) ResetRegistration(_ context.Context, name string) error {
-	*r.calls = append(*r.calls, "reset:"+name)
-	if r.resetErr != nil {
-		return r.resetErr
-	}
-	r.registered = false
-	return nil
+func (r *fakeRegistration) Deregister(_ context.Context, instance operations.Instance) error {
+	*r.calls = append(*r.calls, fmt.Sprintf("remove:%s:%d", instance.ID, instance.RunnerID))
+	return r.resetErr
 }
 
 type fakeBootstrap struct {
-	calls        *[]string
-	registration *fakeRegistration
-	err          error
-	failures     int
+	calls    *[]string
+	err      error
+	failures int
 	// capabilities records what the executor threaded through from the profile's
 	// scale sets, so a test can assert the guest was told what to check for.
 	capabilities *[]string
@@ -176,19 +168,20 @@ func (b fakeBootstrap) Bootstrap(_ context.Context, name string, secret *githubs
 	if b.failures > 0 {
 		return errors.New("safe bootstrap failure")
 	}
-	if b.err == nil {
-		b.registration.registered = true
-	}
 	return b.err
 }
 
 func lifecycleInstance(state operations.State) operations.Instance {
-	return operations.Instance{
+	instance := operations.Instance{
 		ID: "trf-small-1", Repo: "owner/repo", Platform: domain.PlatformLinux, Profile: "small", Route: "linux-small",
 		Resources: domain.Resources{CPU: 1, MemoryMB: 2048, Slots: 1},
 		Demand:    domain.DemandKey{Repo: "owner/repo", RunID: 11, Attempt: 1, JobID: 41}, State: state, Version: 3,
 		Ownership: operations.Ownership{ControllerID: "controller", ResourceID: "owner/repo/11/1/41", OperationID: "spawn"},
 	}
+	if state.TearingDown() {
+		instance.RunnerID = 41 // stored when the runner was registered
+	}
+	return instance
 }
 
 func TestProvisionExecutorRunsOwnedLifecycleInOrder(t *testing.T) {
@@ -198,7 +191,7 @@ func TestProvisionExecutorRunsOwnedLifecycleInOrder(t *testing.T) {
 	state := &memoryState{instance: lifecycleInstance(operations.StatePlanned)}
 	executor := ProvisionExecutor{
 		State: state, VM: fakeVM{calls: &calls}, Ready: fakeReady{calls: &calls}, Registration: registration,
-		Bootstrap: fakeBootstrap{calls: &calls, registration: registration}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
+		Bootstrap: fakeBootstrap{calls: &calls}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
 		DiskGiB: map[domain.ProfileID]int{"small": 50},
 	}
 	operation := operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID}
@@ -206,8 +199,8 @@ func TestProvisionExecutorRunsOwnedLifecycleInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls := []string{
-		"clone:linux-base:trf-small-1:1:2048:50", "start:trf-small-1", "ready:trf-small-1", "registered:trf-small-1",
-		"acquire:trf-small-1:_work", "bootstrap:trf-small-1", "registered:trf-small-1",
+		"clone:linux-base:trf-small-1:1:2048:50", "start:trf-small-1", "ready:trf-small-1", "remove:trf-small-1:0",
+		"acquire:trf-small-1:_work", "bootstrap:trf-small-1",
 	}
 	if !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("calls=%#v", calls)
@@ -227,7 +220,7 @@ func TestProvisionedJobSpecificJITBecomesAssigned(t *testing.T) {
 	state := &memoryState{instance: lifecycleInstance(operations.StatePlanned)}
 	executor := ProvisionExecutor{
 		State: state, VM: fakeVM{calls: &calls}, Ready: fakeReady{calls: &calls}, Registration: registration,
-		Bootstrap: fakeBootstrap{calls: &calls, registration: registration}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
+		Bootstrap: fakeBootstrap{calls: &calls}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
 	}
 
 	if err := executor.Execute(context.Background(), operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID}); err != nil {
@@ -257,8 +250,8 @@ func TestProvisionExecutorYieldsToDurableCancellationDrain(t *testing.T) {
 
 func TestProvisionExecutorReplacesGhostJITReservationAfterBootstrapFailure(t *testing.T) {
 	calls := []string{}
-	registration := &fakeRegistration{calls: &calls, registerOnJIT: true, secret: githubscaleset.NewJITSecret("first-jit")}
-	bootstrap := fakeBootstrap{calls: &calls, registration: registration, failures: 1}
+	registration := &fakeRegistration{calls: &calls, secret: githubscaleset.NewJITSecret("first-jit")}
+	bootstrap := fakeBootstrap{calls: &calls, failures: 1}
 	state := &memoryState{instance: lifecycleInstance(operations.StateReachable)}
 	executor := ProvisionExecutor{State: state, Registration: registration, Bootstrap: bootstrap}
 	operation := operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID}
@@ -276,9 +269,9 @@ func TestProvisionExecutorReplacesGhostJITReservationAfterBootstrapFailure(t *te
 		t.Fatalf("replacement state=%s", state.instance.State)
 	}
 	want := []string{
-		"registered:trf-small-1", "acquire:trf-small-1:_work", "bootstrap:trf-small-1",
-		"reset:trf-small-1", "registered:trf-small-1", "acquire:trf-small-1:_work",
-		"bootstrap:trf-small-1", "registered:trf-small-1",
+		"remove:trf-small-1:0", "acquire:trf-small-1:_work", "bootstrap:trf-small-1",
+		"remove:trf-small-1:0", "acquire:trf-small-1:_work",
+		"bootstrap:trf-small-1",
 	}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls=%#v want=%#v", calls, want)
@@ -287,18 +280,18 @@ func TestProvisionExecutorReplacesGhostJITReservationAfterBootstrapFailure(t *te
 
 func TestProvisionExecutorResumesWithoutSecondJITOrVMEffect(t *testing.T) {
 	calls := []string{}
-	registration := &fakeRegistration{calls: &calls, registered: true, secret: githubscaleset.NewJITSecret("unused")}
+	registration := &fakeRegistration{calls: &calls, secret: githubscaleset.NewJITSecret("unused")}
 	state := &memoryState{instance: lifecycleInstance(operations.StateRegistering)}
 	executor := ProvisionExecutor{State: state, VM: fakeVM{calls: &calls}, Ready: fakeReady{calls: &calls}, Registration: registration,
-		Bootstrap: fakeBootstrap{calls: &calls, registration: registration}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}}
+		Bootstrap: fakeBootstrap{calls: &calls}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}}
 	operation := operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID}
 	if err := executor.Execute(context.Background(), operation); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(calls, []string{"registered:trf-small-1"}) || state.instance.State != operations.StateAssigned {
+	if len(calls) != 0 || state.instance.State != operations.StateAssigned {
 		t.Fatalf("resume calls=%#v state=%s", calls, state.instance.State)
 	}
-	if err := executor.Execute(context.Background(), operation); err != nil || len(calls) != 1 {
+	if err := executor.Execute(context.Background(), operation); err != nil || len(calls) != 0 {
 		t.Fatalf("terminal replay calls=%#v err=%v", calls, err)
 	}
 }
@@ -313,66 +306,6 @@ func TestProvisionExecutorRepairsLegacyOnlineIdleJobBinding(t *testing.T) {
 	if state.instance.State != operations.StateAssigned || !reflect.DeepEqual(changedStates(state.changes), []operations.State{operations.StateAssigned}) {
 		t.Fatalf("legacy recovery state=%s changes=%v", state.instance.State, changedStates(state.changes))
 	}
-}
-
-func TestProvisionExecutorWaitsForDelayedRegistration(t *testing.T) {
-	calls := []string{}
-	registration := &fakeRegistration{calls: &calls, delayedChecks: 3, secret: githubscaleset.NewJITSecret("jit")}
-	state := &memoryState{instance: lifecycleInstance(operations.StatePlanned)}
-	executor := ProvisionExecutor{
-		State: state, VM: fakeVM{calls: &calls}, Ready: fakeReady{calls: &calls}, Registration: registration,
-		Bootstrap: fakeBootstrap{calls: &calls, registration: registration}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
-		RegistrationTimeout: time.Second, RegistrationPollInterval: time.Millisecond,
-		After: func(time.Duration) <-chan time.Time {
-			ready := make(chan time.Time, 1)
-			ready <- time.Unix(1, 0)
-			return ready
-		},
-	}
-	if err := executor.Execute(context.Background(), operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID}); err != nil {
-		t.Fatal(err)
-	}
-	registeredChecks := 0
-	for _, call := range calls {
-		if call == "registered:"+state.instance.ID {
-			registeredChecks++
-		}
-	}
-	if registeredChecks != 4 || state.instance.State != operations.StateAssigned {
-		t.Fatalf("registration checks=%d state=%s calls=%v", registeredChecks, state.instance.State, calls)
-	}
-}
-
-func TestProvisionExecutorRegistrationWaitIsBoundedAndCancellationSafe(t *testing.T) {
-	t.Run("timeout", func(t *testing.T) {
-		calls := []string{}
-		registration := &fakeRegistration{calls: &calls}
-		state := &memoryState{instance: lifecycleInstance(operations.StateRegistering)}
-		executor := ProvisionExecutor{State: state, Registration: registration,
-			RegistrationTimeout: 2 * time.Millisecond, RegistrationPollInterval: time.Millisecond}
-		err := executor.Execute(context.Background(), operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID})
-		if err == nil || err.Error() != safeError(StageRegister).Error() || state.instance.State != operations.StateRegistering || len(state.changes) != 0 {
-			t.Fatalf("timeout error=%v state=%s calls=%v", err, state.instance.State, calls)
-		}
-	})
-
-	t.Run("cancellation", func(t *testing.T) {
-		calls := []string{}
-		registration := &fakeRegistration{calls: &calls}
-		state := &memoryState{instance: lifecycleInstance(operations.StateRegistering)}
-		ctx, cancel := context.WithCancel(context.Background())
-		executor := ProvisionExecutor{State: state, Registration: registration,
-			RegistrationTimeout: time.Second, RegistrationPollInterval: time.Millisecond,
-			After: func(time.Duration) <-chan time.Time {
-				cancel()
-				return make(chan time.Time)
-			},
-		}
-		err := executor.Execute(ctx, operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID})
-		if !errors.Is(err, context.Canceled) || state.instance.State != operations.StateRegistering || len(state.changes) != 0 {
-			t.Fatalf("cancellation error=%v state=%s changes=%v", err, state.instance.State, state.changes)
-		}
-	})
 }
 
 func TestProvisionFailureIsSanitizedAndLeavesStageResumable(t *testing.T) {
@@ -397,7 +330,7 @@ func TestProvisionExternalFailureRemainsResumableAcrossAttempts(t *testing.T) {
 	state := &memoryState{instance: lifecycleInstance(operations.StatePlanned)}
 	executor := ProvisionExecutor{
 		State: state, VM: vm, Ready: fakeReady{calls: &calls}, Registration: registration,
-		Bootstrap: fakeBootstrap{calls: &calls, registration: registration}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
+		Bootstrap: fakeBootstrap{calls: &calls}, Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
 	}
 	operation := operations.Operation{Kind: OperationProvision, ResourceID: state.instance.ID}
 	if err := executor.Execute(context.Background(), operation); err == nil || state.instance.State != operations.StatePlanned {

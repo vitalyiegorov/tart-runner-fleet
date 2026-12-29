@@ -22,6 +22,10 @@ func (missingState) Advance(context.Context, StateChange) (operations.Instance, 
 	return operations.Instance{}, operations.ErrNotFound
 }
 
+func (missingState) RecordRunner(context.Context, operations.Instance, int64) (operations.Instance, error) {
+	return operations.Instance{}, operations.ErrNotFound
+}
+
 type stuckState struct{ instance operations.Instance }
 
 func (s stuckState) Instance(context.Context, string) (operations.Instance, error) {
@@ -31,16 +35,19 @@ func (s stuckState) Advance(context.Context, StateChange) (operations.Instance, 
 	return s.instance, nil
 }
 
+func (s stuckState) RecordRunner(context.Context, operations.Instance, int64) (operations.Instance, error) {
+	return s.instance, nil
+}
+
 func provisionFixture(stateValue operations.State) (ProvisionExecutor, *memoryState, *fakeVM, *fakeRegistration, *fakeReady, *fakeBootstrap) {
 	calls := []string{}
 	state := &memoryState{instance: lifecycleInstance(stateValue)}
 	vm := &fakeVM{calls: &calls}
 	registration := &fakeRegistration{calls: &calls, secret: githubscaleset.NewJITSecret("jit")}
 	ready := &fakeReady{calls: &calls}
-	bootstrap := &fakeBootstrap{calls: &calls, registration: registration}
+	bootstrap := &fakeBootstrap{calls: &calls}
 	executor := ProvisionExecutor{State: state, VM: vm, Ready: ready, Registration: registration, Bootstrap: bootstrap,
-		Bases:               map[domain.Platform]string{domain.PlatformLinux: "linux-base"},
-		RegistrationTimeout: time.Millisecond, RegistrationPollInterval: time.Millisecond}
+		Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}}
 	return executor, state, vm, registration, ready, bootstrap
 }
 
@@ -142,11 +149,7 @@ func TestProvisionExecutorEveryStageFailsWithBoundedCode(t *testing.T) {
 		{"missing bootstrap", operations.StateReachable, StageAcquire, func(e *ProvisionExecutor, _ *fakeVM, _ *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
 			e.Bootstrap = nil
 		}},
-		{"observe", operations.StateReachable, StageRegister, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
-			registration.registeredErr = errors.New("raw")
-		}},
 		{"reset ghost registration", operations.StateReachable, StageRegister, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
-			registration.registered = true
 			registration.resetErr = errors.New("raw")
 		}},
 		{"acquire", operations.StateReachable, StageAcquire, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
@@ -160,13 +163,6 @@ func TestProvisionExecutorEveryStageFailsWithBoundedCode(t *testing.T) {
 		}},
 		{"bootstrap", operations.StateReachable, StageBootstrap, func(_ *ProvisionExecutor, _ *fakeVM, _ *fakeRegistration, _ *fakeReady, bootstrap *fakeBootstrap) {
 			bootstrap.err = errors.New("raw")
-		}},
-		{"missing final registration", operations.StateRegistering, StageRegister, func(e *ProvisionExecutor, _ *fakeVM, _ *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
-			e.Registration = nil
-		}},
-		{"not registered", operations.StateRegistering, StageRegister, func(_ *ProvisionExecutor, _ *fakeVM, _ *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {}},
-		{"registration error", operations.StateRegistering, StageRegister, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
-			registration.registeredErr = errors.New("raw")
 		}},
 	}
 	for _, test := range tests {
@@ -182,15 +178,9 @@ func TestProvisionExecutorEveryStageFailsWithBoundedCode(t *testing.T) {
 	}
 }
 
-func TestProvisionExecutorObservedRegistrationCustomFolderAndPersistFailure(t *testing.T) {
+func TestProvisionExecutorCustomFolderAndPersistFailure(t *testing.T) {
 	operation := operations.Operation{Kind: OperationProvision, ResourceID: "trf-small-1"}
-	executor, state, _, registration, _, _ := provisionFixture(operations.StateReachable)
-	registration.registered = true
-	if err := executor.Execute(context.Background(), operation); err != nil || state.instance.State != operations.StateAssigned {
-		t.Fatalf("observed registration state=%s err=%v", state.instance.State, err)
-	}
-
-	executor, _, _, registration, _, _ = provisionFixture(operations.StateReachable)
+	executor, _, _, registration, _, _ := provisionFixture(operations.StateReachable)
 	executor.WorkFolder = "custom-work"
 	if err := executor.Execute(context.Background(), operation); err != nil {
 		t.Fatal(err)
@@ -203,9 +193,9 @@ func TestProvisionExecutorObservedRegistrationCustomFolderAndPersistFailure(t *t
 		t.Fatalf("calls=%v", *registration.calls)
 	}
 
-	executor, state, _, _, _, _ = provisionFixture(operations.StatePlanned)
+	failing, state, _, _, _, _ := provisionFixture(operations.StatePlanned)
 	state.advanceErr = errors.New("database unavailable")
-	err := executor.Execute(context.Background(), operation)
+	err := failing.Execute(context.Background(), operation)
 	if err == nil || err.Error() != safeError(StagePersist).Error() || state.instance.State != operations.StatePlanned {
 		t.Fatalf("persist error=%v state=%s", err, state.instance.State)
 	}
@@ -289,6 +279,7 @@ func TestDrainExecutorEveryStageFailsClosed(t *testing.T) {
 		{"missing stop vm", operations.StateDeregistering, StageStop, func(e *DrainExecutor, _ *fakeVM, _ *fakeDrainControl) { e.VM = nil }},
 		{"stop", operations.StateDeregistering, StageStop, func(_ *DrainExecutor, vm *fakeVM, _ *fakeDrainControl) { vm.stopErr = errors.New("raw") }},
 		{"missing delete vm", operations.StateStopping, StageConfirm, func(e *DrainExecutor, _ *fakeVM, _ *fakeDrainControl) { e.VM = nil }},
+		{"missing delete control", operations.StateStopping, StageConfirm, func(e *DrainExecutor, _ *fakeVM, _ *fakeDrainControl) { e.Control = nil }},
 		{"delete confirm", operations.StateStopping, StageConfirm, func(_ *DrainExecutor, _ *fakeVM, control *fakeDrainControl) { control.confirmErr = errors.New("raw") }},
 		{"delete", operations.StateStopping, StageDelete, func(_ *DrainExecutor, vm *fakeVM, _ *fakeDrainControl) { vm.deleteErr = errors.New("raw") }},
 	}
@@ -323,9 +314,6 @@ func TestDrainExecutorDefaultsPersistenceAndHelpers(t *testing.T) {
 	}
 	if err := executor.Execute(context.Background(), operation); err != nil {
 		t.Fatal(err)
-	}
-	if got := (ProvisionExecutor{}).registrationPollInterval(); got != 250*time.Millisecond {
-		t.Fatalf("default registration poll interval=%s", got)
 	}
 	if got := (DrainExecutor{}).confirmationPollInterval(); got != 250*time.Millisecond {
 		t.Fatalf("default confirmation poll interval=%s", got)

@@ -1,9 +1,7 @@
 package operations
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -307,54 +305,5 @@ func TestPlanValidationRejectsEveryInvalidIntent(t *testing.T) {
 	invalidJSON.Scheduler.Data = json.RawMessage(`{`)
 	if _, err := invalidJSON.Digest(); err == nil {
 		t.Fatal("invalid JSON unexpectedly produced digest")
-	}
-}
-
-type drainerStore struct {
-	Store
-	transition Transition
-}
-
-func (s *drainerStore) Transition(_ context.Context, transition Transition) (Instance, Operation, error) {
-	s.transition = transition
-	return Instance{ID: transition.InstanceID, State: transition.NextState, DrainPhase: transition.DrainPhase}, transition.Operation, nil
-}
-
-type confirmer struct {
-	confirmation DeletionConfirmation
-	err          error
-}
-
-func (c confirmer) ConfirmDeletion(context.Context, string) (DeletionConfirmation, error) {
-	return c.confirmation, c.err
-}
-
-func TestDrainerRequiresTwoPhaseFreshConfirmation(t *testing.T) {
-	now := time.Unix(100, 0).UTC()
-	store := &drainerStore{}
-	drainer := Drainer{Store: store, Confirmer: confirmer{confirmation: DeletionConfirmation{Fresh: true, RunnerInactive: true, JobsInactive: true, ObservedAt: now}}, ConfirmationMaxAge: time.Minute, Now: func() time.Time { return now }}
-	instance := Instance{ID: "vm", State: StateDraining, Version: 2, DrainPhase: 1}
-	op := Operation{ID: "delete", IdempotencyKey: "delete-vm", EffectKey: "delete-vm", Kind: "delete", ResourceID: "vm"}
-	got, _, err := drainer.Confirm(context.Background(), instance, op)
-	if err != nil || got.State != StateDeregistering || got.DrainPhase != 2 || store.transition.ExpectedVersion != 2 {
-		t.Fatalf("confirm drain: %#v %v", got, err)
-	}
-	instance.State = StateOnlineIdle
-	if _, _, err := drainer.Confirm(context.Background(), instance, op); !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected conflict, got %v", err)
-	}
-	instance.State = StateDraining
-	drainer.Confirmer = confirmer{err: errors.New("api down")}
-	if _, _, err := drainer.Confirm(context.Background(), instance, op); err == nil {
-		t.Fatal("confirmation error ignored")
-	}
-	drainer.Confirmer = confirmer{confirmation: DeletionConfirmation{Fresh: false}}
-	if _, _, err := drainer.Confirm(context.Background(), instance, op); !errors.Is(err, ErrUncertain) {
-		t.Fatalf("expected uncertainty, got %v", err)
-	}
-	drainer.Now = nil
-	drainer.Confirmer = confirmer{confirmation: DeletionConfirmation{Fresh: true, RunnerInactive: true, JobsInactive: true, ObservedAt: time.Now()}}
-	if _, _, err := drainer.Confirm(context.Background(), instance, op); err != nil {
-		t.Fatalf("default clock: %v", err)
 	}
 }

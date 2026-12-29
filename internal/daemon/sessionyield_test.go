@@ -704,6 +704,7 @@ type adminSessionSource struct {
 	fakeSource
 	registered   atomic.Int32
 	deregistered atomic.Int32
+	removedID    atomic.Int64
 }
 
 func (s *adminSessionSource) Registered(context.Context, string) (bool, error) {
@@ -711,8 +712,9 @@ func (s *adminSessionSource) Registered(context.Context, string) (bool, error) {
 	return true, nil
 }
 
-func (s *adminSessionSource) Deregister(context.Context, string) error {
+func (s *adminSessionSource) Deregister(_ context.Context, _ string, runnerID int64) error {
 	s.deregistered.Add(1)
+	s.removedID.Store(runnerID)
 	return nil
 }
 
@@ -737,10 +739,10 @@ func TestSuspendedBindingKeepsRunnerAdministrationButRefusesWork(t *testing.T) {
 	if registered, err := source.Registered(ctx, "trf-runner"); err != nil || !registered {
 		t.Fatalf("Registered while suspended = %v, %v", registered, err)
 	}
-	if err := source.Deregister(ctx, "trf-runner"); err != nil {
+	if err := source.Deregister(ctx, "trf-runner", 41); err != nil {
 		t.Fatalf("Deregister while suspended = %v", err)
 	}
-	if retained.registered.Load() != 1 || retained.deregistered.Load() != 1 {
+	if retained.registered.Load() != 1 || retained.deregistered.Load() != 1 || retained.removedID.Load() != 41 {
 		t.Fatalf("administration did not reach the retained client: registered=%d deregistered=%d",
 			retained.registered.Load(), retained.deregistered.Load())
 	}
@@ -762,7 +764,7 @@ func TestSuspendedBindingKeepsRunnerAdministrationButRefusesWork(t *testing.T) {
 	if retained.closed.Load() != 1 {
 		t.Fatalf("closing a suspended binding released its session again: closes=%d", retained.closed.Load())
 	}
-	err = source.Deregister(ctx, "trf-runner")
+	err = source.Deregister(ctx, "trf-runner", 0)
 	if got := githubscaleset.RunnerFailureDetail(err); got != githubscaleset.ReasonRunnerAdminUnavailable {
 		t.Fatalf("Deregister after Close detail = %q (%v), want runner_admin_unavailable", got, err)
 	}
@@ -783,7 +785,7 @@ func TestPendingBindingReportsRunnerAdministrationUnavailable(t *testing.T) {
 	if err := source.Suspend(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := source.Deregister(context.Background(), "trf-runner"); !errors.Is(err, githubscaleset.ErrRunnerAdminUnavailable) {
+	if err := source.Deregister(context.Background(), "trf-runner", 0); !errors.Is(err, githubscaleset.ErrRunnerAdminUnavailable) {
 		t.Fatalf("Deregister without any client = %v, want ErrRunnerAdminUnavailable", err)
 	}
 }

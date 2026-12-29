@@ -399,7 +399,7 @@ func TestABackendOfThisShapeRunsAWholeRunner(t *testing.T) {
 			state := &portState{instance: instance}
 
 			provision := lifecycle.ProvisionExecutor{State: state, VM: backend, Ready: portReady{},
-				Registration: &portRegistration{}, Bootstrap: portBootstrap{},
+				Registration: portRegistration{}, Bootstrap: portBootstrap{},
 				Bases:   map[domain.Platform]string{domain.PlatformLinux: subject.image},
 				DiskGiB: map[domain.ProfileID]int{"small": 50}}
 			if err := provision.Execute(context.Background(), operations.Operation{
@@ -599,19 +599,19 @@ func (s *portState) Advance(_ context.Context, change lifecycle.StateChange) (op
 	return s.instance, nil
 }
 
+func (s *portState) RecordRunner(_ context.Context, _ operations.Instance, runnerID int64) (operations.Instance, error) {
+	s.instance.RunnerID = runnerID
+	return s.instance, nil
+}
+
 type portReady struct{}
 
 func (portReady) Wait(context.Context, operations.Instance) error { return nil }
 
-type portRegistration struct{ registered bool }
+type portRegistration struct{}
 
-func (r *portRegistration) Registered(context.Context, string) (bool, error) {
-	current := r.registered
-	r.registered = true
-	return current, nil
-}
-func (r *portRegistration) ResetRegistration(context.Context, string) error { return nil }
-func (r *portRegistration) AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error) {
+func (portRegistration) Deregister(context.Context, operations.Instance) error { return nil }
+func (portRegistration) AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error) {
 	return githubscaleset.NewJITSecret("jit"), nil
 }
 

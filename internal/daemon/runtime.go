@@ -400,13 +400,13 @@ func (s *recoveringScaleSetSource) GenerateJIT(ctx context.Context, name, workFo
 	return source.GenerateJIT(ctx, name, workFolder)
 }
 
-func (s *recoveringScaleSetSource) Deregister(ctx context.Context, name string) error {
+func (s *recoveringScaleSetSource) Deregister(ctx context.Context, name string, runnerID int64) error {
 	source, release, err := s.acquireAdmin()
 	if err != nil {
 		return err
 	}
 	defer release()
-	return source.Deregister(ctx, name)
+	return source.Deregister(ctx, name, runnerID)
 }
 
 // Suspend releases this binding's session without ending the source. It is the

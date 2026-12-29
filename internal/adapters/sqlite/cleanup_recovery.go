@@ -43,7 +43,7 @@ func (s *Store) ResumeCleanup(ctx context.Context, id, resource string, stopped 
 	if old.Kind != lifecycle.OperationDrain || (code != "stop" && code != "delete") {
 		return operations.ErrInvalid
 	}
-	instance, err := scanInstance(s.txRow(ctx, tx, "cleanup_recovery.instance", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, resource))
+	instance, err := scanInstance(s.txRow(ctx, tx, "cleanup_recovery.instance", selectInstance+`WHERE id=?`, resource))
 	if err != nil {
 		return err
 	}

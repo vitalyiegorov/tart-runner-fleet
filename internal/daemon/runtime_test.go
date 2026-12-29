@@ -203,7 +203,7 @@ func (f *fakeSource) GenerateJIT(context.Context, string, string) (*githubscales
 	f.directJITCalls.Add(1)
 	return githubscaleset.NewJITSecret("direct-jit"), nil
 }
-func (*fakeSource) Deregister(context.Context, string) error { return nil }
+func (*fakeSource) Deregister(context.Context, string, int64) error { return nil }
 
 type brokenSessionSource struct {
 	fakeSource
@@ -770,7 +770,7 @@ func TestRecoveringScaleSetSourceDelegatesAndFailsClosed(t *testing.T) {
 		t.Fatalf("direct jit=%v err=%v calls=%d", directJIT, err, initial.directJITCalls.Load())
 	}
 	directJIT.Destroy()
-	if err := source.Deregister(context.Background(), "runner"); err != nil {
+	if err := source.Deregister(context.Background(), "runner", 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := source.Close(context.Background()); err != nil {
@@ -788,7 +788,7 @@ func TestRecoveringScaleSetSourceDelegatesAndFailsClosed(t *testing.T) {
 	if _, err := direct.GenerateJIT(context.Background(), "runner", "_work"); err == nil {
 		t.Fatal("closed recovering source generated direct JIT configuration")
 	}
-	if err := source.Deregister(context.Background(), "runner"); err == nil {
+	if err := source.Deregister(context.Background(), "runner", 0); err == nil {
 		t.Fatal("closed recovering source deregistered a runner")
 	}
 }

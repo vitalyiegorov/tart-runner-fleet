@@ -99,18 +99,18 @@ func TestScaleSetDeregisterFailuresCarryTheirReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := RunnerFailureDetail(withoutRunners.Deregister(context.Background(), "runner")); got != ReasonRunnerAdminUnavailable {
+	if got := RunnerFailureDetail(withoutRunners.Deregister(context.Background(), "runner", 0)); got != ReasonRunnerAdminUnavailable {
 		t.Fatalf("missing runner administration reason = %q", got)
 	}
 	scale, err := NewScaleSet(ScaleSetConfig{Messages: fake, JIT: fake, Runners: fake, ScaleSetID: 9})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "bad runner name")); got != ReasonRunnerAdminUnavailable {
+	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "bad runner name", 0)); got != ReasonRunnerAdminUnavailable {
 		t.Fatalf("invalid runner name reason = %q", got)
 	}
 	fake.getErr = errors.New("github unavailable")
-	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner")); got != ReasonRunnerLookupFailed {
+	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner", 0)); got != ReasonRunnerLookupFailed {
 		t.Fatalf("lookup failure reason = %q", got)
 	}
 	if got := RunnerFailureDetail(func() error { _, err := scale.Registered(context.Background(), "runner"); return err }()); got != ReasonRunnerLookupFailed {
@@ -119,11 +119,11 @@ func TestScaleSetDeregisterFailuresCarryTheirReason(t *testing.T) {
 	fake.getErr = nil
 	fake.runner = &scaleset.RunnerReference{ID: 8, Name: "runner", RunnerScaleSetID: 9}
 	fake.deleteErr = errors.New("connection reset")
-	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner")); got != ReasonRunnerRemovalFailed {
+	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner", 0)); got != ReasonRunnerRemovalFailed {
 		t.Fatalf("removal failure reason = %q", got)
 	}
 	fake.deleteErr = fmt.Errorf("agent job still running: %w", scaleset.JobStillRunningError)
-	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner")); got != ReasonRunnerBusy {
+	if got := RunnerFailureDetail(scale.Deregister(context.Background(), "runner", 0)); got != ReasonRunnerBusy {
 		t.Fatalf("busy refusal reason = %q", got)
 	}
 }
@@ -139,11 +139,11 @@ func TestScaleSetDeregisterSucceedsWhenGitHubHasNoRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := scale.Deregister(context.Background(), "runner"); err != nil {
+	if err := scale.Deregister(context.Background(), "runner", 0); err != nil {
 		t.Fatalf("absent runner must be an idempotent success, got %v", err)
 	}
 	fake.getErr = fmt.Errorf("observe runner: %w", scaleset.RunnerNotFoundError)
-	if err := scale.Deregister(context.Background(), "runner"); err != nil {
+	if err := scale.Deregister(context.Background(), "runner", 0); err != nil {
 		t.Fatalf("runner-not-found observation must be an idempotent success, got %v", err)
 	}
 }
