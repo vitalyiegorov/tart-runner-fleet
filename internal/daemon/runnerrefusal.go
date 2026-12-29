@@ -67,7 +67,7 @@ func (r guestRunnerRefusalReader) ReadRunnerRefusal(ctx context.Context, instanc
 // powered itself off by the time a drain could ask (ADR 0080). Such a node has the same
 // backoff, signal and release calendar, and no sentence naming the reason.
 func (d dependencies) runnerRefusalReader(cfg config.Config, evidence runnerJobEvidence, refusals *app.RunnerRefusals) lifecycle.RunnerRefusalReader {
-	if d.guestExec == nil || (d.hostTraffic != nil && d.hostTraffic(cfg) != nil) {
+	if d.guestExec == nil {
 		return nil
 	}
 	runner := d.guestExec(cfg)

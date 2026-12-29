@@ -61,14 +61,10 @@ type platform struct {
 	// VM on node A, an OCI reference on node B. It is the one dimension of
 	// executor.InstanceSpec whose meaning is a property of the backend.
 	linuxImage func(config.Config) string
-	// guestProbe asks a running guest whether it is still executing anything. It
-	// is the same command runner readiness polls, under a much shorter deadline,
-	// because the question is not "has it booted yet" but "is it still there"
-	// (ADR 0040).
-	guestProbe func(config.Config) app.GuestProbe
-	// guestExec is the `exec <instance> ...` runner the end-of-job traffic sample
-	// uses, or nil on a node that does not exec into its guests for traffic (ADR
-	// 0080).
+	// guestExec is the `exec <instance> ...` runner for a guest that is running a
+	// job: the liveness probe (ADR 0040), the end-of-job traffic sample (ADR 0080)
+	// and the runner's refusal log. It is nil on a Tart node, where that exec
+	// crashes the guest (ADR 0111).
 	guestExec func(config.Config) executor.CommandRunner
 	// hostTraffic reads a guest's traffic from the host's own counters for its
 	// virtual NIC, or is nil on a node without one. A Tart node uses it instead of
@@ -118,10 +114,7 @@ func applePlatform() platform {
 		bootstrap: func(cfg config.Config) lifecycle.Bootstrapper {
 			return lifecycle.StdinBootstrapper{Runner: lifecycle.ExecStdinRunner{Binary: "tart"}, Timeout: cfg.Timeouts.Tart}
 		},
-		linuxImage: func(cfg config.Config) string { return cfg.Linux.BaseVM },
-		guestProbe: func(cfg config.Config) app.GuestProbe {
-			return execGuestProbe{Runner: tart.ExecRunner{}, Timeout: cfg.GuestLiveness.ProbeTimeout}
-		},
+		linuxImage:  func(cfg config.Config) string { return cfg.Linux.BaseVM },
 		hostTraffic: func(config.Config) lifecycle.HostCounters { return tart.HostTraffic{} },
 	}
 }
@@ -181,16 +174,6 @@ func linuxPlatform() platform {
 				return cfg.Linux.BaseVM
 			}
 			return cfg.Executor.Image
-		},
-		// A node with no execution technology has no guest to probe, and reporting
-		// an unprobed guest as a refusing one would be an unavailable observation
-		// dressed as a measurement (AGENTS.md §4).
-		guestProbe: func(cfg config.Config) app.GuestProbe {
-			if !runsContainers(cfg) {
-				return nil
-			}
-			return execGuestProbe{Runner: podman.ExecRunner{Binary: cfg.Executor.Binary, OutputLimit: podman.GuestOutputLimit},
-				Timeout: cfg.GuestLiveness.ProbeTimeout}
 		},
 		guestExec: func(cfg config.Config) executor.CommandRunner {
 			if !runsContainers(cfg) {
