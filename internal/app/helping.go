@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -34,6 +35,9 @@ const (
 type Helping struct {
 	// Admitting reports that the node admits work and that its last refusal is over.
 	Admitting func() bool
+	// Connected reports that the session of an own set is open. It lends the
+	// connection that registers and removes the runner of a helping guest.
+	Connected func(Binding) bool
 
 	mu     sync.Mutex
 	scopes map[string]helpSurvey
@@ -55,6 +59,12 @@ type helpCandidate struct {
 
 func (c helpCandidate) target() helpTarget { return helpTarget{c.demand.Key, c.demand.HelpsSet} }
 
+// account is the installation that numbers the set: two of them may use one number.
+func (t helpTarget) account() string {
+	owner, _, _ := strings.Cut(t.job.Repo, "/")
+	return fmt.Sprintf("%s/%d", strings.ToLower(owner), t.set)
+}
+
 type helpSurvey struct {
 	until      time.Time
 	candidates []helpCandidate
@@ -70,13 +80,14 @@ type HelpInput struct {
 	Sets     []ScaleSetAssignment
 	Jobs     GitHubQueueSnapshot
 	// Until is when the survey is too old to start anything.
-	Until      time.Time
-	Statistics func(context.Context, int) (githubscaleset.ScaleSetStatistics, error)
+	Until time.Time
+	// ScaleSet reads a set with its counters.
+	ScaleSet func(context.Context, int) (githubscaleset.ScaleSetSummary, error)
 }
 
-// Survey replaces what is known about a scope. It asks for the counters of a peer
-// set only while a job that this node could run is old enough. A set whose counters
-// could not be read gets no help, and the error says so.
+// Survey replaces what is known about a scope. It reads a peer set only while a job
+// that this node could run is old enough. A set that could not be read gets no help,
+// and the error says so. Nor does one whose labels changed since the audit.
 func (h *Helping) Survey(ctx context.Context, coordinator DemandCoordinator, scope string, in HelpInput) error {
 	candidates, err := coordinator.helpCandidates(ctx, in)
 	ctx, cancel := context.WithTimeout(ctx, helpReadTimeout)
@@ -87,11 +98,14 @@ func (h *Helping) Survey(ctx context.Context, coordinator DemandCoordinator, sco
 		if _, read := waiting[set]; read {
 			continue
 		}
-		counters, readErr := in.Statistics(ctx, int(set))
+		waiting[set] = 0
+		listed := in.Sets[slices.IndexFunc(in.Sets, func(listed ScaleSetAssignment) bool { return listed.ID == set })]
+		read, readErr := in.ScaleSet(ctx, int(set))
 		if readErr != nil {
-			counters, err = githubscaleset.ScaleSetStatistics{}, errors.Join(err, readErr)
+			err = errors.Join(err, readErr)
+		} else if slices.Equal(sharedLabels(read.Name, read.Labels), sharedLabels(listed.Name, listed.Labels)) {
+			waiting[set] = read.Statistics.AssignedJobs - read.Statistics.RunningJobs
 		}
-		waiting[set] = counters.AssignedJobs - counters.RunningJobs
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -106,23 +120,31 @@ func (h *Helping) Survey(ctx context.Context, coordinator DemandCoordinator, sco
 // this node holds, with every peer of the set that would run it here. REST does not
 // say which set holds the job; the counters say whether a peer holds any.
 func (c DemandCoordinator) helpCandidates(ctx context.Context, in HelpInput) ([]helpCandidate, error) {
-	held, peers := map[string]bool{}, map[int64][]int64{}
+	peers, jobs := map[int64][]int64{}, in.Jobs.QueuedJobs()
+	for _, binding := range in.Bindings {
+		if sets := peerSets(in, jobs, binding.ScaleSetID); len(sets) > 0 {
+			peers[binding.ScaleSetID] = sets
+		}
+	}
+	if len(peers) == 0 {
+		return nil, nil
+	}
+	held := map[string]bool{}
 	for _, binding := range in.Bindings {
 		vouched, err := c.vouchedJobs(ctx, binding)
 		if err != nil {
 			return nil, err
 		}
 		maps.Copy(held, vouched)
-		peers[binding.ScaleSetID] = peerSets(in, binding.ScaleSetID)
 	}
 	now := c.now()
 	var candidates []helpCandidate
-	for _, job := range in.Jobs.QueuedJobs() {
+	for _, job := range jobs {
 		owner, name := job.Repository.Owner, job.Repository.Name
-		namesSet := func(set ScaleSetAssignment) bool { return containsFold(job.Labels, set.Name) }
+		named := func(set ScaleSetAssignment) bool { return containsFold(job.Labels, set.Name) }
 		if job.Status != "queued" || !job.QueueTimeExact || now.Sub(job.CreatedAt) < helpAfter ||
 			held[restCorrelationKey(owner, name, job.RunID, job.Name)] || held[restJobKey(job.ID)] ||
-			slices.ContainsFunc(in.Sets, namesSet) {
+			slices.ContainsFunc(in.Sets, named) {
 			continue
 		}
 		matched, err := matchingBindings(in.Bindings, job)
@@ -143,17 +165,20 @@ func (c DemandCoordinator) helpCandidates(ctx context.Context, in HelpInput) ([]
 }
 
 // peerSets returns the sets of other nodes whose labels equal those of one of this
-// node's sets, as GitHub lists both.
-func peerSets(in HelpInput, own int64) []int64 {
+// node's sets, as GitHub lists both. A set that a queued job asks for by name is
+// none: GitHub could hand that very job to the helper, and it wants the other node.
+func peerSets(in HelpInput, jobs []githubscaleset.WorkflowJob, own int64) []int64 {
 	at := slices.IndexFunc(in.Sets, func(set ScaleSetAssignment) bool { return set.ID == own && set.Fresh })
 	if at < 0 {
 		return nil
 	}
-	labels := sharedLabels(in.Sets[at])
+	labels := sharedLabels(in.Sets[at].Name, in.Sets[at].Labels)
 	var peers []int64
 	for _, set := range in.Sets {
 		served := func(binding Binding) bool { return binding.ScaleSetID == set.ID }
-		if set.Fresh && len(labels) > 0 && slices.Equal(labels, sharedLabels(set)) && !slices.ContainsFunc(in.Bindings, served) {
+		namedBy := func(job githubscaleset.WorkflowJob) bool { return containsFold(job.Labels, set.Name) }
+		if set.Fresh && len(labels) > 0 && slices.Equal(labels, sharedLabels(set.Name, set.Labels)) &&
+			!slices.ContainsFunc(in.Bindings, served) && !slices.ContainsFunc(jobs, namedBy) {
 			peers = append(peers, set.ID)
 		}
 	}
@@ -161,15 +186,15 @@ func peerSets(in HelpInput, own int64) []int64 {
 }
 
 // sharedLabels is what a set advertises without its own name, which is a label too.
-func sharedLabels(set ScaleSetAssignment) []string {
-	var labels []string
-	for _, label := range set.Labels {
-		if !strings.EqualFold(label, set.Name) {
-			labels = append(labels, strings.ToLower(label))
+func sharedLabels(name string, labels []string) []string {
+	var shared []string
+	for _, label := range labels {
+		if !strings.EqualFold(label, name) {
+			shared = append(shared, strings.ToLower(label))
 		}
 	}
-	slices.Sort(labels)
-	return slices.Compact(labels)
+	slices.Sort(shared)
+	return slices.Compact(shared)
 }
 
 // plan returns a plan that starts one guest for another node, and its job, in place
@@ -177,7 +202,7 @@ func sharedLabels(set ScaleSetAssignment) []string {
 // An own job that waits and is still young ends the search. An older one is protected
 // by the reservation, backfill and handoff rules, which judge the candidate here as
 // the newest demand.
-func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand, withdrawn func(Binding) bool) (scheduler.Plan, []domain.Demand) {
+func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand) (scheduler.Plan, []domain.Demand) {
 	young := func(own domain.Demand) bool { return in.Now.Sub(own.CreatedAt) < in.Config.FairnessAge }
 	if h == nil || len(first.Operations) > 0 || slices.ContainsFunc(waiting, young) || !h.Admitting() {
 		return first, nil
@@ -191,7 +216,7 @@ func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domai
 	for _, candidate := range h.due(in.Now, in.Instances.Value) {
 		demand := candidate.demand
 		kind := shape{demand.Profile, demand.Key.Repo}
-		if refused[kind] || (withdrawn != nil && withdrawn(candidate.own)) {
+		if refused[kind] || !h.Connected(candidate.own) {
 			continue
 		}
 		demand.CreatedAt = in.Now
@@ -212,24 +237,27 @@ func (h *Helping) due(now time.Time, instances []domain.Instance) []helpCandidat
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	maps.DeleteFunc(h.started, func(_ helpTarget, at time.Time) bool { return now.Sub(at) >= helpAgainAfter })
-	coming := map[int64]int{}
+	coming := map[string]int{}
 	for _, guest := range instances {
+		target := helpTarget{guest.Demand, guest.HelpsSet}
 		switch {
 		case guest.HelpsSet == 0 || guest.State == domain.InstanceFailed || guest.State.TearingDown():
 		case guest.State == domain.InstanceRunning:
 			// GitHub chose which job of the set it runs. If this one still waits, the
-			// guest got another.
-			delete(h.started, helpTarget{guest.Demand, guest.HelpsSet})
+			// guest got another. A later guest for the job keeps its own five minutes.
+			if !h.started[target].After(guest.OccupiedSince) {
+				delete(h.started, target)
+			}
 		default:
-			coming[guest.HelpsSet]++
+			coming[target.account()]++
 		}
 	}
 	var due []helpCandidate
 	for _, survey := range h.scopes {
 		for _, candidate := range survey.candidates {
-			set := candidate.demand.HelpsSet
-			_, recent := h.started[candidate.target()]
-			if now.Before(survey.until) && survey.waiting[set] > coming[set] && !recent {
+			target := candidate.target()
+			_, recent := h.started[target]
+			if now.Before(survey.until) && survey.waiting[target.set] > coming[target.account()] && !recent {
 				due = append(due, candidate)
 			}
 		}

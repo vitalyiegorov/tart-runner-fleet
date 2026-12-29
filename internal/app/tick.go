@@ -330,7 +330,7 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 		return scopeQueues[i].ScaleSetID < scopeQueues[j].ScaleSetID
 	})
 	input := scheduler.Input{Now: now, Config: e.Config, Demands: domain.Fresh(demands, now), Instances: instances, Host: host, Prior: prior}
-	plan, helped := e.Help.plan(input, scheduler.PlanTick(input), waiting, e.BindingWithdrawn)
+	plan, helped := e.Help.plan(input, scheduler.PlanTick(input), waiting)
 	// The guest that helps is in no observation yet, so its room is charged here.
 	input.Demands = domain.Fresh(append(waiting, helped...), now)
 	headroom := coordinator.scaleSetHeadroom(ctx, e.Bindings, input, held, undelivered)

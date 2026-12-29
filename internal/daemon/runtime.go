@@ -474,6 +474,13 @@ func (s *recoveringScaleSetSource) LastPollCapacity() int {
 	return source.LastPollCapacity()
 }
 
+// Connected reports that the session is open and lends its client.
+func (s *recoveringScaleSetSource) Connected() bool {
+	_, release, err := s.acquire()
+	defer release()
+	return err == nil
+}
+
 // Suspended reports whether this binding is currently withdrawn.
 func (s *recoveringScaleSetSource) Suspended() bool {
 	s.mu.RLock()
@@ -881,9 +888,6 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		BlockedFor: cfg.SessionYield.BlockedFor, HealthyFor: cfg.SessionYield.HealthyFor})
 	ingesters := make([]app.Ingester, 0, len(bindings))
 	var recoveryAuditor *parkedScaleSetAuditor
-	openAudit := func(admin githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error) {
-		return githubscaleset.NewAuditor(admin)
-	}
 	closers := make([]scaleSetSource, 0, len(bindings))
 	// Only truthful capacity is lowered to the residual (issue #388). Without
 	// canonical inventory the configured capacity is deliberately inflated for
@@ -1013,10 +1017,14 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			if auditInterval := cfg.GitHub.ParkedScaleSetAuditInterval(); opts.Mode == reconcile.Authority &&
 				auditInterval > 0 && len(cfg.GitHub.Scopes) > 0 {
 				recoveryAuditor = &parkedScaleSetAuditor{wake: make(chan struct{}, 1), config: cfg, key: privateKey,
-					open:    openAudit,
+					open: func(admin githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error) {
+						return githubscaleset.NewAuditor(admin)
+					},
 					version: opts.Version, interval: auditInterval, health: health, now: d.now}
 				ingesters = append(ingesters, recoveryAuditor)
-				help = &app.Helping{Admitting: advertiser.Admitting}
+				help = &app.Helping{Admitting: advertiser.Admitting, Connected: func(binding app.Binding) bool {
+					return memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].Connected()
+				}}
 			}
 		}
 		if canonicalRESTInventory {
@@ -1057,21 +1065,24 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 						recovery.RequestAudit = recoveryAuditor.RequestFresh
 					}
 				}
-				peers, err := openAudit(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: settings.configURL,
-					ClientID: settings.clientID, InstallationID: settings.installationID, PrivateKey: privateKey,
-					System: "tart-runner-fleet", Version: opts.Version, Subsystem: "helper"})
-				if err != nil {
-					return err
-				}
 				orphanMode := cfg.GitHub.OrphanRequeue.Mode
 				if orphanMode == "" {
 					orphanMode = "off"
 				}
-				ingesters = append(ingesters, &restQueueIngester{orphanMode: orphanMode, recovery: recovery, coordinator: coordinator, bindings: scopeBindings,
-					help: help, peerStatistics: peers.Statistics,
+				rest := &restQueueIngester{orphanMode: orphanMode, recovery: recovery, coordinator: coordinator, bindings: scopeBindings,
 					observer: observer, interval: max(30*time.Second, cfg.PollInterval), health: health,
 					auditInterval: cfg.GitHub.ParkedScaleSetAuditInterval(),
-					observation:   telemetry.RESTInventoryObservationPrefix + scope, now: d.now, reporter: reporter})
+					observation:   telemetry.RESTInventoryObservationPrefix + scope, now: d.now, reporter: reporter}
+				if help != nil {
+					peers, err := githubscaleset.NewAuditor(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: settings.configURL,
+						ClientID: settings.clientID, InstallationID: settings.installationID, PrivateKey: privateKey,
+						System: "tart-runner-fleet", Version: opts.Version, Subsystem: "helper"})
+					if err != nil {
+						return err
+					}
+					rest.help, rest.peerSet = help, peers.ScaleSet
+				}
+				ingesters = append(ingesters, rest)
 			}
 		}
 	}
@@ -2101,8 +2112,8 @@ type restQueueIngester struct {
 	reporter      *failureReporter
 	// help is told which jobs wait at equal sets of other nodes (ADR 0115). Nil in
 	// every mode but authority.
-	help           *app.Helping
-	peerStatistics func(context.Context, int) (githubscaleset.ScaleSetStatistics, error)
+	help    *app.Helping
+	peerSet func(context.Context, int) (githubscaleset.ScaleSetSummary, error)
 }
 
 type queueObserver interface {
@@ -2247,15 +2258,15 @@ func (r *restQueueIngester) survey(ctx context.Context, jobs *githubscaleset.Sna
 	scope := r.bindings[0].Scope
 	sets := slices.DeleteFunc(r.auditedAssignments(now), func(set app.ScaleSetAssignment) bool { return set.Scope != scope })
 	err := r.help.Survey(ctx, r.coordinator, scope, app.HelpInput{Bindings: r.bindings, Sets: sets, Jobs: jobs,
-		Until: now.Add(2 * r.interval), Statistics: r.peerStatistics})
+		Until: now.Add(2 * r.interval), ScaleSet: r.peerSet})
 	if err != nil && ctx.Err() == nil {
-		r.reporter.report("helping-guest", reasonPeerCountersUnreadable)
+		r.reporter.report("helping-guest", reasonPeerSurveyFailed)
 	}
 }
 
-// reasonPeerCountersUnreadable says that some set of another node could not be asked
-// how many jobs wait in it, so this node did not help there.
-const reasonPeerCountersUnreadable = "peer_counters_unreadable"
+// reasonPeerSurveyFailed says that this node could not find out where jobs wait, or
+// could not read some set of another node, and did not help there.
+const reasonPeerSurveyFailed = "peer_survey_failed"
 
 // classifyReconcileFailure gives an unclassified reconcile error the same
 // closed reason its observation records, so the loop failure line and counter

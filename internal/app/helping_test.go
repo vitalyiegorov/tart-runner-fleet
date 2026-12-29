@@ -25,6 +25,7 @@ type helpNode struct {
 	sets      []ScaleSetAssignment
 	counters  map[int]githubscaleset.ScaleSetStatistics
 	read      []int
+	labels    []string // of set 7 when it is read
 	readErr   error
 	instances []domain.Instance
 	now       time.Time
@@ -46,10 +47,11 @@ func newHelpNode() *helpNode {
 			{Scope: "s", ID: 7, Name: "set-there", Labels: []string{"Self-Hosted", "Set-There", "tiered", "tiered"}, Fresh: true},
 			{Scope: "s", ID: 8, Name: "set-large", Labels: []string{"self-hosted", "tiered", "large"}, Fresh: true},
 		}}
+	n.labels = n.sets[1].Labels
 	n.store.statistics = operations.DemandStatistics{MessageID: 1, ObservedAt: helpNow}
 	n.engine = Engine{Store: n.store, Config: cfg, ControllerID: "controller", Mode: reconcile.Authority,
 		Bindings: []Binding{{ScaleSetID: 1, Scope: "s", ScaleSetLabels: []string{"self-hosted", "tiered", "set-here"}, Profile: cfg.Profiles["small"]}},
-		Now:      func() time.Time { return n.now }, Help: &Helping{Admitting: func() bool { return true }}}
+		Now:      func() time.Time { return n.now }, Help: &Helping{Admitting: func() bool { return true }, Connected: func(Binding) bool { return true }}}
 	return n
 }
 
@@ -57,12 +59,13 @@ func (n *helpNode) survey(t *testing.T) error {
 	t.Helper()
 	return n.engine.Help.Survey(context.Background(), DemandCoordinator{Store: n.store, Now: n.engine.Now}, "s", HelpInput{
 		Bindings: n.engine.Bindings, Sets: n.sets, Jobs: fakeQueueSnapshot{at: n.now, jobs: n.jobs}, Until: n.now.Add(time.Minute),
-		Statistics: func(ctx context.Context, id int) (githubscaleset.ScaleSetStatistics, error) {
+		ScaleSet: func(ctx context.Context, id int) (githubscaleset.ScaleSetSummary, error) {
 			if _, bounded := ctx.Deadline(); !bounded {
 				t.Fatal("GitHub was asked without a deadline")
 			}
 			n.read = append(n.read, id)
-			return n.counters[id], n.readErr
+			counters := n.counters[id]
+			return githubscaleset.ScaleSetSummary{ID: id, Name: "set-there", Labels: n.labels, Statistics: &counters}, n.readErr
 		}})
 }
 
@@ -149,12 +152,18 @@ func TestWhenANodeHelps(t *testing.T) {
 			n.engine.Bindings = append(n.engine.Bindings, n.engine.Bindings[0])
 			n.engine.Bindings[1].ScaleSetID = 7
 		}},
-		"the peer's jobs all run":          {change: func(n *helpNode) { n.counters[7] = githubscaleset.ScaleSetStatistics{AssignedJobs: 2, RunningJobs: 2} }, asked: true},
-		"the counters cannot be read":      {change: func(n *helpNode) { n.readErr = errors.New("down") }, asked: true},
-		"the last refusal is not over":     {change: func(n *helpNode) { n.engine.Help.Admitting = func() bool { return false } }, asked: true},
-		"this node's session is withdrawn": {change: func(n *helpNode) { n.engine.BindingWithdrawn = func(Binding) bool { return true } }, asked: true},
-		"an own job is there to start":     {change: ownJob(time.Minute), asked: true},
-		"there is no room":                 {change: noRoom, asked: true},
+		"the peer's jobs all run":         {change: func(n *helpNode) { n.counters[7] = githubscaleset.ScaleSetStatistics{AssignedJobs: 2, RunningJobs: 2} }, asked: true},
+		"the counters cannot be read":     {change: func(n *helpNode) { n.readErr = errors.New("down") }, asked: true},
+		"the last refusal is not over":    {change: func(n *helpNode) { n.engine.Help.Admitting = func() bool { return false } }, asked: true},
+		"this node's session is not open": {change: func(n *helpNode) { n.engine.Help.Connected = func(Binding) bool { return false } }, asked: true},
+		"the peer's labels changed since": {change: func(n *helpNode) { n.labels = []string{"self-hosted", "large"} }, asked: true},
+		"another job wants that very node": {change: func(n *helpNode) {
+			n.jobs = append(n.jobs, waitingJob(71, time.Second))
+			n.jobs[1].Labels = []string{"Set-There"}
+		}},
+		"a guest helps a set of another account": {change: and(guest(domain.InstanceBooting, 7, 71), func(n *helpNode) { n.instances[0].Demand.Repo = "stranger/repo" }), helps: true, asked: true},
+		"an own job is there to start":           {change: ownJob(time.Minute), asked: true},
+		"there is no room":                       {change: noRoom, asked: true},
 		"a young own job must wait for its cap": {change: and(guest(domain.InstanceRunning, 0, 1), ownJob(time.Minute), func(n *helpNode) {
 			n.engine.Config.RepoCaps = map[string]int{"owner/repo": 1, "owner/other": 1}
 			n.jobs[0].Repository.Name = "other"
@@ -202,6 +211,35 @@ func TestANodeKeepsTheRoomThatItsOwnOldJobReserved(t *testing.T) {
 	}
 	if result := node.tick(t); len(result.Helped) != 0 || result.Plan.Next.Reservation == nil {
 		t.Fatalf("helped %+v with reservation %+v", result.Helped, result.Plan.Next.Reservation)
+	}
+}
+
+// A reservation is not the end of helping: what fits in the room beside it, starts.
+func TestASmallerJobIsHelpedBesideAReservation(t *testing.T) {
+	node := newHelpNode()
+	if err := node.survey(t); err != nil {
+		t.Fatal(err)
+	}
+	cfg := node.engine.Config
+	large := cfg.Profiles["small"]
+	large.ID, large.Route, large.Resources = "large", "large", domain.Resources{CPU: 4, MemoryMB: 8192, Slots: 1}
+	cfg.Profiles["large"] = large
+	cfg.LinuxCapacity = domain.Resources{CPU: 6, MemoryMB: 12_288, Slots: 3}
+	cfg.RepoCaps = map[string]int{"owner/repo": 1, "owner/own": 3}
+	first, second := node.guest(domain.InstanceRunning, 0, 1), node.guest(domain.InstanceRunning, 0, 2)
+	second.ID = "second"
+	guests := []domain.Instance{first, second}
+	for index := range guests {
+		guests[index].Repo, guests[index].Demand.Repo = "owner/own", "owner/own"
+	}
+	own := domain.Demand{Key: domain.DemandKey{Repo: "owner/own", RunID: 9, Attempt: 1, JobID: 10}, CreatedAt: helpNow.Add(-time.Hour),
+		Profile: "large", Route: "large", Platform: domain.PlatformLinux, RunStatus: domain.RunQueued}
+	host := domain.Host{Available: domain.Resources{CPU: 2, MemoryMB: 4096, Slots: 1}, Pressure: domain.HostPressure{FreeDiskGB: 200, AdmissionAllowed: true}}
+	in := scheduler.Input{Now: helpNow, Config: cfg, Demands: domain.Fresh([]domain.Demand{own}, helpNow), Instances: domain.Fresh(guests, helpNow), Host: domain.Fresh(host, helpNow)}
+	alone := scheduler.PlanTick(in)
+	plan, helped := node.engine.Help.plan(in, alone, []domain.Demand{own})
+	if alone.Next.Reservation == nil || len(helped) != 1 || plan.Next.Reservation == nil {
+		t.Fatalf("helped %+v with %+v, alone %+v", helped, plan, alone)
 	}
 }
 
@@ -257,8 +295,14 @@ func TestAJobWhoseGuestRunsAnotherOneGetsItsOwn(t *testing.T) {
 		t.Fatal("want one guest")
 	}
 	node.instances = []domain.Instance{node.guest(domain.InstanceRunning, 7, 70)}
+	node.instances[0].OccupiedSince = node.now
+	node.now = node.now.Add(time.Second)
 	if len(node.tick(t).Helped) != 1 {
 		t.Fatal("the job waits for five minutes beside a free node")
+	}
+	// That one ended without a job, and the first still runs.
+	if len(node.tick(t).Helped) != 0 {
+		t.Fatal("the first guest cancels the five minutes of the second")
 	}
 }
 

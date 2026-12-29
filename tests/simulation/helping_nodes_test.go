@@ -52,7 +52,7 @@ func newHelpingFleet(t *testing.T, configs []worldConfig, ticks int, seed uint64
 	}
 	for _, w := range all {
 		w.github = all
-		w.engine.Help = &app.Helping{Admitting: w.advertisement.Admitting}
+		w.engine.Help = &app.Helping{Admitting: w.advertisement.Admitting, Connected: func(app.Binding) bool { return true }}
 		w.engine.EndHelpers = lifecycle.HelpingGuests{Store: w.store, Control: f, Report: func(component, reason string) {
 			t.Fatalf("%s reported %s", component, reason)
 		}}.End
@@ -170,10 +170,12 @@ func (f *helpingFleet) survey(t *testing.T, w *world) {
 			}
 		}
 		err := w.engine.Help.Survey(w.ctx, w.demand, scope, app.HelpInput{Bindings: bindings, Sets: sets, Jobs: simSnapshotView{snapshot},
-			Until: w.now.Add(4 * simTick), Statistics: func(_ context.Context, id int) (githubscaleset.ScaleSetStatistics, error) {
+			Until: w.now.Add(4 * simTick), ScaleSet: func(_ context.Context, id int) (githubscaleset.ScaleSetSummary, error) {
 				owner, index := f.setOf(int64(id))
 				_, assigned, running := owner.statisticsFor(index)
-				return githubscaleset.ScaleSetStatistics{AssignedJobs: assigned + len(f.queuedIn(int64(id))), RunningJobs: running}, nil
+				listed := sets[slices.IndexFunc(sets, func(set app.ScaleSetAssignment) bool { return set.ID == int64(id) })]
+				return githubscaleset.ScaleSetSummary{ID: id, Name: listed.Name, Labels: listed.Labels, Statistics: &githubscaleset.ScaleSetStatistics{
+					AssignedJobs: assigned + len(f.queuedIn(int64(id))), RunningJobs: running}}, nil
 			}})
 		if err != nil {
 			t.Fatalf("survey of %s: %v", scope, err)
@@ -211,8 +213,9 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 		}
 	}
 	for _, guest := range seen.Instances {
-		if guest.HelpsSet != 0 && guest.State == domain.InstanceRunning {
-			delete(f.lastHelp, fmt.Sprint(node.name, guest.HelpsSet, guest.Demand))
+		key := fmt.Sprint(node.name, guest.HelpsSet, guest.Demand)
+		if guest.HelpsSet != 0 && guest.State == domain.InstanceRunning && !f.lastHelp[key].After(guest.OccupiedSince) {
+			delete(f.lastHelp, key)
 		}
 	}
 	if !seen.HostUsable || !seen.InstancesUsable || !seen.Host.Pressure.AdmissionAllowed || !w.advertisement.Admitting() ||

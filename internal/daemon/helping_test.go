@@ -84,9 +84,9 @@ func TestTheRESTLoopLooksForJobsThatWaitAtOtherNodes(t *testing.T) {
 			ingester := restQueueIngester{coordinator: app.DemandCoordinator{Store: store, Now: clock}, observer: observer, now: clock, reporter: reporter,
 				bindings: []app.Binding{{Scope: "s", ScaleSetID: 1, ScaleSetLabels: append([]string{"here"}, labels...), Profile: domain.Profile{ID: "small", Route: "linux-small", Platform: domain.PlatformLinux}}},
 				interval: 30 * time.Second, auditInterval: 15 * time.Minute, health: health, help: &app.Helping{},
-				peerStatistics: func(_ context.Context, id int) (githubscaleset.ScaleSetStatistics, error) {
+				peerSet: func(_ context.Context, id int) (githubscaleset.ScaleSetSummary, error) {
 					asked = append(asked, id)
-					return githubscaleset.ScaleSetStatistics{AssignedJobs: 1}, test.readErr
+					return githubscaleset.ScaleSetSummary{ID: id, Name: "there", Labels: labels, Statistics: &githubscaleset.ScaleSetStatistics{AssignedJobs: 1}}, test.readErr
 				}}
 			if test.observeOnly {
 				ingester.help = nil
@@ -97,7 +97,7 @@ func TestTheRESTLoopLooksForJobsThatWaitAtOtherNodes(t *testing.T) {
 			if !slices.Equal(asked, test.asked) {
 				t.Fatalf("asked for the counters of %v, want %v", asked, test.asked)
 			}
-			if said := strings.Contains(log.String(), reasonPeerCountersUnreadable) && len(health.Snapshot().ComponentFailures) == 1; said != (test.readErr != nil) {
+			if said := strings.Contains(log.String(), reasonPeerSurveyFailed) && len(health.Snapshot().ComponentFailures) == 1; said != (test.readErr != nil) {
 				t.Fatalf("said %q, counted %+v", log.String(), health.Snapshot().ComponentFailures)
 			}
 		})
@@ -116,6 +116,22 @@ func TestEngineTickerNamesTheJobItHelpsWith(t *testing.T) {
 	for _, want := range []string{"helping another node", "repo=owner/repo", "run=420", "job=42", "profile=small", "scaleSet=20"} {
 		if !strings.Contains(log.String(), want) {
 			t.Fatalf("log misses %q: %q", want, log.String())
+		}
+	}
+}
+
+// A set whose session is not open lends no connection, so no guest can register with it.
+func TestOnlyAnOpenSessionIsConnected(t *testing.T) {
+	for name, test := range map[string]struct {
+		source    *recoveringScaleSetSource
+		connected bool
+	}{
+		"open":      {source: &recoveringScaleSetSource{source: &fakeSource{}}, connected: true},
+		"deferred":  {source: &recoveringScaleSetSource{}},
+		"withdrawn": {source: &recoveringScaleSetSource{source: &fakeSource{}, suspended: true}},
+	} {
+		if test.source.Connected() != test.connected {
+			t.Errorf("%s: Connected() = %t", name, !test.connected)
 		}
 	}
 }
