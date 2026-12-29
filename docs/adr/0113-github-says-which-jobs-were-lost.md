@@ -36,6 +36,9 @@ and a job that ran past its profile's occupancy budget. The limit is the operato
 minutes by then would have been given up by GitHub first. A node that lost its connection drains the
 runner later than GitHub gave up, and stays to blame.
 
+The time of a drain is that of its `deregister` operation. The transition history has no entry for a
+drain that the scheduler planned, which is every kind but the one at a job's normal end.
+
 The word on a job's end can get lost between GitHub and the node. A job whose runner is gone is therefore
 asked about as well. A node that was offline hears of the end late. The window therefore covers when the
 node learned of it, and the report shows when GitHub ended the job, which can be earlier.
@@ -60,6 +63,10 @@ All four cancelled jobs that the rule named on those Macs were ended by force.
 The report takes one to three seconds for each run with a failed job, and more for a run with many jobs.
 It stops when the installation's requests for the hour are nearly used up, because the fleet needs them
 to read its queue.
+
+Jobs without a runner share one entry per run, because GitHub names no runner to tell them apart. One
+that was cancelled, or whose end the node never heard, is listed as `never_started` if another in its run
+waited 24 hours.
 
 A job that GitHub does not list or has not ended yet, or whose runner this node never learned, is counted
 as unchecked. The report never takes a missing answer for a clean one. The exception is a cancelled job

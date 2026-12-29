@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/lifecycle"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
@@ -17,18 +18,18 @@ func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]o
 		return nil, operations.ErrInvalid
 	}
 	rows, err := s.dbQuery(ctx, "jobs.failed", `SELECT d.owner||'/'||d.repository,d.workflow_run_id,d.display_name,
-			COALESCE(NULLIF(d.result,''),'unknown'),d.runner_name,COALESCE(i.drain_phase,0),COALESCE(h.drained,0),
+			COALESCE(NULLIF(d.result,''),'unknown'),d.runner_name,COALESCE(i.drain_phase,0),COALESCE(o.drained,0),
 			MAX(d.updated_at,COALESCE(i.updated_at,0)) AS ended
 		FROM runner_demands d LEFT JOIN instances i ON i.id=d.runner_name
-		LEFT JOIN (SELECT instance_id,MAX(created_at) AS drained FROM transition_history WHERE to_state=? GROUP BY instance_id) h
-			ON h.instance_id=i.id
+		LEFT JOIN (SELECT resource_id,MAX(created_at) AS drained FROM operations WHERE kind=? GROUP BY resource_id) o
+			ON o.resource_id=i.id
 		WHERE ended>=? AND d.result<>'succeeded' AND CASE
 			WHEN d.runner_name='' THEN (d.status_rank=? AND d.result<>'canceled')
 				OR (d.expired_at>0 AND (d.status_rank IN (?,?) OR d.runner_request_id>=?))
 				OR (d.queue_time>0 AND d.updated_at-COALESCE(NULLIF(d.first_queue_time,0),d.queue_time)>=?)
 			WHEN d.status_rank=? THEN COALESCE(i.state,'')<>?
 			ELSE d.status_rank=? END
-		ORDER BY ended DESC LIMIT ?`, operations.StateDraining, since.UTC().UnixNano(), demandRank(operations.DemandJobCompleted),
+		ORDER BY ended DESC LIMIT ?`, lifecycle.OperationDrain, since.UTC().UnixNano(), demandRank(operations.DemandJobCompleted),
 		demandRank(operations.DemandJobAssigned), demandRank(operations.DemandJobStarted), operations.PreassignedRequestIDFloor, int64(operations.QueuedJobLimit), demandRank(operations.DemandJobStarted),
 		operations.StateRunning, demandRank(operations.DemandJobCompleted), limit)
 	if err != nil {

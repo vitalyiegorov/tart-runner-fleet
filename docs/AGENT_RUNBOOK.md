@@ -286,7 +286,7 @@ the user the fleet runs as. `--config` names the configuration if it is not
 | `canceled` | the job was cancelled, usually by force, and the node had not ended its runner before. It is not counted against the fleet, but a frozen guest looks the same: open the run if you are looking for one |
 | `occupancy_budget` | the job ran past its profile's time limit; not the fleet's fault |
 | any other drain phase | the node ended the runner itself, because it looked idle or stuck |
-| `never_started` | no runner took the job for 24 hours, and GitHub cancelled it |
+| `never_started` | no runner took this job, or another job of the same run without a runner, for 24 hours, and GitHub cancelled it |
 
 Exit `4` means that GitHub or the daemon could not be asked, never that nothing was
 lost. The report says how many failed jobs it could not check. The result `unknown`

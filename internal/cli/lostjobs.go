@@ -137,11 +137,11 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			report.Unchecked++
 		case !end.GaveUp.IsZero(): // perhaps before the window, if the node was offline
 			job.EndedAt = end.GaveUp
-			// A drain that began after GitHub gave up is not what lost the job.
+			// A drain that began after GitHub gave up, or nobody knows when, is not what lost the job.
 			entry := lostJob{FailedJob: job, Cause: "runner_silent", FleetCaused: true}
 			if job.Instance == "" {
 				entry.Cause = "never_started"
-			} else if job.Drain != "" && job.Drain != "event" && job.DrainedAt.Before(end.GaveUp) {
+			} else if job.Drain != "" && job.Drain != "event" && !job.DrainedAt.IsZero() && job.DrainedAt.Before(end.GaveUp) {
 				entry.Cause, entry.FleetCaused = job.Drain, job.Drain != "occupancy_budget"
 			} else if end.Conclusion == "cancelled" {
 				// GitHub does not wait for a runner whose job a person ends by force.

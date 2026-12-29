@@ -72,7 +72,7 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 		3: {"": {Conclusion: "cancelled"}, "trf-fine": {Conclusion: "failure"}, "trf-running": {}},
 		6: {"": forced}, 7: {"trf-forced": forced, "trf-forced-unheard": forced, "trf-died-first": forced}}},
 		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery", DrainedAt: before},
-		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "event"},
+		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "occupancy_budget"}, // began at an unknown time
 		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget", DrainedAt: before},
 		adminapi.FailedJob{RunID: 2, Job: "blind node", Result: "unknown", Instance: "trf-blind", Drain: "occupancy_budget", DrainedAt: lostJobsEnd.Add(time.Hour)},
 		adminapi.FailedJob{RunID: 2, Job: "lost while the node was offline", Result: "failed", Instance: "trf-long-ago"},
