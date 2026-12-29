@@ -209,9 +209,12 @@ func (s InstanceState) CanTransitionTo(next InstanceState) bool {
 }
 
 type Instance struct {
-	ID            string
-	Repo          string
-	Demand        DemandKey
+	ID     string
+	Repo   string
+	Demand DemandKey
+	// HelpsSet is the scale set of another node that this guest's runner is
+	// registered in, zero for this node's own (ADR 0115).
+	HelpsSet      int64
 	Platform      Platform
 	Profile       ProfileID
 	Route         Route
@@ -398,9 +401,11 @@ func (i Instance) Live() bool { return i.State != InstanceDeleted }
 // every other state — from planned through the teardown chain — still holds
 // the demand's content-addressed identity, so planning a fresh spawn for the
 // same demand would collide with this instance. Callers guard on a non-zero
-// Demand key, since not every observed instance carries scheduling metadata.
+// Demand key, since not every observed instance carries scheduling metadata. A
+// guest that helps another node stands for a job of that node's set, never for
+// one that waits here.
 func (i Instance) IncarnatesDemand() bool {
-	return i.Demand != (DemandKey{}) && i.State != InstanceDeleted && i.State != InstanceFailed
+	return i.HelpsSet == 0 && i.Demand != (DemandKey{}) && i.State != InstanceDeleted && i.State != InstanceFailed
 }
 
 // HoldsAssignment reports whether GitHub still counts this instance's job as

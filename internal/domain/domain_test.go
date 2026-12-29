@@ -323,4 +323,8 @@ func TestHoldsAssignmentIsALiveIncarnationNotTearingDown(t *testing.T) {
 	if (Instance{State: InstanceRunning}).HoldsAssignment() {
 		t.Fatal("an instance with no demand holds no assignment")
 	}
+	helper := Instance{State: InstanceAssigned, Demand: demand, HelpsSet: 9}
+	if helper.IncarnatesDemand() || helper.HoldsAssignment() {
+		t.Fatal("a guest that helps another node stands for a job of this node's set")
+	}
 }

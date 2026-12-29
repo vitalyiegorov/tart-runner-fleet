@@ -199,7 +199,7 @@ func (*fakeSource) Registered(context.Context, string) (bool, error) { return tr
 func (*fakeSource) AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error) {
 	return githubscaleset.NewJITSecret("jit"), nil
 }
-func (f *fakeSource) GenerateJIT(context.Context, string, string) (*githubscaleset.JITSecret, error) {
+func (f *fakeSource) GenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error) {
 	f.directJITCalls.Add(1)
 	return githubscaleset.NewJITSecret("direct-jit"), nil
 }
@@ -760,12 +760,12 @@ func TestRecoveringScaleSetSourceDelegatesAndFailsClosed(t *testing.T) {
 	}
 	jit.Destroy()
 	direct, ok := any(source).(interface {
-		GenerateJIT(context.Context, string, string) (*githubscaleset.JITSecret, error)
+		GenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
 	})
 	if !ok {
 		t.Fatal("recovering source dropped direct JIT generation")
 	}
-	directJIT, err := direct.GenerateJIT(context.Background(), "runner", "_work")
+	directJIT, err := direct.GenerateJIT(context.Background(), 0, "runner", "_work")
 	if err != nil || directJIT == nil || initial.directJITCalls.Load() != 1 {
 		t.Fatalf("direct jit=%v err=%v calls=%d", directJIT, err, initial.directJITCalls.Load())
 	}
@@ -785,7 +785,7 @@ func TestRecoveringScaleSetSourceDelegatesAndFailsClosed(t *testing.T) {
 	if _, err := source.AcquireAndGenerateJIT(context.Background(), 1, "runner", "_work"); err == nil {
 		t.Fatal("closed recovering source generated JIT configuration")
 	}
-	if _, err := direct.GenerateJIT(context.Background(), "runner", "_work"); err == nil {
+	if _, err := direct.GenerateJIT(context.Background(), 0, "runner", "_work"); err == nil {
 		t.Fatal("closed recovering source generated direct JIT configuration")
 	}
 	if err := source.Deregister(context.Background(), "runner", 0); err == nil {
@@ -2377,6 +2377,29 @@ func TestFailureReporterWithoutACounterStillLogs(t *testing.T) {
 
 	if !strings.Contains(logged.String(), "plan_commit_rejected") {
 		t.Fatalf("log = %q", logged.String())
+	}
+}
+
+type stuckHelper struct{ lifecycle.HelpingGuestStore }
+
+func (stuckHelper) LiveInstances(context.Context) ([]operations.Instance, error) {
+	return []operations.Instance{{ID: "trf-small-1", State: operations.StateRunning, HelpsSet: 12}}, nil
+}
+
+// A name the metric does not know is dropped without a word, so this runs the real one.
+func TestAHelpingGuestThatCannotEndIsCounted(t *testing.T) {
+	health, err := telemetry.NewHealth(wallClock{}, telemetry.HealthConfig{Profiles: []string{"builder"},
+		CriticalObservations: []string{"scheduler"}, FailureComponents: failureComponents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reporter := newFailureReporter(io.Discard, time.Now)
+	reporter.counter = health
+	if err := (lifecycle.HelpingGuests{Store: stuckHelper{}, Report: reporter.report}).End(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := health.Snapshot().ComponentFailures; len(got) != 1 || got[0].Component != "helping-guest" || got[0].Count != 1 {
+		t.Fatalf("counted %#v", got)
 	}
 }
 

@@ -5,11 +5,11 @@
 Accepted, 2026-12-29. Issue [#535](https://github.com/vitalyiegorov/tart-runner-fleet/issues/535).
 It replaces the decision of 2026-12-10 on that issue, "bound jobs wait for their node".
 
-It ships in steps, and the first two are in the code so far:
+It ships in steps, and the first three are in the code so far. Nothing starts a helping guest yet:
 
 1. **A runner is ended by GitHub's ID**, for every guest.
 2. The owner's side: a node accepts that another one runs its job.
-3. The end of a helping guest.
+3. The helping guest: its registration and its end.
 4. Peers, and the start of a helping guest. Merged once every node runs steps 1 to 3, because the updater
    rolls back by itself and the release it returns to must be able to end a helping guest.
 5. After a week of data, delete session adoption (ADR 0063, never built) and the idle bid (ADR 0082).
@@ -97,21 +97,32 @@ The peer's counters decide; the job only shows age and labels. Counters are read
 candidate exists. Candidates live in memory, never in the demand tables, and a peer never joins the bindings, so queue
 numbers, SLO, trickle, offers and sweeps do not see them.
 
-### The helping guest (steps 3 and 4)
+### The helping guest (step 3)
 
-An ordinary instance of the ordinary profile. Its row names the peer set. That set is part of its spawn identity, and this
-node's own set salts its name, so neither repeats across peers or nodes. It has no demand row. One predicate, "serves this
-binding", keeps it out of this node's own offers, set counts, session yield, empty exits, stall hold and event
-projection. Once it is Running it no longer stands for the job that justified it, for the planner and for the spawn generation
-alike.
+An ordinary instance of the ordinary profile, whose row names the peer set. Its runner registers there, with the control
+connection of this node's own set for that repository: a registration names its set, and a removal needs only the runner's ID.
 
-Without a demand row, nothing says when its job ended. So a small loop, in authority mode and under its lease, asks to remove
-its runner from 60 s after Assigned, then every 30 s. Removed: commit the existing idle-runner drain, if the row is unchanged since
-the question. Refused: Assigned becomes Running. Nothing is committed before GitHub agreed. If its runner died under a job, the loop
-asks until GitHub gives the job up (7). Inside a drain the questions that need a demand row pass, because the removal that follows is
-the check. The stalled and lingering rules leave a helping guest to the loop.
+This node hears nothing about its job, and has no row for it. So nothing here is decided by such a row:
 
-**There is no lock.** Two nodes, or the owner and a helper, may both start a guest in the same minute. The surplus runner takes the set's
+- **On every tick**, in a mode that runs executors, the node asks GitHub to remove the runner of each helping guest that has been
+  Assigned or Running for a minute. Removed: the guest drains as a stalled assignment. Refused: Assigned becomes Running. Anything else changes nothing
+  and is reported. Nothing is written before GitHub answered, and a row that moved meanwhile is asked about again. If the runner died
+  under a job, the question repeats until GitHub gives the job up (7).
+- The inventory does not ask its usual questions about the job, which also cost a lookup per guest and tick. So no rule for a stalled,
+  lingering or inactive guest applies, and it is no stall evidence. The rules for a stopped or dead guest and the occupancy budget do.
+- Inside a drain, an unreadable start of its own job does not block: the removal that follows is the check.
+- It stands for no job that waits here, even if the numbers of the two jobs are equal: it keeps no such job from its own guest, counts as
+  no empty exit of it, and no event of this node's own sets moves it.
+- It takes no slot of this node's own set, in the offer and in the count of guests per set. It does count as a live guest, so an update
+  and a session yield wait for it.
+
+The peer set is a field of the scheduling metadata, not a column like the runner ID. It never changes after the plan that
+creates the guest, and step 4 ships only when every release a node can return to knows it.
+
+Step 4 adds what only a start needs: the set becomes part of the guest's spawn identity, and this node's own set salts its name, so neither
+repeats across peers or nodes.
+
+**There is no lock** (step 4). Two nodes, or the owner and a helper, may both start a guest in the same minute. The surplus runner takes the set's
 next job (5) or is removed at the first question.
 
 ### The owner's side (step 2)

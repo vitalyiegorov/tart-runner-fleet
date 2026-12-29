@@ -283,8 +283,11 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 			// not been cloned yet, so nothing was ever observed about it.
 			power = domain.InstancePowerAbsent
 		}
+		// These questions are answered by the job's row, and a guest that helps
+		// another node has none: HelpingGuests asks GitHub about it instead.
+		asksRow := power == domain.InstancePowerRunning && p.Recovery != nil && instance.HelpsSet == 0
 		recoveryReady := false
-		if power == domain.InstancePowerRunning && p.Recovery != nil &&
+		if asksRow &&
 			(instance.State == operations.StateAssigned || instance.State == operations.StateRunning) {
 			confirmation, confirmationErr := p.Recovery.ConfirmDeletion(ctx, instance.ID)
 			if confirmationErr == nil {
@@ -295,9 +298,9 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 		// arrives, so its dwell time in Assigned is the age the scheduler measures
 		// against the assignment deadline. UpdatedAt marks entry into the state.
 		assignedSince, jobElsewhere := time.Time{}, false
-		if instance.State == operations.StateAssigned {
+		if instance.State == operations.StateAssigned && instance.HelpsSet == 0 {
 			assignedSince = instance.UpdatedAt
-			if power == domain.InstancePowerRunning && p.Recovery != nil {
+			if asksRow {
 				elsewhere, elsewhereErr := p.Recovery.JobElsewhere(ctx, instance)
 				jobElsewhere = elsewhereErr == nil && elsewhere
 			}
@@ -318,7 +321,7 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 		jobInactive, jobStarted := false, false
 		if instance.State == operations.StateRunning {
 			runningSince = instance.UpdatedAt
-			if power == domain.InstancePowerRunning && p.Recovery != nil {
+			if asksRow {
 				if active, activeErr := p.Recovery.JobActive(ctx, instance); activeErr == nil {
 					jobInactive, jobStarted = !active, active
 				}
@@ -330,7 +333,7 @@ func (p ProductionInventory) Observe(ctx context.Context) (domain.Observation[[]
 		// back. This is the one per-instance age that must survive a state change,
 		// which is exactly why it reads CreatedAt where the two deadlines above
 		// read UpdatedAt (ADR 0036).
-		result = append(result, domain.Instance{ID: instance.ID, Repo: instance.Repo, Demand: instance.Demand, Platform: instance.Platform, Profile: instance.Profile,
+		result = append(result, domain.Instance{ID: instance.ID, Repo: instance.Repo, Demand: instance.Demand, HelpsSet: instance.HelpsSet, Platform: instance.Platform, Profile: instance.Profile,
 			Route: instance.Route, Resources: instance.Resources, State: instance.State, Power: power, RecoveryReady: recoveryReady,
 			// A live row still carrying the stopped-recovery phase is a drain that did
 			// not complete, and the only way a stopped recovery does not complete is

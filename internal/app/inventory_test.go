@@ -231,6 +231,26 @@ func TestProductionInventoryObservesAJobThatRunsElsewhere(t *testing.T) {
 	}
 }
 
+// A guest that helps another node has no job row here, so nothing the row says may
+// recover it, and no deadline of a job that never started runs for it (ADR 0115).
+func TestProductionInventoryLeavesAHelpingGuestToGitHub(t *testing.T) {
+	now := time.Now().UTC()
+	for _, state := range []operations.State{operations.StateAssigned, operations.StateRunning} {
+		guest := inventoryInstance(state)
+		guest.HelpsSet, guest.UpdatedAt = 12, now.Add(-time.Hour)
+		instances, _ := ProductionInventory{Store: fakeInstances{values: []operations.Instance{guest}},
+			Executor: fakeTart{values: []executor.Instance{{Name: guest.ID, Power: domain.InstancePowerRunning}}}, Host: fakeHost{healthySnapshot(now)},
+			Recovery: fakeRecoveryObserver{elsewhere: true, confirmation: operations.DeletionConfirmation{Fresh: true, RunnerInactive: true,
+				JobsInactive: true, ObservedAt: now}}, RecoveryConfirmationMaxAge: time.Minute, Capacity: domain.Resources{CPU: 8, MemoryMB: 16384, Slots: 4}}.Observe(context.Background())
+		if !instances.Usable() || len(instances.Value) != 1 {
+			t.Fatalf("observation = %#v", instances)
+		}
+		if got := instances.Value[0]; got.HelpsSet != 12 || got.RecoveryReady || got.JobInactive || got.JobStarted || got.JobElsewhere || !got.AssignedSince.IsZero() {
+			t.Fatalf("%s: %+v", state, got)
+		}
+	}
+}
+
 func TestProductionInventoryUsesBoundedDefaultRecoveryEvidenceAge(t *testing.T) {
 	if got := (ProductionInventory{}).recoveryConfirmationMaxAge(); got != 30*time.Second {
 		t.Fatalf("default recovery evidence age = %v", got)

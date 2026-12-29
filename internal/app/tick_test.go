@@ -512,6 +512,25 @@ func TestEngineTickFailsClosedWhenTheCompletedDrainSweepFails(t *testing.T) {
 	}
 }
 
+// GitHub is asked to end a helping guest only where executors run, before the
+// inventory is read, and a store that cannot record its answer fails the tick.
+func TestEngineTickEndsHelpersOnlyWhereExecutorsRun(t *testing.T) {
+	for mode, want := range map[reconcile.Mode]int{reconcile.Authority: 1, reconcile.Canary: 1, reconcile.Shadow: 0, reconcile.Observe: 0} {
+		engine, asked := completedDrainEngine(newCompletedDrainTickStore(), mode), 0
+		engine.EndHelpers = func(context.Context, time.Time) error { asked++; return nil }
+		if _, err := engine.Tick(context.Background()); err != nil || asked != want {
+			t.Fatalf("%s: asked %d times, want %d, %v", mode, asked, want, err)
+		}
+	}
+	engine := completedDrainEngine(newCompletedDrainTickStore(), reconcile.Authority)
+	engine.EndHelpers = func(context.Context, time.Time) error { return errors.New("disk") }
+	_, err := engine.Tick(context.Background())
+	var failure interface{ FailureReason() string }
+	if !errors.As(err, &failure) || failure.FailureReason() != ReasonPlanCommitFailed {
+		t.Fatalf("err = %v, want %s", err, ReasonPlanCommitFailed)
+	}
+}
+
 // A store without the capability drains nothing and fails nothing.
 func TestCompletedDrainSweepIsOptionalForTheStore(t *testing.T) {
 	drained, err := (DemandCoordinator{Store: &fakeDemandStore{}}).DrainCompletedRunners(context.Background(), []Binding{{ScaleSetID: 1}})

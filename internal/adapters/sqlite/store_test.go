@@ -817,7 +817,7 @@ func TestSchedulingMetadataRestartRoundTripLiveListAndImmutability(t *testing.T)
 	instance := operations.Instance{
 		ID: "vm", Repo: "owner/repo", Platform: domain.PlatformLinux, Profile: "large", Route: "tiered",
 		Resources: domain.Resources{CPU: 4, MemoryMB: 8192, Slots: 1}, Demand: domain.DemandKey{Repo: "owner/repo", RunID: 7, Attempt: 2, JobID: 9},
-		State: operations.StatePlanned, Ownership: ownership, CreatedAt: now,
+		HelpsSet: 12, State: operations.StatePlanned, Ownership: ownership, CreatedAt: now,
 	}
 	if err := store.CreateInstance(ctx, instance); err != nil {
 		t.Fatal(err)
@@ -834,7 +834,7 @@ func TestSchedulingMetadataRestartRoundTripLiveListAndImmutability(t *testing.T)
 	}
 	defer store.Close()
 	got, err := store.Instance(ctx, "vm")
-	if err != nil || got.Repo != instance.Repo || got.Platform != instance.Platform || got.Profile != instance.Profile || got.Resources != instance.Resources || got.Demand != instance.Demand {
+	if err != nil || got.Repo != instance.Repo || got.Platform != instance.Platform || got.Profile != instance.Profile || got.Resources != instance.Resources || got.Demand != instance.Demand || got.HelpsSet != 12 {
 		t.Fatalf("metadata roundtrip: %#v %v", got, err)
 	}
 	live, err := store.LiveInstances(ctx)

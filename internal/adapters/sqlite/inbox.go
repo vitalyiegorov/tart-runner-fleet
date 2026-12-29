@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -429,6 +430,8 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 	if err != nil {
 		return err
 	}
+	// No event here is about the job of a helping guest, whatever its number.
+	instances = slices.DeleteFunc(instances, func(guest operations.Instance) bool { return guest.HelpsSet != 0 })
 	var instance operations.Instance
 	if record.RunnerName != "" {
 		for _, candidate := range instances {
@@ -482,10 +485,16 @@ func (s *Store) drainDeadRunner(ctx context.Context, runner string) error {
 	}
 	switch instance.State {
 	case operations.StateOnlineIdle, operations.StateAssigned: // one that runs a job is not dead
-		return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseStalledAssignment, nil)
+		return s.DrainIdleRunner(ctx, instance)
 	default:
 		return nil
 	}
+}
+
+// DrainIdleRunner drains a guest whose runner has no job, on evidence other than its
+// own demand's row. The drain still ends only with GitHub's removal of the runner.
+func (s *Store) DrainIdleRunner(ctx context.Context, instance operations.Instance) error {
+	return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseStalledAssignment, nil)
 }
 
 // alignRunnerDemand reconciles the reservation used to provision a JIT runner

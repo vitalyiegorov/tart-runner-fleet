@@ -18,7 +18,9 @@ type ScaleSetControl interface {
 }
 
 type directJITControl interface {
-	GenerateJIT(context.Context, string, string) (*githubscaleset.JITSecret, error)
+	// GenerateJIT registers a runner in the given scale set, or in the source's own
+	// one for zero.
+	GenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
 }
 
 type DemandReader interface {
@@ -58,12 +60,12 @@ func (r ControlRouter) AcquireAndGenerateJIT(ctx context.Context, requestID int6
 	if requestID <= 0 || requestID != instance.Demand.JobID {
 		return nil, operations.ErrConflict
 	}
-	if githubscaleset.IsPreassignedRequestID(requestID) {
+	if instance.HelpsSet != 0 || githubscaleset.IsPreassignedRequestID(requestID) {
 		direct, ok := binding.Source.(directJITControl)
 		if !ok {
 			return nil, operations.ErrInvalid
 		}
-		return direct.GenerateJIT(ctx, name, workFolder)
+		return direct.GenerateJIT(ctx, instance.HelpsSet, name, workFolder)
 	}
 	return binding.Source.AcquireAndGenerateJIT(ctx, requestID, name, workFolder)
 }
@@ -120,8 +122,12 @@ func (r ControlRouter) JobElsewhere(ctx context.Context, instance operations.Ins
 // JobStarted) with no runner name recorded: a start RunnerBusy cannot see and
 // cannot rule out as this runner's. A start named for any runner, or a demand
 // that is not executing, is not unattributed. An unreadable demand is an error,
-// which the guard treats as uncertain (ADR 0074).
+// which the guard treats as uncertain (ADR 0074). A guest that helps another node
+// has no demand here, and the removal that follows is its check (ADR 0115).
 func (r ControlRouter) StartUnattributed(ctx context.Context, instance operations.Instance) (bool, error) {
+	if instance.HelpsSet != 0 {
+		return false, nil
+	}
 	record, err := r.spawningDemand(ctx, instance)
 	return err == nil && record.Status == operations.DemandJobStarted && record.RunnerName == "", err
 }

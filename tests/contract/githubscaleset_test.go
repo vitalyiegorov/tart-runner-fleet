@@ -50,7 +50,7 @@ func TestOfficialScaleSetV040Boundary(t *testing.T) {
 	if len(f.last) != 1 || f.last[0] != 0 || len(f.deleted) != 1 || f.deleted[0] != 42 || s.LastMessageID() != 42 {
 		t.Fatalf("cursor/ack contract failed: %+v", f)
 	}
-	jit, err := s.GenerateJIT(context.Background(), "runner", "_work")
+	jit, err := s.GenerateJIT(context.Background(), 0, "runner", "_work")
 	if err != nil {
 		t.Fatal(err)
 	}

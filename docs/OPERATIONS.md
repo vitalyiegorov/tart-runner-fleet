@@ -1956,6 +1956,15 @@ Its command was killed and the operation is retried; check disk stalls and host
 load ([ADR 0108](adr/0108-an-operation-outlives-a-failed-lease-renewal.md)). A
 killed container removal can hold podman's storage lock for minutes afterwards.
 
+Component `helping-guest` means that a guest which ran another node's job could not
+be ended: GitHub neither removed its runner nor called it busy, or the guest's
+ownership record is incomplete. No job is touched. The guest keeps its room, and the
+question repeats on every tick. For `runner_scope_unresolved` check that the scope
+and profile are still configured, for `deregister_failed` the guest's ownership
+record, and otherwise both the App's permissions and whether GitHub is reachable: a
+denied removal reads `runner_removal_failed`
+([ADR 0115](adr/0115-a-free-node-runs-a-job-that-waits-at-an-equal-node.md)).
+
 The warning above is rate limited to one line per component and reason per
 minute, so it records *that* a loop is failing and never *how often*. Use the
 counter for that:

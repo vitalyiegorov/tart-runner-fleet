@@ -286,7 +286,7 @@ func (s *ScaleSet) AcquireAndGenerateJIT(ctx context.Context, requestID int64, n
 	if len(result.Acquired) != 1 || result.Acquired[0] != requestID {
 		return nil, fmt.Errorf("request %d: %w", requestID, ErrJobNotAcquired)
 	}
-	return s.GenerateJIT(ctx, name, workFolder)
+	return s.GenerateJIT(ctx, 0, name, workFolder)
 }
 
 func (s *ScaleSet) Close(ctx context.Context) error {
@@ -302,10 +302,13 @@ func (s *ScaleSet) Close(ctx context.Context) error {
 	return nil
 }
 
-func (s *ScaleSet) GenerateJIT(ctx context.Context, name, workFolder string) (*JITSecret, error) {
+func (s *ScaleSet) GenerateJIT(ctx context.Context, scaleSetID int64, name, workFolder string) (*JITSecret, error) {
+	if scaleSetID == 0 {
+		scaleSetID = int64(s.id)
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.requestTimeout)
 	defer cancel()
-	config, err := s.jit.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: name, WorkFolder: workFolder}, s.id)
+	config, err := s.jit.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: name, WorkFolder: workFolder}, int(scaleSetID))
 	if err != nil {
 		return nil, fmt.Errorf("generate JIT runner configuration: %w", err)
 	}

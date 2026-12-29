@@ -35,7 +35,7 @@ func ScaleSetInstances(bindings []Binding, instances domain.Observation[[]domain
 	for _, binding := range bindings {
 		row := ScopeInstance{Scope: binding.Scope, Profile: binding.Profile.ID, ScaleSetID: binding.ScaleSetID}
 		for _, instance := range instances.Value {
-			if !instance.Live() || instance.Profile != binding.Profile.ID {
+			if !instance.Live() || instance.HelpsSet != 0 || instance.Profile != binding.Profile.ID {
 				continue
 			}
 			for _, target := range binding.Targets {
