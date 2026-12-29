@@ -37,6 +37,9 @@ The system's resolver stays first. It knows a VPN's private names and encrypted 
 
 A Mac takes work again on the first poll after its network is back.
 
+The logs of the outage say only `cause=dns`. That macOS answered "does not exist" is inferred from how its
+resolver remembers a failure. For any other answer the node behaves as before.
+
 The official client takes a whole HTTP client, not a dialer, and changes the retry rules of the one it
 is given: its request for an admin token retries a 401 and a 403. The session therefore gets its own,
 so an expired session token is still renewed at once. Creating, finding and removing a runner share the

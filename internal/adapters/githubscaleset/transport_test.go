@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/actions/scaleset"
 )
 
 // Issue #503, 2026-11-10: the home connection was back, the name server resolved
@@ -99,16 +101,21 @@ func TestAnExpiredSessionTokenIsRenewedAtOnce(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	messages, _, err := openOfficial(ctx, GitHubAppScaleSetConfig{GitHubConfigURL: server.URL + "/acme", ClientID: "app",
+	messages, runners, err := openOfficial(ctx, GitHubAppScaleSetConfig{GitHubConfigURL: server.URL + "/acme", ClientID: "app",
 		InstallationID: 1, PrivateKey: private, ScaleSetID: 7, Owner: "node"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := messages.DeleteMessage(ctx, 1); err != nil {
+	soon, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	if err := messages.DeleteMessage(soon, 1); err != nil {
 		t.Fatalf("acknowledge with an expired token: %v", err)
+	}
+	// A refused runner request is retried, and must still end as a refusal within
+	// the request deadline, not as a timeout.
+	if _, err := runners.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: "trf-a"}, 7); err == nil || ctx.Err() != nil {
+		t.Fatalf("a refused runner request ended with %v (%v)", err, ctx.Err())
 	}
 }
