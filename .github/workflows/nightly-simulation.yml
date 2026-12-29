@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       # Preserve seeds 900001..900015 in three disjoint ranges, one runner at a time. In one job they
-      # took 7 to 10 minutes on a quiet node and ran out of the 15-minute limit on a busy one.
+      # took 7 to 10 minutes on the nights they passed and ran out of the 15-minute limit on others.
       max-parallel: 1
       matrix:
         shard: [0, 1, 2]
