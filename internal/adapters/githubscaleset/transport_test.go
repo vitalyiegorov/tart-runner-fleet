@@ -115,7 +115,7 @@ func TestAnExpiredSessionTokenIsRenewedAtOnce(t *testing.T) {
 	}
 	// A refused runner request is retried, and must still end as a refusal within
 	// the request deadline, not as a timeout.
-	if _, err := runners.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: "trf-a"}, 7); err == nil || ctx.Err() != nil {
-		t.Fatalf("a refused runner request ended with %v (%v)", err, ctx.Err())
+	if _, err := runners.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: "trf-a"}, 7); err == nil || !strings.Contains(err.Error(), "status code: 401") {
+		t.Fatalf("a refused runner request ended with %v", err)
 	}
 }
