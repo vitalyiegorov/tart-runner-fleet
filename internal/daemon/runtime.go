@@ -2398,6 +2398,9 @@ func (b boundIngester) IngestChanged(ctx context.Context) (bool, error) {
 	// response body.
 	failure := githubscaleset.DescribeIngestFailure(err)
 	detail := failure.Reason
+	if githubscaleset.ValidPollCause(failure.Cause) {
+		detail += " cause=" + failure.Cause
+	}
 	if b.health != nil && b.observation != "" {
 		freshness := telemetry.ObservationFresh
 		if err != nil {
@@ -2507,6 +2510,16 @@ func (r *failureReporter) report(component, reason string) {
 		return
 	}
 	r.logger.Warn("component loop failure", "component", component, "reason", reason)
+}
+
+// reportBlockedPlan logs a tick that ended without an error and without a plan.
+// The loop reports only errors, so this state left a node not ready with nothing
+// in its log (issue #160). The reason is the planner's own bounded text.
+func (r *failureReporter) reportBlockedPlan(plan scheduler.Plan) {
+	if r == nil || !r.admit("plan\x00"+string(plan.Status)+"\x00"+plan.Reason) {
+		return
+	}
+	r.logger.Warn("scheduler plan blocked", "status", plan.Status, "reason", plan.Reason)
 }
 
 // reportReconcile names the REST observation and the closed stage behind one
@@ -3039,6 +3052,9 @@ func (e engineTicker) Tick(ctx context.Context) error {
 		freshness = telemetry.ObservationStale
 	}
 	_ = e.health.RecordObservationDetail("scheduler", freshness, detail)
+	if err == nil && !success {
+		e.reporter.reportBlockedPlan(result.Plan)
+	}
 	if err == nil {
 		e.recordMetrics(result)
 		busy, counted := 0, false
