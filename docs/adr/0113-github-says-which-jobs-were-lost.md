@@ -31,8 +31,8 @@ about each of their runs with the App key from the configuration. It is a comman
 no extra requests and stores nothing new. The daemon gains one read-only route, `/v1/failed-jobs`.
 
 **The cause is the node's record of the runner's end:** a drain phase, if that drain began before GitHub
-gave up, or else `runner_silent`. The fleet is to blame, with one exception: a job that ran past its
-profile's occupancy budget. The limit is the operator's, and a runner that had been silent for ten
+gave up, or else `runner_silent`. The fleet is to blame, with two exceptions: a cancelled job, see below,
+and a job that ran past its profile's occupancy budget. The limit is the operator's, and a runner that had been silent for ten
 minutes by then would have been given up by GitHub first. A node that lost its connection drains the
 runner later than GitHub gave up, and stays to blame.
 
@@ -41,8 +41,8 @@ asked about as well.
 
 A job that GitHub cancelled after 24 hours without a runner is listed as `never_started`.
 
-**A cancelled job is listed as `canceled` and not blamed on the fleet**, unless the node had drained its
-runner before. A person who forces the end of a run leaves the same unfinished steps as a lost runner.
+**A job that GitHub cancelled, and that the rule names, is listed as `canceled` and not blamed on the
+fleet**, unless the node had drained its runner before. A person who forces the end of a run leaves the same unfinished steps as a lost runner.
 All four cancelled jobs that the rule named on those Macs were ended by force.
 
 ## Considered and not done
@@ -62,14 +62,14 @@ to read its queue.
 
 A job that GitHub does not list or has not ended yet, or whose runner this node never learned, is counted
 as unchecked. The report never takes a missing answer for a clean one. The exception is a cancelled job
-in a run that GitHub still has: if GitHub names no such runner there, the job ended before it began.
+in a run that GitHub still has: if GitHub does not name the job's runner, the job ended before it began.
 
 A long window on a busy node is therefore incomplete: 83 jobs of one Mac were in runs that had been
 deleted within two weeks, and the other Mac had more than the 1,500 failed jobs that one report covers.
 Such a node needs a report every day.
 
 A network outage and a laptop whose lid was closed count against the fleet, although neither may be its
-fault. A frozen guest whose job a person then cancels does not count. The report links each run, so a
+fault. A frozen guest whose job is then cancelled does not count. The report links each run, so a
 person can settle it.
 
 GitHub drops the steps of old jobs. A window is at most 30 days, as for `fleet traffic`.
