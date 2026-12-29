@@ -691,3 +691,13 @@ The exact 80-seed/200-tick bounded CI sweep passed in 710.265 seconds, also
 exceeding its former ten-minute package timeout without a property violation.
 Reproduction commands and per-arm measurements are recorded in the fix commit.
 These are harness-budget changes, not fleet policy or authority promotion.
+
+## Amendment 2026-12-29 — serial nightly race shards (#608)
+
+The nightly race arm now runs like the sweep: seeds 900001–900015 as three serial
+five-seed jobs, each with the existing 15-minute test/40-minute job budget. The
+first also repeats the pinned incidents. Total duration can exceed 15 minutes. In
+one job the 15 seeds took 402–596 seconds on the nights they passed and hit the
+test timeout on 26, 28 and 29 December, without a property violation or data
+race. A trial of the three jobs took 199, 259 and 265 seconds, and 76 seconds for
+the pinned incidents.
