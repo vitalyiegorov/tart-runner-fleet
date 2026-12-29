@@ -289,7 +289,7 @@ func TestProvisionExecutorReplacesGhostJITReservationAfterBootstrapFailure(t *te
 	}
 	want := []string{
 		"remove:trf-small-1:0", "acquire:trf-small-1:_work", "bootstrap:trf-small-1",
-		"remove:trf-small-1:0", "remove:trf-small-1:0", "acquire:trf-small-1:_work",
+		"remove:trf-small-1:0", "acquire:trf-small-1:_work",
 		"bootstrap:trf-small-1", "registered:trf-small-1",
 	}
 	if !reflect.DeepEqual(calls, want) {

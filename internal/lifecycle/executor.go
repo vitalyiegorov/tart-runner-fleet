@@ -342,10 +342,6 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			bootstrapErr := e.Bootstrap.Bootstrap(ctx, instance.ID, secret, e.Capabilities[instance.Profile])
 			secret.Destroy()
 			if bootstrapErr != nil {
-				// Best-effort immediate cleanup prevents the reservation created by
-				// GenerateJIT from masquerading as a live listener on retry. Even if
-				// cleanup fails, the next Reachable attempt retries it before acquire.
-				_ = e.Registration.Deregister(ctx, instance)
 				return bootstrapFailure(bootstrapErr)
 			}
 			instance, err = e.advance(ctx, instance, operations.StateRegistering)
@@ -765,6 +761,11 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 			if confirmErr := e.waitConfirmed(ctx, instance.ID); confirmErr != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
+				}
+				// The lookup before the stop may have missed a runner without a stored
+				// ID. The next attempt would find it for good, so it is removed here.
+				if deregisterErr := e.Control.Deregister(ctx, instance); deregisterErr != nil {
+					return classifiedError(StageDeregister, deregisterErr)
 				}
 				return e.fail(ctx, instance, StageConfirm)
 			}
