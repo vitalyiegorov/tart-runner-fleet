@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -45,8 +46,16 @@ func TestStatusAndDoctorSayWhyANodeIsNotReady(t *testing.T) {
 			if !strings.Contains(screen.String(), "\nblocked: "+test.want+"\n") {
 				t.Fatalf("status does not say %q:\n%s", test.want, screen.String())
 			}
-			if got := readyDetail(test.status.Data); got != test.want {
-				t.Fatalf("doctor = %q, want %q", got, test.want)
+			screen.Reset()
+			runDoctor(context.Background(), fakeClient{status: test.status}, "table", &screen, &screen)
+			line := ""
+			for _, row := range strings.Split(screen.String(), "\n") {
+				if strings.Contains(row, "scheduler ready") {
+					line = row
+				}
+			}
+			if !strings.HasPrefix(line, "FAIL") || !strings.HasSuffix(strings.TrimSpace(line), " "+test.want) {
+				t.Fatalf("doctor does not say %q: %q", test.want, line)
 			}
 		})
 	}
