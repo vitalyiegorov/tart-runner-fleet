@@ -80,7 +80,7 @@ type HelpInput struct {
 
 // Survey replaces what is known about a scope. It reads a peer set only while a job
 // that this node could run is old enough. A set that could not be read gets no help,
-// and the error says so. Nor does one whose labels changed since the audit.
+// and the error says so. Nor does one whose name or labels changed since the audit.
 func (h *Helping) Survey(ctx context.Context, coordinator DemandCoordinator, scope string, in HelpInput) error {
 	candidates, err := coordinator.helpCandidates(ctx, in)
 	ctx, cancel := context.WithTimeout(ctx, helpReadTimeout)
@@ -96,7 +96,7 @@ func (h *Helping) Survey(ctx context.Context, coordinator DemandCoordinator, sco
 		read, readErr := in.ScaleSet(ctx, int(set))
 		if readErr != nil {
 			err = errors.Join(err, readErr)
-		} else if slices.Equal(sharedLabels(read.Name, read.Labels), sharedLabels(listed.Name, listed.Labels)) {
+		} else if read.Name == listed.Name && slices.Equal(sharedLabels(read.Name, read.Labels), sharedLabels(listed.Name, listed.Labels)) {
 			waiting[set] = read.Statistics.AssignedJobs - read.Statistics.RunningJobs
 		}
 	}
@@ -122,27 +122,33 @@ func (c DemandCoordinator) helpCandidates(ctx context.Context, in HelpInput) ([]
 	if len(peers) == 0 {
 		return nil, nil
 	}
-	held := map[string]bool{}
+	held := map[int64]map[string]bool{}
 	for _, binding := range in.Bindings {
 		vouched, err := c.vouchedJobs(ctx, binding)
 		if err != nil {
 			return nil, err
 		}
-		maps.Copy(held, vouched)
+		held[binding.durableKey()] = vouched
 	}
 	now := c.now()
 	var candidates []helpCandidate
 	for _, job := range jobs {
 		owner, name := job.Repository.Owner, job.Repository.Name
 		named := func(set ScaleSetAssignment) bool { return containsFold(job.Labels, set.Name) }
-		if job.Status != "queued" || !job.QueueTimeExact || now.Sub(job.CreatedAt) < helpAfter ||
-			held[restCorrelationKey(owner, name, job.RunID, job.Name)] || held[restJobKey(job.ID)] ||
-			slices.ContainsFunc(in.Sets, named) {
+		if job.Status != "queued" || !job.QueueTimeExact || now.Sub(job.CreatedAt) < helpAfter || slices.ContainsFunc(in.Sets, named) {
 			continue
 		}
 		matched, err := matchingBindings(in.Bindings, job)
 		if err != nil {
 			return nil, err
+		}
+		// By the name, only the sets that could hold it can tell: jobs of one run may share it.
+		holds := func(own *Binding) bool {
+			vouched := held[own.durableKey()]
+			return vouched[restCorrelationKey(owner, name, job.RunID, job.Name)] || vouched[restJobKey(job.ID)]
+		}
+		if slices.ContainsFunc(matched, holds) {
+			continue
 		}
 		for _, own := range matched {
 			for _, peer := range peers[own.ScaleSetID] {
@@ -197,7 +203,11 @@ func sharedLabels(name string, labels []string) []string {
 // count, and if it is old the planner keeps its room from the candidate.
 func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domain.Demand) (scheduler.Plan, []domain.Demand) {
 	waitsForRoom := func(own domain.Demand) bool { return !scheduler.AtRepositoryCap(in, own.Key.Repo) }
-	if h == nil || first.Status != scheduler.PlanReady || len(first.Operations) > 0 || slices.ContainsFunc(waiting, waitsForRoom) || !h.Admitting() {
+	if h == nil || first.Status != scheduler.PlanReady {
+		return first, nil
+	}
+	due := h.due(in.Now, in.Instances.Value) // on every tick, because it also learns from the guests
+	if len(first.Operations) > 0 || slices.ContainsFunc(waiting, waitsForRoom) || !h.Admitting() {
 		return first, nil
 	}
 	// Of a candidate only the profile and the repository decide whether it fits.
@@ -206,7 +216,7 @@ func (h *Helping) plan(in scheduler.Input, first scheduler.Plan, waiting []domai
 		repo    string
 	}
 	refused := map[shape]bool{}
-	for _, candidate := range h.due(in.Now, in.Instances.Value) {
+	for _, candidate := range due {
 		demand := candidate.demand
 		kind := shape{demand.Profile, demand.Key.Repo}
 		if refused[kind] || !h.Connected(candidate.own) {

@@ -79,7 +79,7 @@ the column. It cannot leave a wrong ID behind for the next upgrade, because an u
 ### Peers (step 4)
 
 For each of its bindings a node knows the sets of the same scope whose labels, without the set's own name, equal its own.
-The parked-set audit already lists them, and the read that brings a peer's counters confirms its labels.
+The parked-set audit already lists them, and the read that brings a peer's counters confirms its name and labels.
 
 A set that some queued job asks for by name is no peer meanwhile: that job wants the very node, and GitHub could hand it to the helper.
 Such a job can still arrive just after a helper registered. Work that must never run elsewhere needs a set with a label of its own.
@@ -96,7 +96,7 @@ newest demand, so the reservation of an old own job at its cap, backfill and han
 backfill allowance it used up stays used. Every other run is dropped whole. A candidate is a job that
 
 - a fresh REST snapshot lists as `queued`, created over 90 s ago, with labels that one of the bindings serves and none that names a set;
-- no set of this node holds;
+- none of those bindings' sets holds;
 - has a peer set whose fresh counters show `assigned - running` above the number of guests this node already has on the way there;
 - got no guest here for that peer set in the last 5 minutes (kept in memory), except one that runs a job by now: GitHub chose the job, so if
   this one still waits, the guest got another. Each guest counts for itself.
@@ -166,8 +166,8 @@ node's session, runner or VM. A single node has no peers. No new setting, proces
 The simulation has several nodes with equal labels, Linux machines or Macs, a GitHub that behaves as measured, and two properties. No node
 helps while an own job waits for room. And while observations are
 fresh, a job that is assigned, queued and at least 90 s, one refresh and two ticks old has a guest started for it, if an equal node
-admits, could start it now, has fewer guests on the way to that set than jobs wait there, has no own job that waits for room, is not held back by its own
-reservation or handoff, did not already try it in the last 5 minutes, and has no older candidate to start first. In its replay of the incident,
+admits, could start it now, has fewer guests on the way to that set than jobs wait there, has no own job that waits for room,
+did not already try it in the last 5 minutes, and has no older candidate to start first. In its replay of the incident,
 the longest wait at a node that is full for 21 minutes falls from 21.5 to 5.5 minutes.
 
 Not guaranteed:

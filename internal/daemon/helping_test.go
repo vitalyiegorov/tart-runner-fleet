@@ -128,6 +128,8 @@ func TestOnlyAnOpenSessionIsConnected(t *testing.T) {
 	}{
 		"open":      {source: &recoveringScaleSetSource{source: &fakeSource{}}, connected: true},
 		"deferred":  {source: &recoveringScaleSetSource{}},
+		"released":  {source: &recoveringScaleSetSource{source: &fakeSource{}, released: true}},
+		"closed":    {source: &recoveringScaleSetSource{source: &fakeSource{}, closed: true}},
 		"withdrawn": {source: &recoveringScaleSetSource{source: &fakeSource{}, suspended: true}},
 	} {
 		if test.source.Connected() != test.connected {

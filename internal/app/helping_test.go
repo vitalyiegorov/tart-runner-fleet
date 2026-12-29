@@ -26,6 +26,7 @@ type helpNode struct {
 	counters  map[int]githubscaleset.ScaleSetStatistics
 	read      []int
 	labels    []string // of set 7 when it is read
+	name      string
 	readErr   error
 	instances []domain.Instance
 	now       time.Time
@@ -47,7 +48,7 @@ func newHelpNode() *helpNode {
 			{Scope: "s", ID: 7, Name: "set-there", Labels: []string{"Self-Hosted", "Set-There", "tiered", "tiered"}, Fresh: true},
 			{Scope: "s", ID: 8, Name: "set-large", Labels: []string{"self-hosted", "tiered", "large"}, Fresh: true},
 		}}
-	n.labels = n.sets[1].Labels
+	n.name, n.labels = n.sets[1].Name, n.sets[1].Labels
 	n.store.statistics = operations.DemandStatistics{MessageID: 1, ObservedAt: helpNow}
 	n.engine = Engine{Store: n.store, Config: cfg, ControllerID: "controller", Mode: reconcile.Authority,
 		Bindings: []Binding{{ScaleSetID: 1, Scope: "s", ScaleSetLabels: []string{"self-hosted", "tiered", "set-here"}, Profile: cfg.Profiles["small"]}},
@@ -65,7 +66,7 @@ func (n *helpNode) survey(t *testing.T) error {
 			}
 			n.read = append(n.read, id)
 			counters := n.counters[id]
-			return githubscaleset.ScaleSetSummary{ID: id, Name: "set-there", Labels: n.labels, Statistics: &counters}, n.readErr
+			return githubscaleset.ScaleSetSummary{ID: id, Name: n.name, Labels: n.labels, Statistics: &counters}, n.readErr
 		}})
 }
 
@@ -152,11 +153,12 @@ func TestWhenANodeHelps(t *testing.T) {
 			n.engine.Bindings = append(n.engine.Bindings, n.engine.Bindings[0])
 			n.engine.Bindings[1].ScaleSetID = 7
 		}},
-		"the peer's jobs all run":         {change: func(n *helpNode) { n.counters[7] = githubscaleset.ScaleSetStatistics{AssignedJobs: 2, RunningJobs: 2} }, asked: true},
-		"the counters cannot be read":     {change: func(n *helpNode) { n.readErr = errors.New("down") }, asked: true},
-		"the last refusal is not over":    {change: func(n *helpNode) { n.engine.Help.Admitting = func() bool { return false } }, asked: true},
-		"this node's session is not open": {change: func(n *helpNode) { n.engine.Help.Connected = func(Binding) bool { return false } }, asked: true},
-		"the peer's labels changed since": {change: func(n *helpNode) { n.labels = []string{"self-hosted", "large"} }, asked: true},
+		"the peer's jobs all run":          {change: func(n *helpNode) { n.counters[7] = githubscaleset.ScaleSetStatistics{AssignedJobs: 2, RunningJobs: 2} }, asked: true},
+		"the counters cannot be read":      {change: func(n *helpNode) { n.readErr = errors.New("down") }, asked: true},
+		"the last refusal is not over":     {change: func(n *helpNode) { n.engine.Help.Admitting = func() bool { return false } }, asked: true},
+		"this node's session is not open":  {change: func(n *helpNode) { n.engine.Help.Connected = func(Binding) bool { return false } }, asked: true},
+		"the peer's labels changed since":  {change: func(n *helpNode) { n.labels = []string{"self-hosted", "large"} }, asked: true},
+		"the peer has another name by now": {change: func(n *helpNode) { n.name = "set-moved" }, asked: true},
 		"another job wants that very node": {change: func(n *helpNode) {
 			n.jobs = append(n.jobs, waitingJob(71, time.Second))
 			n.jobs[1].Labels = []string{"Set-There"}
@@ -248,6 +250,22 @@ func TestNoHelpWhileAnOwnJobWaitsForRoom(t *testing.T) {
 	}
 }
 
+// Two jobs of one run may have the same name. Only the one that asks for what the own set
+// serves can be the job that this set holds.
+func TestAJobIsNotMistakenForItsNamesakeInAnotherSet(t *testing.T) {
+	for own, candidates := range map[int64]int{1: 0, 2: 1} {
+		node, store := newHelpNode(), newShardedDemandStore()
+		store.records[own] = []operations.DemandRecord{{Status: operations.DemandJobStarted, RunnerRequestID: 10, Owner: "owner", Repository: "repo", WorkflowRunID: 8, DisplayName: "build"}}
+		gpu := node.engine.Bindings[0]
+		gpu.ScaleSetID, gpu.ScaleSetLabels = 2, []string{"self-hosted", "gpu"}
+		found, err := DemandCoordinator{Store: store, Now: node.engine.Now}.helpCandidates(context.Background(), HelpInput{
+			Bindings: append(node.engine.Bindings, gpu), Sets: node.sets, Jobs: fakeQueueSnapshot{at: node.now, jobs: node.jobs}})
+		if err != nil || len(found) != candidates {
+			t.Fatalf("a namesake in set %d: %+v, %v", own, found, err)
+		}
+	}
+}
+
 func TestOldestFirstAndOnePerTick(t *testing.T) {
 	node := newHelpNode()
 	node.jobs = append(node.jobs, waitingJob(71, 9*time.Minute), waitingJob(72, 9*time.Minute))
@@ -299,13 +317,22 @@ func TestAJobWhoseGuestRunsAnotherOneGetsItsOwn(t *testing.T) {
 	if len(node.tick(t).Helped) != 1 || len(node.tick(t).Helped) != 0 {
 		t.Fatal("want one guest")
 	}
+	// The guest is seen with its other job while this node has work of its own.
 	node.instances = []domain.Instance{node.guest(domain.InstanceRunning, 7, 70)}
 	node.instances[0].OccupiedSince = node.now
+	node.engine.Help.Admitting = func() bool { return false }
+	if len(node.tick(t).Helped) != 0 {
+		t.Fatal("helped although it does not admit")
+	}
+	first := node.instances
+	node.instances = nil
+	node.engine.Help.Admitting = func() bool { return true }
 	node.now = node.now.Add(time.Second)
 	if len(node.tick(t).Helped) != 1 {
 		t.Fatal("the job waits for five minutes beside a free node")
 	}
 	// That one ended without a job, and the first still runs.
+	node.instances = first
 	if len(node.tick(t).Helped) != 0 {
 		t.Fatal("the first guest cancels the five minutes of the second")
 	}

@@ -474,11 +474,11 @@ func (s *recoveringScaleSetSource) LastPollCapacity() int {
 	return source.LastPollCapacity()
 }
 
-// Connected reports that the session is open and lends its client.
+// Connected reports that this binding has a live broker session.
 func (s *recoveringScaleSetSource) Connected() bool {
-	_, release, err := s.acquire()
-	defer release()
-	return err == nil
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.source != nil && !s.closed && !s.suspended && !s.released
 }
 
 // Suspended reports whether this binding is currently withdrawn.

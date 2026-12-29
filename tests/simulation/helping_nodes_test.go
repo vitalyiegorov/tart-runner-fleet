@@ -230,7 +230,7 @@ func (f *helpingFleet) noFreeNodeBesideAWaitingJob(t *testing.T, node *sharedFle
 		}
 	}
 	if !seen.HostUsable || !seen.InstancesUsable || !seen.Host.Pressure.AdmissionAllowed || !w.advertisement.Admitting() ||
-		len(seen.Plan.Operations) > 0 || seen.Plan.Next.Reservation != nil {
+		len(seen.Plan.Operations) > 0 {
 		return
 	}
 	for _, own := range w.jobs {
