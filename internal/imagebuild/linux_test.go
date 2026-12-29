@@ -48,7 +48,7 @@ esac
 
 func (w *podmanWorld) write(name, body string) {
 	w.t.Helper()
-	if err := os.WriteFile(filepath.Join(w.root, name), []byte(body), 0o700); err != nil { //nolint:gosec // the fake is a program.
+	if err := os.WriteFile(filepath.Join(w.root, name), []byte(body), 0o700); err != nil {
 		w.t.Fatal(err)
 	}
 }

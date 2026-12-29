@@ -207,7 +207,7 @@ func (h linuxHost) Run(_ context.Context, name string, args ...string) ([]byte, 
 func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 	bin := t.TempDir()
 	program := filepath.Join(bin, "podman")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // a program.
+	if err := os.WriteFile(program, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
