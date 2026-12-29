@@ -68,7 +68,7 @@ func TestANodeReachesGitHubWhileTheSystemResolverRemembersAnOutage(t *testing.T)
 }
 
 // The official client changes the retry rules of a client it is given, so that a
-// 401 is retried for 15 seconds. A session must not share that client: a 401 there
+// 401 is retried for 7 seconds. A session must not share that client: a 401 there
 // means that its token expired, and it is renewed at once.
 func TestAnExpiredSessionTokenIsRenewedAtOnce(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -106,6 +106,8 @@ func TestAnExpiredSessionTokenIsRenewedAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	if err := messages.DeleteMessage(ctx, 1); err != nil {
 		t.Fatalf("acknowledge with an expired token: %v", err)
 	}

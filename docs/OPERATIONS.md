@@ -1871,9 +1871,10 @@ level=WARN msg="binding ingest failure" scope=rnw-repo profile=small \
 | `retryAfter` | How long GitHub asked the fleet to wait. | GitHub asked. |
 | `pollReason` | The poll's own classification, when a later phase overrode `reason`. | The two differ. |
 
-`cause=dns` means that neither the system nor the network's name server could
-resolve GitHub (ADR 0112). Check the Mac's own connection first. If only virtual
-machines fail to resolve a name after an outage, macOS remembers the failure:
+`cause=dns` means that the system could not resolve GitHub. If it said that the
+name does not exist, the network's name server could not resolve it either
+(ADR 0112). Check the Mac's own connection first. If only virtual machines fail
+to resolve a name after an outage, macOS remembers the failure:
 
 ```sh
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
