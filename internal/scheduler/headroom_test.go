@@ -310,3 +310,17 @@ func TestFitsOnceLinuxDrainsAsksOnlyWhatLinuxWorkCannotRelease(t *testing.T) {
 		})
 	}
 }
+
+// An unlisted repository may run one job, and one that deregistered has freed its slot.
+func TestAtRepositoryCap(t *testing.T) {
+	guest := func(repo string, state domain.InstanceState) domain.Instance {
+		return domain.Instance{ID: repo + string(state), Repo: repo, State: state}
+	}
+	in := Input{Config: Config{RepoCaps: map[string]int{"o/two": 2}}, Instances: domain.Fresh([]domain.Instance{
+		guest("o/two", domain.InstanceRunning), guest("o/one", domain.InstanceBooting), guest("o/ending", domain.InstanceStopping)}, time.Time{})}
+	for repo, capped := range map[string]bool{"o/two": false, "o/one": true, "o/ending": false, "o/none": false} {
+		if AtRepositoryCap(in, repo) != capped {
+			t.Errorf("AtRepositoryCap(%s) = %t", repo, !capped)
+		}
+	}
+}

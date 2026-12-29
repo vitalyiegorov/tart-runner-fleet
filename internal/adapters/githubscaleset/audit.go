@@ -89,6 +89,8 @@ type ScaleSetStatistics struct {
 type ScaleSetSummary struct {
 	ID   int
 	Name string
+	// RunnerGroupID is the group whose repositories may use the set.
+	RunnerGroupID int
 	// Labels are the labels the listing says the set advertises, read from the
 	// same response rather than one more request.
 	Labels     []string
@@ -175,17 +177,38 @@ func (a *Auditor) List(ctx context.Context, runnerGroup string) ([]ScaleSetSumma
 // counts. It is called only for a PARKED set, so the per-scope cost stays one
 // list plus one get per set this node does not serve.
 func (a *Auditor) Statistics(ctx context.Context, id int) (ScaleSetStatistics, error) {
+	set, err := a.ScaleSet(ctx, id)
+	if err != nil {
+		return ScaleSetStatistics{}, err
+	}
+	return *set.Statistics, nil
+}
+
+// ScaleSet reads one scale set by id with its counters. One without them is an error.
+func (a *Auditor) ScaleSet(ctx context.Context, id int) (ScaleSetSummary, error) {
 	if a == nil || a.client == nil || id <= 0 {
-		return ScaleSetStatistics{}, operations.ErrInvalid
+		return ScaleSetSummary{}, operations.ErrInvalid
 	}
 	set, err := a.client.GetRunnerScaleSetByID(ctx, id)
 	if err != nil {
-		return ScaleSetStatistics{}, fmt.Errorf("read runner scale set %d: %w", id, err)
+		return ScaleSetSummary{}, fmt.Errorf("read runner scale set %d: %w", id, err)
 	}
 	if set == nil || set.Statistics == nil {
-		return ScaleSetStatistics{}, operations.ErrUncertain
+		return ScaleSetSummary{}, operations.ErrUncertain
 	}
-	return convertStatistics(set.Statistics), nil
+	return summarize(*set), nil
+}
+
+func summarize(set scaleset.RunnerScaleSet) ScaleSetSummary {
+	summary := ScaleSetSummary{ID: set.ID, Name: set.Name, RunnerGroupID: set.RunnerGroupID}
+	for _, label := range set.Labels {
+		summary.Labels = append(summary.Labels, label.Name)
+	}
+	if set.Statistics != nil {
+		statistics := convertStatistics(set.Statistics)
+		summary.Statistics = &statistics
+	}
+	return summary
 }
 
 func convertStatistics(s *scaleset.RunnerScaleSetStatistic) ScaleSetStatistics {
@@ -271,15 +294,7 @@ func (t *listTap) afterResponse(_ retryablehttp.Logger, resp *http.Response) {
 	}
 	sets := make([]ScaleSetSummary, 0, len(payload.Value))
 	for _, set := range payload.Value {
-		summary := ScaleSetSummary{ID: set.ID, Name: set.Name}
-		for _, label := range set.Labels {
-			summary.Labels = append(summary.Labels, label.Name)
-		}
-		if set.Statistics != nil {
-			statistics := convertStatistics(set.Statistics)
-			summary.Statistics = &statistics
-		}
-		sets = append(sets, summary)
+		sets = append(sets, summarize(set))
 	}
 	t.record(sets)
 	resp.Body = io.NopCloser(strings.NewReader(emptyScaleSetListing))

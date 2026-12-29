@@ -74,14 +74,14 @@ func TestOccupancyRowsTravelAsAnAdditiveField(t *testing.T) {
 	}
 	held := Status{Occupancy: []Occupancy{{Instance: "trf-xl-05bbe1c83f21fcd6", Profile: "xl",
 		Repo: "rnw-community/rnw-community", CPU: 6, MemoryMiB: 12_288, AgeSeconds: 4500, BudgetSeconds: 2700,
-		Warned: true, OverBudget: true, StarvesQueuedDemand: true}}}
+		Warned: true, OverBudget: true, StarvesQueuedDemand: true, HelpsSet: 12}}}
 	encoded, err = json.Marshal(held)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, fragment := range []string{`"instance":"trf-xl-05bbe1c83f21fcd6"`, `"profile":"xl"`,
 		`"repo":"rnw-community/rnw-community"`, `"cpu":6`, `"memoryMiB":12288`, `"ageSeconds":4500`,
-		`"budgetSeconds":2700`, `"warned":true`, `"overBudget":true`, `"starvesQueuedDemand":true`} {
+		`"budgetSeconds":2700`, `"warned":true`, `"overBudget":true`, `"starvesQueuedDemand":true`, `"helpsSet":12`} {
 		if !strings.Contains(string(encoded), fragment) {
 			t.Fatalf("occupancy row missing %s: %s", fragment, encoded)
 		}

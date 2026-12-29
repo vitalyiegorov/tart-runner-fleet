@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -473,6 +474,21 @@ func (s *recoveringScaleSetSource) LastPollCapacity() int {
 	return source.LastPollCapacity()
 }
 
+// Connected reports that this binding has a live broker session.
+func (s *recoveringScaleSetSource) Connected() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.source != nil && !s.closed && !s.suspended && !s.released
+}
+
+// connectedAmong tells of a binding whether its session is live.
+func connectedAmong(sources map[membership.Key]yieldableSource) func(app.Binding) bool {
+	return func(binding app.Binding) bool {
+		source, ok := sources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(interface{ Connected() bool })
+		return ok && source.Connected()
+	}
+}
+
 // Suspended reports whether this binding is currently withdrawn.
 func (s *recoveringScaleSetSource) Suspended() bool {
 	s.mu.RLock()
@@ -890,6 +906,8 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 	if canonicalRESTInventory {
 		advertiser = &app.ResidualAdvertisement{Reopen: cfg.SessionYield.HealthyFor}
 	}
+	// Only the authority starts guests, and only its audit lists the peers.
+	var help *app.Helping
 	// memberSources keys each binding's session by the scale set it polls, which
 	// is the key the scale-set audit's verdict arrives under (ADR 0063).
 	memberSources := make(map[membership.Key]yieldableSource, len(bindings))
@@ -1012,6 +1030,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					},
 					version: opts.Version, interval: auditInterval, health: health, now: d.now}
 				ingesters = append(ingesters, recoveryAuditor)
+				help = &app.Helping{Admitting: advertiser.Admitting, Connected: connectedAmong(memberSources)}
 			}
 		}
 		if canonicalRESTInventory {
@@ -1056,10 +1075,20 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 				if orphanMode == "" {
 					orphanMode = "off"
 				}
-				ingesters = append(ingesters, &restQueueIngester{orphanMode: orphanMode, recovery: recovery, coordinator: coordinator, bindings: scopeBindings,
+				rest := &restQueueIngester{orphanMode: orphanMode, recovery: recovery, coordinator: coordinator, bindings: scopeBindings,
 					observer: observer, interval: max(30*time.Second, cfg.PollInterval), health: health,
 					auditInterval: cfg.GitHub.ParkedScaleSetAuditInterval(),
-					observation:   telemetry.RESTInventoryObservationPrefix + scope, now: d.now, reporter: reporter})
+					observation:   telemetry.RESTInventoryObservationPrefix + scope, now: d.now, reporter: reporter}
+				if help != nil {
+					peers, err := githubscaleset.NewAuditor(githubscaleset.GitHubAppAdminConfig{GitHubConfigURL: settings.configURL,
+						ClientID: settings.clientID, InstallationID: settings.installationID, PrivateKey: privateKey,
+						System: "tart-runner-fleet", Version: opts.Version, Subsystem: "helper"})
+					if err != nil {
+						return err
+					}
+					rest.help, rest.peerSet = help, peers.ScaleSet
+				}
+				ingesters = append(ingesters, rest)
 			}
 		}
 	}
@@ -1070,7 +1099,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 			now: d.now, warn: reporter.logger.Warn})
 	}
 	engine := app.Engine{StallHold: stallHold, Refusals: refusals, Images: d.imageGenerations(cfg), Store: store, Demand: coordinator, Inventory: inventory, Config: schedulerConfig,
-		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now,
+		Bindings: bindings, ControllerID: "tart-runner-fleet", Mode: opts.Mode, Now: d.now, Help: help,
 		EndHelpers: lifecycle.HelpingGuests{Store: store, Control: control, Report: reporter.report}.End,
 		BindingWithdrawn: func(binding app.Binding) bool {
 			source := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}]
@@ -2087,6 +2116,10 @@ type restQueueIngester struct {
 	previous      *githubscaleset.Snapshot
 	next          time.Time
 	reporter      *failureReporter
+	// help is told which jobs wait at equal sets of other nodes (ADR 0115). Nil in
+	// every mode but authority.
+	help    *app.Helping
+	peerSet func(context.Context, int) (githubscaleset.ScaleSetSummary, error)
 }
 
 type queueObserver interface {
@@ -2173,6 +2206,9 @@ func (r *restQueueIngester) IngestChanged(ctx context.Context) (bool, error) {
 			}
 		}
 	}
+	if err == nil && r.help != nil {
+		r.survey(ctx, observation.Snapshot)
+	}
 	// Diagnose from the complete REST view, before own-share attribution can
 	// hide work GitHub assigned nowhere. This adds only local reads.
 	if err == nil && r.health != nil && r.observation != "" {
@@ -2220,6 +2256,23 @@ func (r *restQueueIngester) IngestChanged(ctx context.Context) (bool, error) {
 	}
 	return changed, err
 }
+
+// survey looks for jobs of this scope that wait at other nodes. It reads the whole
+// snapshot, before own-share attribution hides them. A failure costs only the help.
+func (r *restQueueIngester) survey(ctx context.Context, jobs *githubscaleset.Snapshot) {
+	now := r.now().UTC()
+	scope := r.bindings[0].Scope
+	sets := slices.DeleteFunc(r.auditedAssignments(now), func(set app.ScaleSetAssignment) bool { return set.Scope != scope })
+	err := r.help.Survey(ctx, r.coordinator, scope, app.HelpInput{Bindings: r.bindings, Sets: sets, Jobs: jobs,
+		Until: now.Add(2 * r.interval), ScaleSet: r.peerSet})
+	if err != nil && ctx.Err() == nil && r.reporter != nil {
+		r.reporter.report("helping-guest", reasonPeerSurveyFailed)
+	}
+}
+
+// reasonPeerSurveyFailed says that this node could not find out where jobs wait, or
+// could not read some set of another node, and did not help there.
+const reasonPeerSurveyFailed = "peer_survey_failed"
 
 // classifyReconcileFailure gives an unclassified reconcile error the same
 // closed reason its observation records, so the loop failure line and counter
@@ -2470,8 +2523,8 @@ func sourceSuspended(source app.MessageSource) bool {
 // drowning the daemon's stderr while still breaking the historical silence
 // that once hid an 18h scheduler outage.
 // failureComponents is the closed inventory of what reports failures: the
-// control-plane loops app.Service starts, and the end of helping guests in the
-// scheduler's tick. It lives beside their wiring so the metric's label space
+// control-plane loops app.Service starts, the end of helping guests in the
+// scheduler's tick, and the search for jobs to help with in the REST loop. It lives beside their wiring so the metric's label space
 // cannot drift from them.
 var failureComponents = []string{"helping-guest", "ingest", "operations", "scheduler"}
 
@@ -3324,6 +3377,7 @@ func (e engineTicker) recordMetrics(result app.TickResult) {
 	e.recordImageSignals(result)
 	e.recordEmptyExitBackoffs(result)
 	e.recordCompletedDrains(result)
+	e.recordHelped(result)
 	pressure := result.Host.Pressure
 	if edge, changed := e.gate.Observe(result.At, pressure.AdmissionAllowed, pressure.AdmissionReason); changed {
 		e.reporter.reportAdmissionGate(edge, result)
@@ -3353,7 +3407,7 @@ func (e engineTicker) recordOccupancy(result app.TickResult) {
 		metrics = append(metrics, telemetry.OccupancyMetric{Instance: hold.Instance, Profile: string(hold.Profile),
 			Repo: hold.Repo, CPU: hold.Resources.CPU, MemoryMiB: hold.Resources.MemoryMB, Age: hold.Age,
 			Budget: hold.Budget, Warned: hold.Warned, OverBudget: hold.OverBudget,
-			StarvesQueuedDemand: hold.StarvesQueuedDemand})
+			StarvesQueuedDemand: hold.StarvesQueuedDemand, HelpsSet: hold.HelpsSet})
 	}
 	_ = e.health.SetOccupancy(metrics)
 	if e.reporter == nil {
@@ -3442,6 +3496,18 @@ func (e engineTicker) recordCompletedDrains(result app.TickResult) {
 	for _, instance := range result.CompletedDrains {
 		e.reporter.logger.Warn("completed job drain re-derived", "instance", instance,
 			"reason", "completion_projection_lost")
+	}
+}
+
+// recordHelped names the job of another node that the tick started a guest for. No
+// queue of this node shows it (ADR 0115).
+func (e engineTicker) recordHelped(result app.TickResult) {
+	if e.reporter == nil || e.reporter.logger == nil {
+		return
+	}
+	for _, job := range result.Helped {
+		e.reporter.logger.Warn("helping another node", "repo", job.Key.Repo, "run", job.Key.RunID,
+			"job", job.Key.JobID, "profile", string(job.Profile), "scaleSet", job.HelpsSet)
 	}
 }
 

@@ -247,6 +247,9 @@ type Occupancy struct {
 	Warned              bool    `json:"warned"`
 	OverBudget          bool    `json:"overBudget"`
 	StarvesQueuedDemand bool    `json:"starvesQueuedDemand"`
+	// HelpsSet is the scale set of another node whose waiting job the instance was
+	// started for (ADR 0115). It is absent for this node's own work.
+	HelpsSet int64 `json:"helpsSet,omitempty"`
 }
 
 // EffectiveQueueSLO keeps a new fleetctl compatible with an older fleet.v1

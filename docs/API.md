@@ -245,7 +245,9 @@ vector, and `occupancyCheck` is the derived judgement `fleet doctor` renders:
 `budgetSeconds` is `0` for a profile with no configured ceiling; `warned` and
 `overBudget` are then always `false`, because an unbounded hold cannot be past a
 bound. `starvesQueuedDemand` reports that queued work would fit inside the
-vector this instance is holding, and `occupancyCheck` fails only on the
+vector this instance is holding. `helpsSet` appears only on an instance that was
+started for a job that waits at another node, and names that node's scale set (ADR
+0115): no queue of this node lists the job. `occupancyCheck` fails only on the
 conjunction of `overBudget` and `starvesQueuedDemand`: a long job is allowed to
 be long, and a deep queue is allowed to be deep, but an over-budget hold with
 work waiting that fits it is the 2026-08-09 incident (ADR 0036). The same three

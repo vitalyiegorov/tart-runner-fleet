@@ -1962,7 +1962,9 @@ ownership record is incomplete. No job is touched. The guest keeps its room, and
 question repeats on every tick. For `runner_scope_unresolved` check that the scope
 and profile are still configured, for `deregister_failed` the guest's ownership
 record, and otherwise both the App's permissions and whether GitHub is reachable: a
-denied removal reads `runner_removal_failed`
+denied removal reads `runner_removal_failed`. `peer_survey_failed` is the start
+instead: this node could not read its own job rows, or its own set or an equal set of another
+node at GitHub, and starts no guest there until it can
 ([ADR 0115](adr/0115-a-free-node-runs-a-job-that-waits-at-an-equal-node.md)).
 
 The warning above is rate limited to one line per component and reason per
@@ -2328,6 +2330,16 @@ and queued macOS demand hold the CPU or memory its Linux vector needs
 its scope's queue is not empty. Its scope's
 next job then goes to a sibling whose matching set advertises room, or waits here as the set's one
 not-yet-startable job (ADR 0082).
+
+A job that waits here is not stuck here. After 90 seconds an equal node with room and
+nothing of its own to start runs it
+([ADR 0115](adr/0115-a-free-node-runs-a-job-that-waits-at-an-equal-node.md)). That node
+logs `helping another node` with the job and the scale set, and its guest has a
+`helpsSet` in `fleet status --output json`. Nodes are equal for a job if their scale sets
+have the same labels apart from the set's own name; `fleet scale-sets audit` lists them.
+Only a node in authority mode helps, and only while `parkedScaleSetAuditMinutes` is not
+off.
+
 Three readings would be a defect to report with the queue rows and instance
 lists of both nodes:
 

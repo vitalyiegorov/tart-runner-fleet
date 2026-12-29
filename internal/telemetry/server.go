@@ -399,7 +399,7 @@ func occupancyRows(snapshot Snapshot) []adminapi.Occupancy {
 		rows = append(rows, adminapi.Occupancy{Instance: metric.Instance, Profile: metric.Profile, Repo: metric.Repo,
 			CPU: metric.CPU, MemoryMiB: metric.MemoryMiB, AgeSeconds: metric.Age.Seconds(),
 			BudgetSeconds: metric.Budget.Seconds(), Warned: metric.Warned, OverBudget: metric.OverBudget,
-			StarvesQueuedDemand: metric.StarvesQueuedDemand})
+			StarvesQueuedDemand: metric.StarvesQueuedDemand, HelpsSet: metric.HelpsSet})
 	}
 	return rows
 }

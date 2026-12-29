@@ -203,7 +203,7 @@ func (c Controller) translate(ctx context.Context, plan scheduler.Plan, prior op
 			operationID := attemptIdentity(operation.ID, generation)
 			ownership := operations.Ownership{ControllerID: c.ControllerID, ResourceID: operation.Demand.String(), OperationID: operationID}
 			instance := operations.Instance{ID: name, Repo: operation.Demand.Repo, Platform: profile.Platform, Profile: profile.ID, Route: profile.Route,
-				Resources: profile.Resources, Demand: operation.Demand, Image: c.Images[profile.Platform], State: operations.StatePlanned, Version: 0, Ownership: ownership, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
+				Resources: profile.Resources, Demand: operation.Demand, HelpsSet: operation.HelpsSet, Image: c.Images[profile.Platform], State: operations.StatePlanned, Version: 0, Ownership: ownership, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
 			durable.Instances = append(durable.Instances, operations.InstanceIntent{ExpectedVersion: -1, Instance: instance})
 			durable.Operations = append(durable.Operations, outbox(operation, operationID, "clone", name, ownership, now))
 		default:

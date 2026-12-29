@@ -151,7 +151,7 @@ func TestOccupancyReportsNameTheHoldAndTheStarvation(t *testing.T) {
 	warned := occupant("xl", profiles, 40*time.Minute)
 	warned.ID = "trf-xl-warned"
 	healthy := occupant("xl", profiles, time.Minute)
-	healthy.ID = "trf-xl-healthy"
+	healthy.ID, healthy.HelpsSet = "trf-xl-healthy", 12
 
 	in := occupancyInput([]domain.Instance{over, warned, healthy},
 		[]domain.Demand{demand("rnw-repo/maestro", 1, 85*time.Minute, "medium")}, budget)
@@ -171,7 +171,7 @@ func TestOccupancyReportsNameTheHoldAndTheStarvation(t *testing.T) {
 	if report := byID[warned.ID]; report.OverBudget || !report.Warned {
 		t.Fatalf("an instance past the warning fraction but inside its budget must warn, not breach; got %#v", report)
 	}
-	if report := byID[healthy.ID]; report.OverBudget || report.Warned {
+	if report := byID[healthy.ID]; report.OverBudget || report.Warned || report.HelpsSet != 12 {
 		t.Fatalf("a young instance must be reported quietly; got %#v", report)
 	}
 }

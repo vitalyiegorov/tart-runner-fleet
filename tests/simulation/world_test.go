@@ -932,6 +932,21 @@ type world struct {
 	// answered with an error, each of which costs production a session.
 	elsewhere      func()
 	refusedBatches int
+	// github is every node whose jobs a runner of this world may hold, which is this
+	// world alone unless its node helps others (ADR 0115).
+	github []*world
+}
+
+// allJobs is every job GitHub knows, wherever it waits.
+func (w *world) allJobs() []*simJob {
+	if len(w.github) == 0 {
+		return w.jobs
+	}
+	var jobs []*simJob
+	for _, node := range w.github {
+		jobs = append(jobs, node.jobs...)
+	}
+	return jobs
 }
 
 type jobStatus string
@@ -1147,7 +1162,7 @@ func (w *world) jobByRequest(requestID int64) *simJob {
 // runnerExecuting is GitHub's own answer to "may this runner be removed": only a
 // job that has actually started blocks removal.
 func (w *world) runnerExecuting(name string) bool {
-	for _, job := range w.jobs {
+	for _, job := range w.allJobs() {
 		if job.runner == name && (job.status == jobRunning || job.handedToDead) {
 			return true
 		}
@@ -1156,7 +1171,7 @@ func (w *world) runnerExecuting(name string) bool {
 }
 
 func (w *world) runnerBusy(name string) bool {
-	for _, job := range w.jobs {
+	for _, job := range w.allJobs() {
 		if job.runner == name && (job.status == jobAcquired || job.status == jobRunning) {
 			return true
 		}
@@ -1746,6 +1761,9 @@ func (w *world) drainAbortsNow(instance operations.Instance) bool {
 // names the runner on a start, so it holds only if the store disagrees with the
 // broker, but the mirror stays edge for edge with executor.go (ADR 0074).
 func (w *world) ownStartUnattributed(instance operations.Instance) bool {
+	if instance.HelpsSet != 0 { // the job of another node has no row here
+		return false
+	}
 	if instance.DrainPhase != operations.DrainPhaseStalledAssignment && instance.DrainPhase != operations.DrainPhaseLingeringRunner {
 		return false
 	}
@@ -1777,7 +1795,7 @@ func (w *world) storeKeyFor(instance operations.Instance) int64 {
 // exists. A job that never started returns to the queue, which is precisely how
 // GitHub re-advertises work whose runner disappeared.
 func (w *world) releaseRunner(name string) {
-	for _, job := range w.jobs {
+	for _, job := range w.allJobs() {
 		if job.runner != name {
 			continue
 		}
@@ -1804,7 +1822,7 @@ func (w *world) releaseRunner(name string) {
 // the queue. A hung job that came back queued would be spawned for again and
 // hang again, and the budget would have bought nothing.
 func (w *world) stopOccupyingGuest(name string) {
-	for _, job := range w.jobs {
+	for _, job := range w.allJobs() {
 		if job.runner != name {
 			continue
 		}

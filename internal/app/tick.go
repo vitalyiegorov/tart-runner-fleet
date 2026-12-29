@@ -48,6 +48,8 @@ type Engine struct {
 	// EndHelpers drains the guests that finished helping another node (ADR 0115). Like
 	// the drains of completed runners it runs only in a mode that runs executors.
 	EndHelpers func(context.Context, time.Time) error
+	// Help starts guests for jobs that wait at equal nodes (ADR 0115). Nil starts none.
+	Help *Helping
 }
 
 type TickResult struct {
@@ -80,6 +82,9 @@ type TickResult struct {
 	// message path drains them first in the normal case, so a name here is a
 	// projection the message path lost, and the daemon says so.
 	CompletedDrains []string
+	// Helped is the job of another node that this tick started a guest for, if any.
+	// It is no demand of this node, so no queue above counts it.
+	Helped []domain.Demand
 	// Headroom is, per scale set, what it holds and its share of what the node's
 	// residual envelope can start (issues #388 and #397, ADR 0073). It is nil when
 	// the envelope could not be computed, and a binding absent from it advertises
@@ -324,10 +329,18 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 		}
 		return scopeQueues[i].ScaleSetID < scopeQueues[j].ScaleSetID
 	})
-	plan := scheduler.PlanTick(scheduler.Input{Now: now, Config: e.Config, Demands: domain.Fresh(demands, now), Instances: instances, Host: host, Prior: prior})
-	headroom := coordinator.scaleSetHeadroom(ctx, e.Bindings, scheduler.Input{Now: now, Config: e.Config,
-		Demands: domain.Fresh(waiting, now), Instances: instances, Host: host, Prior: prior}, held, undelivered)
+	input := scheduler.Input{Now: now, Config: e.Config, Demands: domain.Fresh(demands, now), Instances: instances, Host: host, Prior: prior}
+	plan, helped := e.Help.plan(input, scheduler.PlanTick(input), waiting)
+	// The guest that helps is in no observation yet, so its room is charged here.
+	input.Demands = domain.Fresh(append(waiting, helped...), now)
+	headroom := coordinator.scaleSetHeadroom(ctx, e.Bindings, input, held, undelivered)
 	applied, err := (reconcile.Controller{Store: e.Store, ControllerID: e.ControllerID, Mode: e.Mode, Profiles: e.Config.Profiles, Images: e.Images}).Commit(ctx, plan, "", now)
+	if !applied {
+		helped = nil
+	}
+	for _, demand := range helped {
+		e.Help.observeStart(now, demand)
+	}
 	mode, _ := domain.DeriveHostMode(instances.Value)
 	// A plan an observation blocked says nothing about stalls or running jobs (Rule 4).
 	if plan.Status == scheduler.PlanReady {
@@ -337,7 +350,7 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 			ScopeInstances: ScaleSetInstances(e.Bindings, instances),
 			Instances:      append([]domain.Instance(nil), instances.Value...), HostMode: mode, Host: host.Value,
 			HostHealthy:    hostHealthy(host),
-			ExpiredOverdue: expiredOverdue, CompletedDrains: completedDrains, Headroom: headroom,
+			ExpiredOverdue: expiredOverdue, CompletedDrains: completedDrains, Helped: helped, Headroom: headroom,
 			EmptyExitBackoffs: backoffs, RunnerRefusals: readings,
 			ImageSignals: imageSignals(allQueued, emptyExits, readings, e.Images, now)},
 		classifyTick(commitFailureReason(plan.Status, err), err)

@@ -196,23 +196,30 @@ func multiScopeLinuxNode(name string, idOffset int64, cpu, memMB, slots int) wor
 		MaxSwapUsedMB: 8_192, MinFreeSwapMB: 1_024, MaxLoadAverage: 28, MinCPUidlePercent: 5}
 	cfg.Scheduler.LinuxCapacity = domain.Resources{CPU: cpu, MemoryMB: memMB, Slots: slots}
 	cfg.Scheduler.HostBudget = domain.Resources{CPU: cpu, MemoryMB: memMB}
-	all := simProfiles()
-	profiles := map[domain.ProfileID]domain.Profile{
-		"small":  all["small"],
-		"medium": all["medium"],
-		"large":  all["large"],
+	cfg.Repos = []string{"a/repo", "b/repo", "c/repo"}
+	cfg.Scheduler.RepoCaps = map[string]int{"a/repo": slots, "b/repo": slots, "c/repo": slots}
+	return cfg.withScopes(idOffset, "small", "medium", "large")
+}
+
+// withScopes gives every repository a scope of its own, with a set for each profile.
+func (cfg worldConfig) withScopes(idOffset int64, ids ...domain.ProfileID) worldConfig {
+	profiles := map[domain.ProfileID]domain.Profile{}
+	for _, id := range ids {
+		profiles[id] = simProfiles()[id]
 	}
 	cfg.Scheduler.Profiles = profiles
 	cfg.Profiles = sortedProfileIDs(profiles)
-	cfg.Repos = []string{"a/repo", "b/repo", "c/repo"}
-	cfg.Scheduler.RepoCaps = map[string]int{"a/repo": slots, "b/repo": slots, "c/repo": slots}
+	capacity := cfg.Scheduler.LinuxCapacity
 	cfg.Bindings = nil
 	nextID := idOffset
 	for _, repo := range cfg.Repos {
 		for _, pid := range cfg.Profiles {
 			p := profiles[pid]
 			nextID++
-			capForProfile := min(slots, min(cpu/p.Resources.CPU, memMB/p.Resources.MemoryMB))
+			capForProfile := min(capacity.Slots, min(capacity.CPU/p.Resources.CPU, capacity.MemoryMB/p.Resources.MemoryMB))
+			if p.MaxActive > 0 {
+				capForProfile = min(capForProfile, p.MaxActive)
+			}
 			cfg.Bindings = append(cfg.Bindings, app.Binding{
 				StoreKey:       nextID,
 				ScaleSetID:     nextID,
