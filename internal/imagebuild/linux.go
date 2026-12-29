@@ -66,7 +66,9 @@ func (b LinuxBuilder) Build(ctx context.Context, request Request) error {
 		// The finished image keeps what it needs of the Ubuntu image that this build pulls.
 		quiet := b
 		quiet.Out = io.Discard
-		defer func() { _ = quiet.podman(context.WithoutCancel(ctx), "image", "rm", "--ignore", linuxBase) }()
+		defer func() {
+			_ = quiet.podman(context.WithoutCancel(ctx), "image", "rm", "--ignore", "--no-prune", linuxBase)
+		}()
 	}
 	directory, err := os.MkdirTemp("", "fleet-image-build-")
 	if err != nil {

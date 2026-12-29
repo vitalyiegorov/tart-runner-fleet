@@ -40,7 +40,7 @@ func TestSetupAndUninstallReportWhatTheNodeSays(t *testing.T) {
 		}
 	}
 	t.Setenv("TART_HOME", "")
-	if _, err := defaultDependencies().setup(context.Background(), io.Discard, execCommand{}, "v1"); (err != nil) != (os.Geteuid() == 0) {
+	if _, err := defaultDependencies().setup(context.Background(), io.Discard, &fakeUpdateCommand{}, "v1"); (err != nil) != (os.Geteuid() == 0) {
 		t.Error(err)
 	}
 }

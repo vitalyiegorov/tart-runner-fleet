@@ -1017,6 +1017,18 @@ func TestSystemdInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(host.unitsDir, systemdAuthorityUnit)); err != nil {
 		t.Fatalf("the unit of a running daemon was deleted: %v", err)
 	}
+	// An updater that does not stop could write the timer once more.
+	if err := host.Install(context.Background(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	manager.stuck = systemdUpdaterUnit
+	manager.running[systemdUpdaterUnit] = "active"
+	if err := errors.Join(os.WriteFile(filepath.Join(host.unitsDir, systemdUpdaterTimer), nil, 0o600), host.Remove(context.Background())); err == nil || !strings.Contains(err.Error(), systemdUpdaterUnit+" did not stop") {
+		t.Fatalf("a running updater counts as removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(host.unitsDir, systemdUpdaterTimer)); err != nil {
+		t.Fatalf("the timer of a running updater was deleted: %v", err)
+	}
 	manager.stuck = ""
 	// The updater had been at work, and still is.
 	manager.updating = true
@@ -1036,15 +1048,14 @@ func TestSystemdInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	requireCalls(t, systemctlCalls(manager.fakeCommand), []string{
 		"systemctl --user show-environment",
 		"systemctl --user stop " + systemdUpdaterTimer + " " + systemdUpdaterUnit,
-		"systemctl --user disable " + systemdUpdaterTimer,
-		"systemctl --user stop " + systemdUpdaterTimer,
+		"systemctl --user stop " + systemdUpdaterTimer + " " + systemdUpdaterUnit,
 		"systemctl --user show -p ActiveState " + systemdUpdaterTimer,
-		"systemctl --user disable " + systemdUpdaterUnit,
-		"systemctl --user stop " + systemdUpdaterUnit,
 		"systemctl --user show -p ActiveState " + systemdUpdaterUnit,
-		"systemctl --user disable " + systemdAuthorityUnit,
+		"systemctl --user disable " + systemdUpdaterTimer,
+		"systemctl --user disable " + systemdUpdaterUnit,
 		"systemctl --user stop " + systemdAuthorityUnit,
 		"systemctl --user show -p ActiveState " + systemdAuthorityUnit,
+		"systemctl --user disable " + systemdAuthorityUnit,
 		"systemctl --user daemon-reload",
 	})
 	if _, err := os.Stat(filepath.Join(host.stateDir, UpdateJournalFile)); !errors.Is(err, os.ErrNotExist) {

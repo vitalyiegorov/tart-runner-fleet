@@ -76,7 +76,7 @@ func TestSetupInstallsALinuxMachineAndUninstallRemovesIt(t *testing.T) {
 	if len(w.guests) != 1 || w.guests[0].Name != other {
 		t.Errorf("guests %v", w.guests)
 	}
-	for _, want := range []string{"podman rm " + guest, "podman image rm localhost/" + image} {
+	for _, want := range []string{"podman rm " + guest, "podman image rm --no-prune localhost/" + image} {
 		if !slices.Contains(w.calls, want) {
 			t.Errorf("no %q in %q", want, w.calls)
 		}
@@ -231,7 +231,6 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 		host linuxHost
 		want string
 	}{
-		{linuxHost{"systemctl": "!Failed to connect to bus: No medium found"}, "no systemd session (Failed to connect to bus: No medium found); log in as ada itself"},
 		{linuxHost{"loginctl": "Linger=no\n"}, "sudo loginctl enable-linger ada"},
 		{linuxHost{"loginctl": "!"}, "sudo loginctl enable-linger ada"},
 		{linuxHost{"podman info": "!Error: cannot set up namespace"}, "does not work for this account: Error: cannot set up namespace"},
@@ -272,13 +271,15 @@ func TestASessionMustSeeWhatTheServiceSees(t *testing.T) {
 		{"XDG_CONFIG_HOME", "/home/ada/.config/", "", ""},
 		{"XDG_DATA_HOME", "relative", "", ""},
 		{"XDG_DATA_HOME", "/srv/data", "/srv/data", ""},
+		{"XDG_DATA_HOME", "/mnt/My Data", "$'/mnt/My Data'", ""},
 		{"XDG_DATA_HOME", "/srv/data", "", "this session uses /srv/data/tart-runner-fleet and"},
 		{"XDG_CONFIG_HOME", "", "/srv/config", "the services of this account /home/ada/.local/share/tart-runner-fleet and /srv/config/systemd/user"},
 		{"HOME", "/tmp/other", "", "this session uses /tmp/other/"},
-		{"CONTAINER_HOST", "ssh://192.0.2.9", "", "CONTAINER_HOST sends Podman to another machine"},
-		{"CONTAINER_CONNECTION", "", "farm", "CONTAINER_CONNECTION sends Podman to another machine"},
+		{"CONTAINER_HOST", "ssh://192.0.2.9", "", "CONTAINER_HOST gives this account"},
+		{"CONTAINER_CONNECTION", "", "farm", "CONTAINER_CONNECTION gives this account"},
+		{"CONTAINERS_STORAGE_CONF", "/srv/storage.conf", "", "CONTAINERS_STORAGE_CONF gives this account"},
 	} {
-		for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CONTAINER_HOST", "CONTAINER_CONNECTION"} {
+		for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_STORAGE_CONF"} {
 			t.Setenv(name, "")
 		}
 		t.Setenv(tc.name, tc.here)
@@ -293,6 +294,11 @@ func TestASessionMustSeeWhatTheServiceSees(t *testing.T) {
 			t.Errorf("%+v: %v", tc, err)
 		}
 	}
+}
+
+func TestASessionWithoutServicesIsRefused(t *testing.T) {
+	_, err := forLinux(context.Background(), strings.NewReader(""), os.Stderr, linuxHost{"systemctl": "!Failed to connect to bus: No medium found"}, testVersion)
+	mustFail(t, err, "no systemd session (Failed to connect to bus: No medium found); log in as ")
 }
 
 func TestTheRunnerImageIsListedBesideTheContainers(t *testing.T) {

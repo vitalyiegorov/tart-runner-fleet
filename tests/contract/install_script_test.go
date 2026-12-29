@@ -152,6 +152,12 @@ func unpacksAVerifiedReleaseOnce(t *testing.T, h installHost) {
 	if count := strings.Count(string(log), h.platform+".tar.gz"); count != 1 {
 		t.Errorf("the archive was downloaded %d times", count)
 	}
+	sums, _ := os.ReadFile(filepath.Join(release, "SHA256SUMS"))
+	h.write(filepath.Join(release, "SHA256SUMS"), "")
+	if output, err := h.run(); err == nil || !strings.Contains(output, "is damaged") {
+		t.Errorf("an executable without a checksum ran: %v: %s", err, output)
+	}
+	h.write(filepath.Join(release, "SHA256SUMS"), string(sums))
 	h.write(filepath.Join(release, "fleet"), "damaged")
 	if output, err := h.run(); err == nil || !strings.Contains(output, "is damaged") {
 		t.Errorf("%v: %s", err, output)

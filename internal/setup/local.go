@@ -105,8 +105,10 @@ func forLinux(ctx context.Context, in io.Reader, out io.Writer, command autoupda
 	if err != nil {
 		return Setup{}, err
 	}
-	// Without a session there is no answer, which setup and uninstall report themselves.
-	environment, _ := command.Run(ctx, "systemctl", "--user", "show-environment")
+	environment, err := command.Run(ctx, "systemctl", "--user", "show-environment")
+	if err != nil {
+		return Setup{}, fmt.Errorf("this account has no systemd session (%s); log in as %s itself, not with su or sudo", lastLine(environment, err), account.Username)
+	}
 	if err := agree(string(environment)); err != nil {
 		return Setup{}, err
 	}
@@ -218,9 +220,6 @@ func linuxAccount(ctx context.Context, command autoupdate.Command, system, name 
 		return []string{"an x86-64 machine is required; this one is " + system}
 	}
 	var missing []string
-	if output, err := command.Run(ctx, "systemctl", "--user", "show-environment"); err != nil {
-		missing = append(missing, fmt.Sprintf("this account has no systemd session (%s); log in as %s itself, not with su or sudo", lastLine(output, err), name))
-	}
 	if output, err := command.Run(ctx, "loginctl", "show-user", name, "--property=Linger"); err != nil || lastLine(output, nil) != "Linger=yes" {
 		missing = append(missing, "the services of this account end when it logs out; run: sudo loginctl enable-linger "+name)
 	}
@@ -273,12 +272,13 @@ func agree(environment string) error {
 	service := func(name string) string {
 		_, value, _ := strings.Cut("\n"+environment, "\n"+name+"=")
 		value, _, _ = strings.Cut(value, "\n")
-		return value
+		// systemd prints a value with a space as $'a b'.
+		return strings.TrimSuffix(strings.TrimPrefix(value, "$'"), "'")
 	}
 	var wrong []error
-	for _, name := range []string{"CONTAINER_HOST", "CONTAINER_CONNECTION"} {
+	for _, name := range []string{"CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "CONTAINERS_STORAGE_CONF"} {
 		if os.Getenv(name) != "" || service(name) != "" {
-			wrong = append(wrong, fmt.Errorf("%s sends Podman to another machine; unset it here and for the services of this account (systemctl --user unset-environment %s)", name, name))
+			wrong = append(wrong, fmt.Errorf("%s gives this account a second Podman; unset it here and for the services of this account (systemctl --user unset-environment %s)", name, name))
 		}
 	}
 	home := os.Getenv("HOME")

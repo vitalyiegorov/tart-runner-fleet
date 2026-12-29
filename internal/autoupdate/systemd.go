@@ -288,12 +288,10 @@ func (h *SystemdHost) Remove(ctx context.Context) error {
 		return err
 	}
 	// An updater at work can arm the timer once more, and the timer starts an updater at
-	// once. So both stop before either is proven stopped, and the updater is proven last.
+	// once. This ends the updater, so that the next stop is the last.
 	_ = h.systemctl(ctx, "stop", systemdUpdaterTimer, systemdUpdaterUnit)
-	for _, unit := range []string{systemdUpdaterTimer, systemdUpdaterUnit} {
-		if err := h.unload(ctx, unit); err != nil {
-			return err
-		}
+	if err := h.unload(ctx, systemdUpdaterTimer, systemdUpdaterUnit); err != nil {
+		return err
 	}
 	// An updater that was at work may have left its journal, or a new record.
 	if err := removeFiles(installed, filepath.Join(h.stateDir, UpdateJournalFile)); err != nil {
@@ -305,21 +303,28 @@ func (h *SystemdHost) Remove(ctx context.Context) error {
 	return h.systemctl(ctx, "daemon-reload")
 }
 
-// unload stops a unit, proves that it has stopped, and deletes its file. The commands
-// fail for a unit that is not installed, so what counts is the state afterwards, which
-// is `inactive` for a unit systemd does not know. They are two, because `disable --now`
-// does not stop a running unit whose file is gone.
-func (h *SystemdHost) unload(ctx context.Context, unit string) error {
-	_ = h.systemctl(ctx, "disable", unit)
-	_ = h.systemctl(ctx, "stop", unit)
-	state, err := h.command.Run(ctx, "systemctl", "--user", "show", "-p", "ActiveState", unit)
-	if err != nil {
-		return fmt.Errorf("ask systemd about %s: %w", unit, err)
+// unload stops units, proves that all have stopped, and only then deletes their files. The
+// commands fail for a unit that is not installed, so what counts is the state afterwards,
+// which is `inactive` for a unit systemd does not know. They are two, because `disable
+// --now` does not stop a running unit whose file is gone.
+func (h *SystemdHost) unload(ctx context.Context, units ...string) error {
+	_ = h.systemctl(ctx, append([]string{"stop"}, units...)...)
+	for _, unit := range units {
+		state, err := h.command.Run(ctx, "systemctl", "--user", "show", "-p", "ActiveState", unit)
+		if err != nil {
+			return fmt.Errorf("ask systemd about %s: %w", unit, err)
+		}
+		if !namesProperty(string(state), "ActiveState", "inactive") && !namesProperty(string(state), "ActiveState", "failed") {
+			return fmt.Errorf("%s did not stop: %s", unit, strings.TrimSpace(string(state)))
+		}
 	}
-	if !namesProperty(string(state), "ActiveState", "inactive") && !namesProperty(string(state), "ActiveState", "failed") {
-		return fmt.Errorf("%s did not stop: %s", unit, strings.TrimSpace(string(state)))
+	for _, unit := range units {
+		_ = h.systemctl(ctx, "disable", unit)
+		if err := removeFiles(filepath.Join(h.unitsDir, unit)); err != nil {
+			return err
+		}
 	}
-	return removeFiles(filepath.Join(h.unitsDir, unit))
+	return nil
 }
 
 // FinishUpdaterHandoff exists here only to answer the unit the release still

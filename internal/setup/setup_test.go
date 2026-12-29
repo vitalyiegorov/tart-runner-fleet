@@ -213,8 +213,10 @@ func (w *world) Run(_ context.Context, name string, args ...string) ([]byte, err
 		return nil, missingService{}
 	case strings.HasPrefix(call, "systemctl --user restart "), strings.HasPrefix(call, "systemctl --user enable "):
 		w.units[args[len(args)-1]] = true
-	case strings.HasPrefix(call, "systemctl --user disable "):
-		delete(w.units, args[len(args)-1])
+	case strings.HasPrefix(call, "systemctl --user stop "):
+		for _, unit := range args[2:] {
+			delete(w.units, unit)
+		}
 	case strings.HasPrefix(call, "systemctl --user show -p "):
 		if w.units[args[len(args)-1]] {
 			return []byte("ActiveState=active\n"), nil

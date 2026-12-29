@@ -27,7 +27,7 @@ var linux = platform{
 	building: "The runner image comes first: a download of about 500 MB and a few minutes.", imageGB: 10,
 	remove: func(name string) []string {
 		if strings.HasPrefix(name, linuxImage) {
-			return []string{"podman", "image", "rm", imagebuild.LinuxReference(name)}
+			return []string{"podman", "image", "rm", "--no-prune", imagebuild.LinuxReference(name)}
 		}
 		return []string{"podman", "rm", name}
 	},

@@ -33,7 +33,7 @@ echo "$*" >> calls
 [ -e broken ] && { echo "no storage" >&2; exit 125; }
 case "$1 $2" in
 "image exists") [ -e "image-${3##*/}" ] ;;
-"image rm") rm -f "image-${4##*/}" ;;
+"image rm") rm -f "image-${5##*/}" ;;
 "build "*)
 	for context; do case "$context" in BASE=*) touch "image-${context##*/}" ;; esac; done
 	ls "$context" > context; cat "$context/tart-runner-fleet-bootstrap" >> context

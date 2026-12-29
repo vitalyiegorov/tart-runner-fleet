@@ -9,8 +9,9 @@ umask 077
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-# sums checks the lines of a SHA256SUMS on standard input. macOS and Linux each have one of the two.
-sums() { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi >/dev/null; }
+# sums checks the lines of a SHA256SUMS on standard input. shasum comes first, because the
+# sha256sum of macOS accepts a list without a line.
+sums() { if command -v shasum >/dev/null; then shasum -a 256 -c -; else sha256sum -c -; fi >/dev/null; }
 
 # absolute prints the first path, or the second if the first is not absolute.
 absolute() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$2" ;; esac; }
