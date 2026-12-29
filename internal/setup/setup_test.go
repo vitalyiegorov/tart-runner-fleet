@@ -725,6 +725,19 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	}
 }
 
+// Fedora's own images make /home a link.
+func TestSetupRunsBehindALinkedHome(t *testing.T) {
+	w := newWorld(t, "acme", startWord)
+	link := filepath.Join(t.TempDir(), "behind")
+	if err := os.Symlink(filepath.Dir(w.setup.ReleaseDir), link); err != nil {
+		t.Fatal(err)
+	}
+	w.setup.ReleaseDir = filepath.Join(link, testVersion)
+	if err := w.setup.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSetupRefusesAMacThatIsNotReady(t *testing.T) {
 	w := newWorld(t)
 	busy, err := net.Listen("tcp", w.setup.HealthAddress)

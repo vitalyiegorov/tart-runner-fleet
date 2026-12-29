@@ -205,9 +205,6 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	t.Setenv("XDG_DATA_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", "/home/ada/.config")
-	t.Setenv("HOME", "/home/ada")
 	found := servicePodman
 	servicePodman = append(slices.Clone(found), program)
 	t.Cleanup(func() { servicePodman = found })
@@ -238,7 +235,6 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 		{linuxHost{"podman info": "4.8.3 true v2 2 2 [cpu memory]"}, "Podman 4.9 or later is required; this one is 4.8.3"},
 		{linuxHost{"podman info": "3.4.4 true v2 2 2 [cpu memory]"}, "this one is 3.4.4"},
 		{linuxHost{"podman info": "new true v2 2 2 [cpu memory]"}, "does not work for this account: new"},
-		{linuxHost{"systemctl": "XDG_CONFIG_HOME=/srv/config\nHOME=/home/ada\n"}, "XDG_CONFIG_HOME is /home/ada/.config here and /srv/config for the services"},
 		{linuxHost{"podman info": "5.7.0 true v2 2 1 [cpu memory]"}, "--add-subgids"},
 		{linuxHost{"podman info": "5.7.0 true v2 1 2 [cpu memory]"}, "--add-subuids 100000-165535 --add-subgids 100000-165535 ada"},
 		{linuxHost{"podman info": "5.7.0 true v2 2 2 [memory pids]"}, "may not limit the CPU and memory of its containers (cgroup v2, memory pids)"},
@@ -248,14 +244,6 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 			t.Errorf("%v: %q", tc.host, missing)
 		}
 	}
-	t.Setenv("XDG_DATA_HOME", "/srv/data")
-	if missing := ask(linuxHost{"systemctl": "HOME=/home/ada\nXDG_DATA_HOME=/srv/data\nLANG=C\n"}); missing != "" {
-		t.Errorf("a directory both see: %q", missing)
-	}
-	if missing := ask(nil); !strings.Contains(missing, "XDG_DATA_HOME is /srv/data here and /home/ada/.local/share for") {
-		t.Errorf("a directory only this session sees: %q", missing)
-	}
-	t.Setenv("XDG_DATA_HOME", "")
 	servicePodman = found
 	if missing := ask(nil); !strings.Contains(missing, "this one is "+program) {
 		t.Errorf("a Podman the service cannot see: %q", missing)
@@ -266,6 +254,36 @@ func TestALinuxAccountIsToldEverythingItLacks(t *testing.T) {
 	}
 	if missing := linuxAccount(context.Background(), ready, "linux/arm64", "ada"); len(missing) != 1 || !strings.Contains(missing[0], "linux/arm64") {
 		t.Errorf("another architecture: %q", missing)
+	}
+}
+
+// A session and the services that see different places would lose the units or the image,
+// also when uninstall looks for them.
+func TestASessionMustSeeWhatTheServiceSees(t *testing.T) {
+	t.Setenv("HOME", "/home/ada")
+	for _, tc := range []struct{ name, here, there, want string }{
+		{"XDG_CONFIG_HOME", "", "", ""},
+		{"XDG_CONFIG_HOME", "/home/ada/.config", "", ""},
+		{"XDG_DATA_HOME", "/srv/data", "/srv/data", ""},
+		{"XDG_DATA_HOME", "/srv/data", "", "XDG_DATA_HOME is /srv/data here and /home/ada/.local/share for"},
+		{"XDG_CONFIG_HOME", "", "/srv/config", "XDG_CONFIG_HOME is /home/ada/.config here and /srv/config for"},
+		{"CONTAINER_HOST", "ssh://192.0.2.9", "", "CONTAINER_HOST sends Podman to another machine"},
+		{"CONTAINER_CONNECTION", "", "farm", "CONTAINER_CONNECTION sends Podman to another machine"},
+	} {
+		for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CONTAINER_HOST", "CONTAINER_CONNECTION"} {
+			t.Setenv(name, "")
+		}
+		t.Setenv(tc.name, tc.here)
+		host := linuxHost{"systemctl": "LANG=C\nHOME=/home/ada\n"}
+		if tc.there != "" {
+			host["systemctl"] += tc.name + "=" + tc.there + "\n"
+		}
+		_, err := forLinux(context.Background(), strings.NewReader(""), os.Stderr, host, testVersion)
+		if tc.want != "" {
+			mustFail(t, err, tc.want)
+		} else if err != nil {
+			t.Errorf("%+v: %v", tc, err)
+		}
 	}
 }
 
@@ -308,7 +326,7 @@ func TestALinuxSetupUsesTheToolsOfItsHost(t *testing.T) {
 	t.Setenv("WAYLAND_DISPLAY", "")
 	t.Setenv("SSH_CONNECTION", "198.51.100.4 50000 192.0.2.7 22")
 	host := linuxHost{"podman ps": "[]"}
-	s, err := forLinux(strings.NewReader(""), os.Stderr, host, testVersion)
+	s, err := forLinux(context.Background(), strings.NewReader(""), os.Stderr, host, testVersion)
 	if err != nil || len(s.platform.browser) != 0 || !strings.HasSuffix(s.Remote, "@192.0.2.7") {
 		t.Fatalf("browser %v, remote %q, %v", s.platform.browser, s.Remote, err)
 	}
@@ -330,13 +348,9 @@ func TestALinuxSetupUsesTheToolsOfItsHost(t *testing.T) {
 	if _, err := s.Machine(context.Background()); err == nil {
 		t.Error("the disk of a directory that does not exist was measured")
 	}
-	t.Setenv("CONTAINER_HOST", "ssh://build@192.0.2.9/run/podman.sock")
-	_, err = forLinux(strings.NewReader(""), os.Stderr, host, testVersion)
-	mustFail(t, err, "sends Podman to another machine")
-	t.Setenv("CONTAINER_HOST", "")
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	t.Setenv("SSH_CONNECTION", "198.51.100.4 50000 192.0.2.7 2222")
-	s, err = forLinux(strings.NewReader(""), os.Stderr, host, testVersion)
+	s, err = forLinux(context.Background(), strings.NewReader(""), os.Stderr, host, testVersion)
 	if err != nil || !slices.Contains(s.platform.browser, "xdg-open") || !strings.HasPrefix(s.Remote, "-p 2222 ") {
 		t.Errorf("browser %v, remote %q, %v", s.platform.browser, s.Remote, err)
 	}
@@ -344,7 +358,7 @@ func TestALinuxSetupUsesTheToolsOfItsHost(t *testing.T) {
 		t.Error("the platform itself changed")
 	}
 	if os.Geteuid() != 0 && runtime.GOOS == "linux" {
-		if s, err := ForThisHost(strings.NewReader(""), os.Stderr, host, testVersion); err != nil || s.platform.workflow != "linux" {
+		if s, err := ForThisHost(context.Background(), strings.NewReader(""), os.Stderr, host, testVersion); err != nil || s.platform.workflow != "linux" {
 			t.Errorf("this host is %q, %v", s.platform.workflow, err)
 		}
 	}

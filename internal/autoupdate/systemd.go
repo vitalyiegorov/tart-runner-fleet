@@ -284,8 +284,10 @@ func (h *SystemdHost) Remove(ctx context.Context) error {
 	if err := removeFiles(installed); err != nil {
 		return err
 	}
-	// An updater at work can arm the timer once more before it is stopped itself.
-	for _, unit := range []string{systemdUpdaterTimer, systemdUpdaterUnit, systemdUpdaterTimer} {
+	// An updater at work can arm the timer once more, and the timer starts an updater at
+	// once. So both stop before either is proven stopped, and the updater is proven last.
+	_ = h.systemctl(ctx, "stop", systemdUpdaterTimer, systemdUpdaterUnit)
+	for _, unit := range []string{systemdUpdaterTimer, systemdUpdaterUnit} {
 		if err := h.unload(ctx, unit); err != nil {
 			return err
 		}

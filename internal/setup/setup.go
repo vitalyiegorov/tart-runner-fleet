@@ -124,6 +124,9 @@ type Setup struct {
 	Doctor func(context.Context)
 }
 
+// release is where install.sh unpacks this release.
+func (s Setup) release() string { return filepath.Join(s.Layout.Root, "releases", s.Version) }
+
 func (s Setup) say(format string, args ...any) { _, _ = fmt.Fprintf(s.Out, format, args...) }
 
 // uninstall is the command that removes this installation. install.sh and every
@@ -206,7 +209,7 @@ func (s Setup) Run(ctx context.Context) error {
 		return err
 	}
 	s.say("\nStarting the service.\n")
-	if err := host.Install(ctx, autoupdate.Generation{Version: s.Version, Mode: "authority", ReleaseDir: s.ReleaseDir,
+	if err := host.Install(ctx, autoupdate.Generation{Version: s.Version, Mode: "authority", ReleaseDir: s.release(),
 		ConfigPath: s.Layout.ConfigPath, Endpoint: s.Layout.Endpoint()}); err != nil {
 		return fmt.Errorf("the service is not installed yet; run setup again: %w\nIts log: %s", err, s.state(s.platform.log))
 	}
@@ -289,7 +292,9 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error
 	if guestsErr != nil && len(missing) == 0 {
 		missing = append(missing, "the "+s.platform.guest+"s cannot be listed: "+guestsErr.Error())
 	}
-	if s.ReleaseDir != filepath.Join(s.Layout.Root, "releases", s.Version) {
+	// The home directory may be a link, and the release was found behind it.
+	here, _ := os.Stat(s.ReleaseDir)
+	if installed, _ := os.Stat(s.release()); !os.SameFile(here, installed) {
 		missing = append(missing, "run setup from an installed release, which install.sh does; this one is "+s.ReleaseDir)
 	}
 	// Until setup installed a service, a daemon that answers is not its own.

@@ -78,7 +78,7 @@ type dependencies struct {
 	openRetire  func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error)
 	writeConfig func(string, config.Config) error
 	image       imageKind
-	setup       func(io.Writer, autoupdate.Command, string) (setup.Setup, error)
+	setup       func(context.Context, io.Writer, autoupdate.Command, string) (setup.Setup, error)
 	command     autoupdate.Command
 	version     string
 }
@@ -154,8 +154,8 @@ func defaultDependencies() dependencies {
 		},
 		writeConfig: atomicWriteConfig,
 		image:       imageFor(runtime.GOOS),
-		setup: func(out io.Writer, command autoupdate.Command, version string) (setup.Setup, error) {
-			return setup.ForThisHost(os.Stdin, out, command, version)
+		setup: func(ctx context.Context, out io.Writer, command autoupdate.Command, version string) (setup.Setup, error) {
+			return setup.ForThisHost(ctx, os.Stdin, out, command, version)
 		},
 		command: execCommand{},
 		version: defaultVersion,

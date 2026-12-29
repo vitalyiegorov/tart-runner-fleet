@@ -16,7 +16,7 @@ func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 		fmt.Fprintf(stderr, "usage: fleet %s\n", args[0])
 		return exitUsage
 	}
-	node, err := deps.setup(stdout, deps.command, deps.buildVersion())
+	node, err := deps.setup(ctx, stdout, deps.command, deps.buildVersion())
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return exitFailure

@@ -30,7 +30,7 @@ func TestSetupAndUninstallReportWhatTheNodeSays(t *testing.T) {
 		{args: []string{"setup", "--yes"}, code: exitUsage, want: "usage: fleet setup"},
 	} {
 		deps := defaultDependencies()
-		deps.setup = func(out io.Writer, _ autoupdate.Command, _ string) (setup.Setup, error) {
+		deps.setup = func(_ context.Context, out io.Writer, _ autoupdate.Command, _ string) (setup.Setup, error) {
 			return setup.Setup{Layout: hostpaths.Layout{Root: filepath.Join(t.TempDir(), "fleet"), StateDir: filepath.Join(t.TempDir(), "state")}, Out: out,
 				Machine: func(context.Context) (setup.Machine, error) { return setup.Machine{}, errors.New("not measured") }}, tc.err
 		}
@@ -40,7 +40,7 @@ func TestSetupAndUninstallReportWhatTheNodeSays(t *testing.T) {
 		}
 	}
 	t.Setenv("TART_HOME", "")
-	if _, err := defaultDependencies().setup(io.Discard, execCommand{}, "v1"); (err != nil) != (os.Geteuid() == 0) {
+	if _, err := defaultDependencies().setup(context.Background(), io.Discard, execCommand{}, "v1"); (err != nil) != (os.Geteuid() == 0) {
 		t.Error(err)
 	}
 }

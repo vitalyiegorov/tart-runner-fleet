@@ -38,13 +38,13 @@ var (
 
 // ForThisHost is a setup of this machine and this account, from the release this
 // executable belongs to.
-func ForThisHost(in io.Reader, out io.Writer, command autoupdate.Command, version string) (Setup, error) {
+func ForThisHost(ctx context.Context, in io.Reader, out io.Writer, command autoupdate.Command, version string) (Setup, error) {
 	// Before anything is written: root's files would shut this account out for good.
 	if os.Geteuid() == 0 {
 		return Setup{}, errors.New("run this without sudo, as the user whose account will run the jobs")
 	}
 	if runtime.GOOS == "linux" {
-		return forLinux(in, out, command, version)
+		return forLinux(ctx, in, out, command, version)
 	}
 	return forMac(in, out, command, version)
 }
@@ -95,7 +95,7 @@ func forMac(in io.Reader, out io.Writer, command autoupdate.Command, version str
 	return s, nil
 }
 
-func forLinux(in io.Reader, out io.Writer, command autoupdate.Command, version string) (Setup, error) {
+func forLinux(ctx context.Context, in io.Reader, out io.Writer, command autoupdate.Command, version string) (Setup, error) {
 	builder, err := imagebuild.LinuxForThisHost(out)
 	if err != nil {
 		return Setup{}, err
@@ -104,10 +104,10 @@ func forLinux(in io.Reader, out io.Writer, command autoupdate.Command, version s
 	if err != nil {
 		return Setup{}, err
 	}
-	for _, name := range []string{"CONTAINER_HOST", "CONTAINER_CONNECTION"} {
-		if remote := os.Getenv(name); remote != "" {
-			return Setup{}, fmt.Errorf("%s=%q sends Podman to another machine; unset it", name, remote)
-		}
+	// Without a session there is no answer, which setup and uninstall report themselves.
+	environment, _ := command.Run(ctx, "systemctl", "--user", "show-environment")
+	if err := agree(string(environment)); err != nil {
+		return Setup{}, err
 	}
 	s := forEither(in, out, command, version)
 	s.platform, s.ReleaseDir = linux, builder.ReleaseDir
@@ -219,8 +219,6 @@ func linuxAccount(ctx context.Context, command autoupdate.Command, system, name 
 	var missing []string
 	if output, err := command.Run(ctx, "systemctl", "--user", "show-environment"); err != nil {
 		missing = append(missing, fmt.Sprintf("this account has no systemd session (%s); log in as %s itself, not with su or sudo", lastLine(output, err), name))
-	} else {
-		missing = append(missing, unseen(string(output))...)
 	}
 	if output, err := command.Run(ctx, "loginctl", "show-user", name, "--property=Linger"); err != nil || lastLine(output, nil) != "Linger=yes" {
 		missing = append(missing, "the services of this account end when it logs out; run: sudo loginctl enable-linger "+name)
@@ -259,20 +257,28 @@ func linuxAccount(ctx context.Context, command autoupdate.Command, system, name 
 	return missing
 }
 
-// unseen names what this session has set and the service, whose environment is given, has
-// not: systemd would not find the units, or its Podman the image.
-func unseen(environment string) []string {
-	var missing []string
-	for name, usual := range map[string]string{"XDG_DATA_HOME": ".local/share", "XDG_CONFIG_HOME": ".config"} {
-		_, there, _ := strings.Cut("\n"+environment, "\n"+name+"=")
-		there, _, _ = strings.Cut(there, "\n")
-		usual = filepath.Join(os.Getenv("HOME"), usual)
-		here := cmp.Or(os.Getenv(name), usual)
-		if there = cmp.Or(there, usual); here != there {
-			missing = append(missing, fmt.Sprintf("%s is %s here and %s for the services of this account; make them the same, or unset both", name, here, there))
+// agree refuses a session that does not see what the services of this account see, whose
+// environment is given: the units and the image would be in one place and looked for in
+// another.
+func agree(environment string) error {
+	service := func(name string) string {
+		_, value, _ := strings.Cut("\n"+environment, "\n"+name+"=")
+		value, _, _ = strings.Cut(value, "\n")
+		return value
+	}
+	var wrong []error
+	for _, name := range []string{"CONTAINER_HOST", "CONTAINER_CONNECTION"} {
+		if os.Getenv(name) != "" || service(name) != "" {
+			wrong = append(wrong, fmt.Errorf("%s sends Podman to another machine; unset it here and for the services of this account (systemctl --user unset-environment %s)", name, name))
 		}
 	}
-	return missing
+	for name, usual := range map[string]string{"XDG_DATA_HOME": ".local/share", "XDG_CONFIG_HOME": ".config"} {
+		usual = filepath.Join(os.Getenv("HOME"), usual)
+		if here, there := cmp.Or(os.Getenv(name), usual), cmp.Or(service(name), usual); here != there {
+			wrong = append(wrong, fmt.Errorf("%s is %s here and %s for the services of this account; make them the same, or unset both", name, here, there))
+		}
+	}
+	return errors.Join(wrong...)
 }
 
 // lastLine is what a command said last, or why it could not run.
@@ -290,7 +296,7 @@ func containers(ctx context.Context, command autoupdate.Command) ([]executor.Ins
 	if err != nil {
 		return nil, err
 	}
-	output, err := command.Run(ctx, "podman", "images", "--filter", "reference="+imagebuild.LinuxReference(linuxImage)+"-*", "--format", "{{.Repository}}")
+	output, err := command.Run(ctx, "podman", "images", "--filter", "reference="+imagebuild.LinuxReference(linuxImage)+"-*:latest", "--format", "{{.Repository}}")
 	if err != nil {
 		return nil, fmt.Errorf("podman images: %w", err)
 	}
