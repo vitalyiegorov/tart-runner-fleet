@@ -1101,9 +1101,13 @@ func TestSystemdInstallAndRemoveStopAtTheFirstFailure(t *testing.T) {
 			t.Errorf("%s: %v", needle, err)
 		}
 	}
-	for _, name := range []string{InstalledGenerationFile, UpdateJournalFile} {
+	for _, name := range []string{InstalledGenerationFile, UpdateJournalFile, systemdUpdaterTimer} {
 		host, _, _ := systemdNewNode(t)
-		if err := os.MkdirAll(filepath.Join(host.stateDir, name, "in the way"), 0o700); err != nil {
+		directory := host.stateDir
+		if name == systemdUpdaterTimer {
+			directory = host.unitsDir
+		}
+		if err := os.MkdirAll(filepath.Join(directory, name, "in the way"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), name) {

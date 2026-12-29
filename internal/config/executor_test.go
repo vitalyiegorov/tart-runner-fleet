@@ -207,3 +207,19 @@ func TestEmulatorSlotsPolicyPublishesCapabilityWithoutHostPath(t *testing.T) {
 		t.Fatal("policy published a host path")
 	}
 }
+
+// The size of the largest guest decides whether `fleet doctor` asks for protection from
+// the kernel's memory killer (ADR 0104).
+func TestTheLargestLinuxProfileBoundsAGuest(t *testing.T) {
+	cfg := Config{}
+	if largest := cfg.LargestLinuxProfileMiB(); largest != 0 {
+		t.Errorf("a node without Linux profiles has a guest of %d MiB", largest)
+	}
+	for _, memory := range []int{4096, 8192, 2048} {
+		cfg.Linux.Profiles = append(cfg.Linux.Profiles, Default().Linux.Profiles[0])
+		cfg.Linux.Profiles[len(cfg.Linux.Profiles)-1].Resources.MemoryMiB = memory
+	}
+	if largest := cfg.LargestLinuxProfileMiB(); largest != 8192 {
+		t.Errorf("the largest guest has %d MiB", largest)
+	}
+}

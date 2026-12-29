@@ -31,6 +31,7 @@ func newPodmanWorld(t *testing.T) *podmanWorld {
 cd "$(dirname "$0")" || exit 125
 echo "$*" >> calls
 [ -e broken ] && { echo "no storage" >&2; exit 125; }
+[ -e "broken-${3##*@}" ] && { echo "no storage" >&2; exit 125; }
 case "$1 $2" in
 "image exists") [ -e "image-${3##*/}" ] ;;
 "image rm") rm -f "image-${5##*/}" ;;
@@ -101,6 +102,7 @@ func TestLinuxBuildStopsAtTheFirstFailure(t *testing.T) {
 		"name":           {func(_ *podmanWorld, r *Request) { r.Name = "trf-mine" }, "belong to the fleet"},
 		"helper":         {func(w *podmanWorld, _ *Request) { w.write(linuxHelperAsset, "changed") }, "installed release"},
 		"podman":         {func(w *podmanWorld, _ *Request) { w.write("broken", "") }, "ask Podman for localhost/linux-runner-base"},
+		"base":           {func(w *podmanWorld, _ *Request) { w.write("broken-"+linuxBase[strings.Index(linuxBase, "@")+1:], "") }, "ask Podman for docker.io/library/ubuntu"},
 		"no podman":      {func(w *podmanWorld, _ *Request) { w.builder.Podman = "/absent" }, "ask Podman"},
 		"build":          {func(w *podmanWorld, _ *Request) { w.write("fails", "") }, "Nothing was named localhost/linux-runner-base"},
 		"temporary":      {func(*podmanWorld, *Request) { t.Setenv("TMPDIR", "/absent") }, "/absent"},
