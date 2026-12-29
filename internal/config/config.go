@@ -212,6 +212,10 @@ type Executor struct {
 	// HoldCommand keeps a created container alive and idle so the JIT bootstrap
 	// can be executed inside it. Empty means the adapter's default.
 	HoldCommand []string
+	// YieldMemory accepts the kernel's own order when the whole machine runs out of
+	// memory: it may end a job before another program. Without it the node is to protect
+	// its jobs (ADR 0104), which takes root.
+	YieldMemory bool
 }
 
 type MacOSAdmissionPolicy string
@@ -662,6 +666,7 @@ type wireExecutor struct {
 	KVMProfiles      []string        `json:"kvmProfiles,omitempty"`
 	EmulatorSlotsDir string          `json:"emulatorSlotsDir,omitempty"`
 	HoldCommand      []string        `json:"holdCommand,omitempty"`
+	YieldMemory      bool            `json:"yieldMemory,omitempty"`
 }
 
 type wireConfig struct {
@@ -1000,8 +1005,8 @@ func Encode(w io.Writer, cfg Config) error {
 	if cfg.Executor.Backend != ExecutorNone {
 		wire.Executor = &wireExecutor{Backend: cfg.Executor.Backend, Image: cfg.Executor.Image,
 			Binary: cfg.Executor.Binary, KVMProfiles: append([]string(nil), cfg.Executor.KVMProfiles...),
-			EmulatorSlotsDir: cfg.Executor.EmulatorSlotsDir,
-			HoldCommand:      append([]string(nil), cfg.Executor.HoldCommand...)}
+			EmulatorSlotsDir: cfg.Executor.EmulatorSlotsDir, YieldMemory: cfg.Executor.YieldMemory,
+			HoldCommand: append([]string(nil), cfg.Executor.HoldCommand...)}
 	}
 	wire.MacOSBurst.Enabled = cfg.MacOS.Enabled
 	if cfg.MacOS.AdmissionPolicy == MacOSAdmissionExclusive {
@@ -1253,7 +1258,7 @@ func decodeExecutor(w *wireExecutor) Executor {
 	if w == nil {
 		return Executor{}
 	}
-	return Executor{Backend: w.Backend, Image: w.Image, Binary: w.Binary, EmulatorSlotsDir: w.EmulatorSlotsDir,
+	return Executor{Backend: w.Backend, Image: w.Image, Binary: w.Binary, EmulatorSlotsDir: w.EmulatorSlotsDir, YieldMemory: w.YieldMemory,
 		KVMProfiles: append([]string(nil), w.KVMProfiles...),
 		HoldCommand: append([]string(nil), w.HoldCommand...)}
 }
@@ -1612,7 +1617,7 @@ func (c Config) budgetedProfiles() []Profile {
 func (c Config) validateExecutor() error {
 	if c.Executor.Backend == ExecutorNone {
 		if c.Executor.Image != "" || c.Executor.Binary != "" ||
-			len(c.Executor.KVMProfiles) > 0 || len(c.Executor.HoldCommand) > 0 || c.Executor.EmulatorSlotsDir != "" {
+			len(c.Executor.KVMProfiles) > 0 || len(c.Executor.HoldCommand) > 0 || c.Executor.EmulatorSlotsDir != "" || c.Executor.YieldMemory {
 			return errors.New("executor settings require an executor backend")
 		}
 		return nil

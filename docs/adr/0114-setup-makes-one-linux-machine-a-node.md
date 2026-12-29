@@ -43,6 +43,13 @@ a unit has stopped before it deletes the file.
 checks for x86-64, systemd, lingering, and a rootless Podman that can limit CPU and memory. The
 service's own `PATH` decides whether Podman is found.
 
+**Its jobs yield memory to everything else.** ADR 0104 ranks jobs above the owner's other programs
+when the whole machine runs out of memory. That takes root and drop-ins for the whole machine, and it
+was asked for on nodes that also run large databases. The containers' memory limits together leave
+the system its share, so on a machine that only runs jobs the question does not come up, and on
+somebody's workstation ending the job first is right. Setup therefore writes `executor.yieldMemory`,
+and `fleet doctor` asks nothing. The key is new; a node without it is judged as before.
+
 **A machine without a screen.** The page that creates the App listens on loopback. When the
 operator came over ssh, setup prints the tunnel that brings it to their browser.
 

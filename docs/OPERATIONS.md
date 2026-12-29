@@ -118,7 +118,10 @@ from the host's current RAM and swap each time status is published. The row
 fails while the value is weaker than the target or is -1000, and then names
 the exact command for the node; it also fails when the value or the target
 cannot be read. On macOS or a node with no backend it
-reads `not applicable`.
+reads `not applicable`. A node with `"yieldMemory": true` under `executor` accepts the
+kernel's own order, in which a job may be ended before another program, and asks for no
+protection: the row then reads `needs 1000 or lower`. `fleet setup` writes that, because the
+protection takes root and changes the whole machine. Remove the key to be asked for it.
 
 The unit is the one the daemon runs under: `tart-runner-fleet-authority.service`,
 `-canary.service` or `-shadow.service`, or `tart-runner-fleet.service` in

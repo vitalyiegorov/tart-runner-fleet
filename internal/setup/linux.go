@@ -62,7 +62,7 @@ func linuxConfig(s size, r record) map[string]any {
 	}
 	return map[string]any{
 		"guestArch": "amd64", "linuxProfiles": profiles, "baseVm": r.own(linuxImage), "baseImageRunnerVersion": r.ImageRunner,
-		"executor":   map[string]any{"backend": config.ExecutorPodman, "image": imagebuild.LinuxReference(r.own(linuxImage))},
+		"executor":   map[string]any{"backend": config.ExecutorPodman, "image": imagebuild.LinuxReference(r.own(linuxImage)), "yieldMemory": true},
 		"macosBurst": map[string]any{"enabled": false},
 	}
 }

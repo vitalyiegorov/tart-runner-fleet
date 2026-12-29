@@ -1251,6 +1251,9 @@ func oomProtection(goos string, cfg config.Config, mode string, read func(string
 		metric.GuestOOMScoreAdj, metric.Measured = podman.ParseOOMScoreAdj(raw)
 	}
 	metric.Target = func() (int, bool) {
+		if cfg.Executor.YieldMemory {
+			return 1000, true // the most the kernel gives a process, so every value will do
+		}
 		meminfo, err := read("/proc/meminfo")
 		if err != nil {
 			return 0, false

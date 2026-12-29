@@ -209,6 +209,7 @@ the two stages of the bring-up.
 | `binary` | Optional. Empty resolves `podman` through `PATH`, which is what a distribution package installs. |
 | `kvmProfiles` | The profile IDs whose containers get `--device /dev/kvm`. Per ADR 0034 this is the Android emulator profile and nothing else; a profile named here that the node does not declare is a refused configuration. |
 | `emulatorSlotsDir` | Optional dedicated absolute host directory, mounted writable at `/var/lib/mobile-ci/emulator-slots` only for `kvmProfiles`. Requires at least one KVM profile; leave unset to disable. See provisioning below. |
+| `yieldMemory` | Optional. `true` accepts that the kernel may end a job before another program when the whole machine runs out of memory. Without it, `fleet doctor` asks for the root step of [ADR 0104](docs/adr/0104-linux-guests-rank-below-root-services-for-the-oom-killer.md). |
 | `holdCommand` | Optional. What keeps a created container alive and idle until the JIT bootstrap runs inside it; the default is `sleep infinity`. |
 
 For a host-wide Android emulator cap, provision a dedicated directory before

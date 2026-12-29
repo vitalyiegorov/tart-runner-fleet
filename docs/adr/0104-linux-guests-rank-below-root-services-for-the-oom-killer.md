@@ -8,6 +8,8 @@ Extends [ADR 0103](0103-admission-keeps-a-swap-reserve.md) decision 4: job steps
 still run at the daemon's own `oom_score_adj`, and this ADR lowers that value
 with root-level setup the owner applies by hand on each Linux node. The fleet
 stays rootless (ADR 0034).
+Decision 7 does not apply to a node whose configuration says `executor.yieldMemory`
+([ADR 0114](0114-setup-makes-one-linux-machine-a-node.md)).
 
 ## Context
 

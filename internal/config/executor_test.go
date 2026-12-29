@@ -172,6 +172,26 @@ func TestEmulatorSlotsRoundTripAndValidation(t *testing.T) {
 	}
 }
 
+func TestYieldMemoryRoundTripsAndNeedsABackend(t *testing.T) {
+	cfg := podmanNode()
+	var encoded bytes.Buffer
+	if err := Encode(&encoded, cfg); err != nil || strings.Contains(encoded.String(), "yieldMemory") {
+		t.Fatalf("a node that does not yield says so: %v", err)
+	}
+	cfg.Executor.YieldMemory = true
+	encoded.Reset()
+	if err := Encode(&encoded, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if decoded, err := Decode(&encoded); err != nil || !decoded.Executor.YieldMemory {
+		t.Fatalf("yieldMemory did not round trip: %#v, %v", decoded.Executor, err)
+	}
+	cfg.Executor = Executor{YieldMemory: true}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("yieldMemory without an executor was accepted")
+	}
+}
+
 func TestEmulatorSlotsPolicyPublishesCapabilityWithoutHostPath(t *testing.T) {
 	cfg := podmanNode()
 	cfg.Executor.EmulatorSlotsDir = "/private/operator/emulator-slots"

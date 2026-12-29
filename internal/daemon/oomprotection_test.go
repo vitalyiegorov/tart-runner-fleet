@@ -69,6 +69,17 @@ func TestOOMProtectionSizesTheTargetFromTheLargestProfile(t *testing.T) {
 	}
 }
 
+// A node whose configuration lets the kernel end a job first asks for no protection, and
+// still refuses the value that would exempt a job from its own memory limit (ADR 0114).
+func TestOOMProtectionAsksNothingOfANodeThatYieldsMemory(t *testing.T) {
+	cfg := podmanNode()
+	cfg.Executor.YieldMemory = true
+	got := oomProtection("linux", cfg, "authority", host("200\n", ""))
+	if required, sized := got.Target(); !sized || got.GuestOOMScoreAdj != 200 || required < got.GuestOOMScoreAdj {
+		t.Fatalf("target %d sized=%v for a guest at %d", required, sized, got.GuestOOMScoreAdj)
+	}
+}
+
 // An adjustment or a target the daemon cannot read is unknown, never 0.
 func TestOOMProtectionNeverInventsAValue(t *testing.T) {
 	for name, read := range map[string]func(string) ([]byte, error){
