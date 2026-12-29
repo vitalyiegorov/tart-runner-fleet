@@ -19,7 +19,7 @@ func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]o
 	}
 	rows, err := s.dbQuery(ctx, "jobs.failed", `SELECT d.owner||'/'||d.repository,d.workflow_run_id,d.display_name,
 			COALESCE(NULLIF(d.result,''),'unknown'),d.runner_name,COALESCE(i.drain_phase,0),COALESCE(o.drained,0),
-			MAX(d.updated_at,COALESCE(i.updated_at,0)) AS ended
+			d.runner_name<>'' AND i.id IS NULL,MAX(d.updated_at,COALESCE(i.updated_at,0)) AS ended
 		FROM runner_demands d LEFT JOIN instances i ON i.id=d.runner_name
 		LEFT JOIN (SELECT resource_id,MAX(created_at) AS drained FROM operations WHERE kind=? GROUP BY resource_id) o
 			ON o.resource_id=i.id
@@ -40,7 +40,7 @@ func (s *Store) FailedJobs(ctx context.Context, since time.Time, limit int) ([]o
 	for rows.Next() {
 		var job operations.FailedJob
 		if err := rows.Scan(&job.Repo, &job.RunID, &job.Name, &job.Result, &job.InstanceID, &job.DrainPhase,
-			(*nanosTime)(&job.DrainedAt), (*nanosTime)(&job.EndedAt)); err != nil {
+			(*nanosTime)(&job.DrainedAt), &job.Elsewhere, (*nanosTime)(&job.EndedAt)); err != nil {
 			return nil, fmt.Errorf("scan failed job: %w", err)
 		}
 		jobs = append(jobs, job)

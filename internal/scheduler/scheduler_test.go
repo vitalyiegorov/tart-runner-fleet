@@ -141,6 +141,21 @@ func TestStalledAssignedRunnerIsRecoveredAfterDeadline(t *testing.T) {
 	}
 }
 
+// Another node may run the job a guest here was started for (ADR 0115). The spare
+// guest stays a minute for the next job of its set, not the whole deadline.
+func TestAGuestWhoseJobRunsElsewhereIsSpare(t *testing.T) {
+	spare := domain.Instance{ID: "spare", Repo: "a/repo", Platform: domain.PlatformLinux, Profile: "medium", Route: "tiered",
+		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, State: domain.InstanceAssigned,
+		Power: domain.InstancePowerRunning, JobElsewhere: true}
+	for age, drained := range map[time.Duration]bool{59 * time.Second: false, time.Minute: true} {
+		spare.AssignedSince = testNow.Add(-age)
+		plan := PlanTick(input(nil, []domain.Instance{spare}, State{}))
+		if (len(drainedIDs(plan)) == 1) != drained {
+			t.Fatalf("after %s: %#v", age, plan.Operations)
+		}
+	}
+}
+
 // The tripwire counterpart: an assignment younger than the deadline, an
 // assignment whose job actually started (state Running is only reached via a
 // JobStarted event), and an assignment with no known entry time (AssignedSince

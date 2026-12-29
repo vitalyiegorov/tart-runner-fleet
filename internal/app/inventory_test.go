@@ -36,6 +36,8 @@ type fakeRecoveryObserver struct {
 	err          error
 	jobActive    bool
 	jobActiveErr error
+	elsewhere    bool
+	elsewhereErr error
 }
 
 func (f fakeRecoveryObserver) ConfirmDeletion(context.Context, string) (operations.DeletionConfirmation, error) {
@@ -44,6 +46,10 @@ func (f fakeRecoveryObserver) ConfirmDeletion(context.Context, string) (operatio
 
 func (f fakeRecoveryObserver) JobActive(context.Context, operations.Instance) (bool, error) {
 	return f.jobActive, f.jobActiveErr
+}
+
+func (f fakeRecoveryObserver) JobElsewhere(context.Context, operations.Instance) (bool, error) {
+	return f.elsewhere, f.elsewhereErr
 }
 
 func inventoryInstance(state operations.State) operations.Instance {
@@ -199,6 +205,29 @@ func TestProductionInventoryObservesLingeringRunnerEvidence(t *testing.T) {
 					got.JobInactive, got.JobStarted, entered, test.wantJobInactive, test.wantJobStarted)
 			}
 		})
+	}
+}
+
+func TestProductionInventoryObservesAJobThatRunsElsewhere(t *testing.T) {
+	now := time.Now().UTC()
+	for name, test := range map[string]struct {
+		recovery RecoveryObserver
+		power    domain.InstancePower
+		want     bool
+	}{
+		"another runner started it": {fakeRecoveryObserver{elsewhere: true}, domain.InstancePowerRunning, true},
+		"it still waits":            {fakeRecoveryObserver{}, domain.InstancePowerRunning, false},
+		"unreadable demand":         {fakeRecoveryObserver{elsewhere: true, elsewhereErr: errors.New("uncertain")}, domain.InstancePowerRunning, false},
+		"stopped guest":             {fakeRecoveryObserver{elsewhere: true}, domain.InstancePowerStopped, false},
+		"no recovery observer":      {nil, domain.InstancePowerRunning, false},
+	} {
+		inventory := ProductionInventory{Store: fakeInstances{values: []operations.Instance{inventoryInstance(operations.StateAssigned)}},
+			Executor: fakeTart{values: []executor.Instance{{Name: "trf-small-1", Power: test.power}}}, Host: fakeHost{healthySnapshot(now)},
+			Recovery: test.recovery, RecoveryConfirmationMaxAge: time.Minute, Capacity: domain.Resources{CPU: 8, MemoryMB: 16384, Slots: 4}}
+		instances, _ := inventory.Observe(context.Background())
+		if !instances.Usable() || len(instances.Value) != 1 || instances.Value[0].JobElsewhere != test.want {
+			t.Errorf("%s: %+v", name, instances)
+		}
 	}
 }
 

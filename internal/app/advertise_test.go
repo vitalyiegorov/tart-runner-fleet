@@ -125,6 +125,21 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	if len(rows) != 1 || rows[0].Held != 2 {
 		t.Fatalf("stale statistics leave the local count (one queued, one live): %+v", rows)
 	}
+	// A job that another node runs is held here until it ends, and it waits for no
+	// guest, so the free slot stays offered (ADR 0115). One on a live guest of this
+	// node is that guest's.
+	store.records = []operations.DemandRecord{{Status: operations.DemandJobStarted, RunnerName: "trf-elsewhere"},
+		{Status: operations.DemandJobStarted, RunnerName: live.ID}, {Status: operations.DemandJobStarted},
+		{Status: operations.DemandJobAvailable}}
+	rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil)
+	if len(rows) != 1 || rows[0].Held != 2 || rows[0].Placed != 2 {
+		t.Fatalf("a job that another node runs is held here: %+v", rows)
+	}
+	store.records, store.err = nil, errors.New("demand down")
+	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
+		t.Fatalf("unreadable demand is unknown, not zero: %+v", rows)
+	}
+	store.err = nil
 	missing := DemandCoordinator{Store: statisticsNotFoundStore{store}, Now: coordinator.Now}
 	if rows = missing.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 1 || rows[0].Held != 1 {
 		t.Fatalf("absent statistics leave the live instance: %+v", rows)

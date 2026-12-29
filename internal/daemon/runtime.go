@@ -2080,6 +2080,8 @@ type restQueueIngester struct {
 	previous      *githubscaleset.Snapshot
 	next          time.Time
 	reporter      *failureReporter
+	// zeroSince dates each audited set's unbroken run of zero assignments.
+	zeroSince map[int64]time.Time
 }
 
 type queueObserver interface {
@@ -2267,6 +2269,14 @@ func (r *restQueueIngester) auditFreshness(now time.Time) func(time.Time) bool {
 	return func(at time.Time) bool { return !at.IsZero() && !at.After(now) && now.Sub(at) <= maxAge }
 }
 
+// takeBack is how long GitHub leaves a job with the runner it handed it to when
+// that runner died. The set reads zero assigned jobs meanwhile, though GitHub is
+// about to hand the job out again (measured, ADR 0115).
+const takeBack = 5 * time.Minute
+
+// auditedAssignments reads the audit. A zero counts only once it has stood longer
+// than takeBack, so that no recovery cancels a job GitHub is taking back; until
+// then the reading is as unknown as a stale one.
 func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssignment {
 	if r.health == nil {
 		return nil
@@ -2277,9 +2287,20 @@ func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssi
 		return nil
 	}
 	var rows []app.ScaleSetAssignment
+	zeroSince := make(map[int64]time.Time, len(snapshot.AuditedScaleSets))
 	for _, row := range snapshot.AuditedScaleSets {
-		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, ObservedAt: row.ObservedAt, Fresh: fresh(row.ObservedAt)})
+		id, usable := int64(row.ScaleSetID), fresh(row.ObservedAt)
+		if row.Assigned == 0 {
+			since, standing := r.zeroSince[id]
+			if !standing {
+				since = row.ObservedAt
+			}
+			zeroSince[id] = since
+			usable = usable && row.ObservedAt.Sub(since) > takeBack
+		}
+		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: id, Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, ObservedAt: row.ObservedAt, Fresh: usable})
 	}
+	r.zeroSince = zeroSince
 	return rows
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,9 +36,9 @@ type ScaleSetHeadroom struct {
 	// never an offer: NodeFit is the whole residual, and offering it on every set
 	// is the over-offer ADR 0076 removed.
 	NodeFit int
-	// Placed is the part of Held that already has a guest on this node. Held
-	// beyond it is work waiting for one, which is what the standing offer of
-	// one (issue #422) may never exceed.
+	// Placed is the part of Held that already has a guest, on this node or on
+	// another one that helps (ADR 0115). Held beyond it is work waiting for one,
+	// which is what the standing offer of one (issue #422) may never exceed.
 	Placed int
 	// Gated is the node's own guardrails refusing admission for host pressure
 	// (hostHealthy is false): memory, swap, CPU, disk or inode. An update drain
@@ -274,7 +275,10 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 		if err != nil {
 			continue
 		}
-		placed := 0
+		placed, err := c.startedElsewhere(ctx, binding, in.Instances.Value)
+		if err != nil {
+			continue
+		}
 		for _, instance := range in.Instances.Value {
 			if instance.HoldsAssignment() && instance.Profile == binding.Profile.ID && binding.accepts(instance.Repo) {
 				placed++
@@ -312,6 +316,24 @@ func (c DemandCoordinator) scaleSetHeadroom(ctx context.Context, bindings []Bind
 		sized = append(sized, row)
 	}
 	return sized
+}
+
+// startedElsewhere counts the set's jobs that run on guests of other nodes. This
+// node holds them until they end, so GitHub counts them against its offer
+// (ADR 0115).
+func (c DemandCoordinator) startedElsewhere(ctx context.Context, binding Binding, instances []domain.Instance) (int, error) {
+	records, err := c.Store.ActiveDemands(ctx, binding.durableKey())
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, record := range records {
+		here := func(instance domain.Instance) bool { return instance.ID == record.RunnerName }
+		if record.Status == operations.DemandJobStarted && record.RunnerName != "" && !slices.ContainsFunc(instances, here) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // brokerHeld is GitHub's own count of the work it has placed on this set and

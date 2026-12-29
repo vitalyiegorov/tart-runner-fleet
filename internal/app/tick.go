@@ -355,7 +355,8 @@ func stallHoldFacts(now time.Time, assignedTimeout time.Duration, plan scheduler
 		if !operation.StalledAssignment {
 			continue
 		}
-		if instance, known := byID[operation.Instance]; known {
+		// A spare guest waited for a job that another runner started, not in vain.
+		if instance, known := byID[operation.Instance]; known && !instance.JobElsewhere {
 			facts.Stalled = append(facts.Stalled, domain.StalledAssignment{Instance: operation.Instance,
 				Demand: instance.Demand, Taken: instance.OccupiedSince, At: instance.AssignedSince.Add(assignedTimeout)})
 		}

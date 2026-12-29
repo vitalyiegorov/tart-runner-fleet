@@ -64,6 +64,10 @@ func TestStallHoldFactsComeFromThePlan(t *testing.T) {
 		At: taken.Add(time.Minute + 15*time.Minute)}) {
 		t.Fatalf("facts = %+v", facts)
 	}
+	instances[0].JobElsewhere = true
+	if spare := stallHoldFacts(now, 15*time.Minute, plan, instances); len(spare.Stalled) != 0 {
+		t.Fatalf("a guest whose job another runner started is no stall: %+v", spare)
+	}
 	idle := append(instances, domain.Instance{ID: "aborted", State: domain.InstanceRunning, Power: domain.InstancePowerRunning, JobInactive: true},
 		domain.Instance{ID: "unread", State: domain.InstanceRunning, Power: domain.InstancePowerUnknown},
 		domain.Instance{ID: "lookup failed", State: domain.InstanceRunning, Power: domain.InstancePowerRunning})

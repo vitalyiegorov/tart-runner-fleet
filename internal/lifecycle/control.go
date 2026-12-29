@@ -109,6 +109,13 @@ func (r ControlRouter) JobActive(ctx context.Context, instance operations.Instan
 	return err == nil && record.Status == operations.DemandJobStarted, err
 }
 
+// JobElsewhere reports whether another runner started the demand this instance
+// was spawned for: a sibling, or a guest of another node (ADR 0115).
+func (r ControlRouter) JobElsewhere(ctx context.Context, instance operations.Instance) (bool, error) {
+	record, err := r.spawningDemand(ctx, instance)
+	return err == nil && record.RunnerName != "" && record.RunnerName != instance.ID, err
+}
+
 // StartUnattributed reports whether the spawning demand is executing (exactly
 // JobStarted) with no runner name recorded: a start RunnerBusy cannot see and
 // cannot rule out as this runner's. A start named for any runner, or a demand

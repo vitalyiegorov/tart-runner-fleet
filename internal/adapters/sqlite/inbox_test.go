@@ -907,12 +907,8 @@ func TestProjectDemandEventUsesDurableRecordAndUniqueOwnedInstance(t *testing.T)
 		if _, err := namedStore.ApplyDemandBatch(ctx, 7, 1, []operations.DemandEvent{named}); err != nil {
 			t.Fatal(err)
 		}
-		err := namedStore.ProjectDemandEvent(ctx, 7, named)
-		if kind == operations.DemandJobStarted && !errors.Is(err, operations.ErrUncertain) {
-			t.Fatalf("named active demand without VM error = %v", err)
-		}
-		if kind == operations.DemandJobCompleted && err != nil {
-			t.Fatalf("named completion after VM deletion = %v", err)
+		if err := namedStore.ProjectDemandEvent(ctx, 7, named); err != nil {
+			t.Fatalf("%s on a runner that was never here = %v", kind, err)
 		}
 	}
 	// A named runner whose request no instance incarnates is the sibling handoff

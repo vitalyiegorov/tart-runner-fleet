@@ -24,5 +24,7 @@ type FailedJob struct {
 	InstanceID string
 	DrainPhase int
 	DrainedAt  time.Time
-	EndedAt    time.Time
+	// Elsewhere reports a runner that never had a guest on this node.
+	Elsewhere bool
+	EndedAt   time.Time
 }

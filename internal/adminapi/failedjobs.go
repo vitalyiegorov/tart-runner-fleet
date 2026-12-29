@@ -41,6 +41,9 @@ type FailedJob struct {
 	Drain string `json:"drain,omitempty"`
 	// DrainedAt is when that drain began.
 	DrainedAt time.Time `json:"drainedAt,omitzero"`
+	// Elsewhere reports that the runner is another node's, which ran a job that
+	// waited here (ADR 0115). Such a job may still be running.
+	Elsewhere bool `json:"elsewhere,omitempty"`
 }
 
 // FailedJobs reads the jobs that ended without success in the last window.

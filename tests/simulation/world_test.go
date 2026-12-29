@@ -645,6 +645,11 @@ func (r simRecovery) JobActive(ctx context.Context, instance operations.Instance
 	return record.Status == operations.DemandJobStarted, nil
 }
 
+func (r simRecovery) JobElsewhere(ctx context.Context, instance operations.Instance) (bool, error) {
+	record, err := r.world.store.DemandRecord(ctx, r.world.storeKeyFor(instance), instance.Demand.JobID)
+	return err == nil && record.RunnerName != "" && record.RunnerName != instance.ID, err
+}
+
 // simGuestProbe is the node's guest-liveness probe. It answers from the
 // simulator's own physics rather than from anything the fleet has learned,
 // because the discrimination under test IS the classification: a dead guest
