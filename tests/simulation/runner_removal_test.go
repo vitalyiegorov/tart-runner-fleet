@@ -300,15 +300,14 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	t.Helper()
 	w := &removalWorld{random: rand.New(rand.NewPCG(seed, 115)), faults: true, names: map[string]int64{}, configured: map[int64]bool{}, nextID: 100, set: 7,
 		power: domain.InstancePowerStopped}
-	helps := int64(0)
+	helps, job := int64(0), operations.PreassignedRequestIDFloor|int64(seed+1)
 	if seed%2 == 1 {
-		w.set, helps = helpedSet, helpedSet
+		w.set, helps, job = helpedSet, helpedSet, int64(seed+1)
 	}
 	set, err := githubscaleset.NewScaleSet(githubscaleset.ScaleSetConfig{Messages: w, JIT: w, Runners: w, ScaleSetID: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := operations.PreassignedRequestIDFloor | int64(seed+1)
 	id := fmt.Sprintf("trf-small-%d", seed)
 	if err := store.CreateInstance(context.Background(), operations.Instance{ID: id, Repo: "owner/repo", Platform: domain.PlatformLinux,
 		Profile: "small", Route: "linux-small", Resources: domain.Resources{CPU: 1, MemoryMB: 2048, Slots: 1},

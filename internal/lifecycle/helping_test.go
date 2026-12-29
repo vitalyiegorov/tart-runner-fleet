@@ -81,11 +81,11 @@ func TestGitHubDecidesWhenAHelpingGuestEnds(t *testing.T) {
 	}
 }
 
-func TestAHelpingGuestThatMovedIsAskedAgainAndAnUnreadableStoreIsAnError(t *testing.T) {
+func TestAHelpingGuestThatMovedIsAskedAgainAndOnlyAFailedWriteIsAnError(t *testing.T) {
 	broken := errors.New("disk")
 	for name, test := range map[string]struct{ list, drain, want error }{
 		"moved meanwhile": {drain: operations.ErrConflict},
-		"cannot list":     {list: broken, want: broken},
+		"cannot list":     {list: broken, drain: broken},
 		"cannot drain":    {drain: broken, want: broken},
 	} {
 		t.Run(name, func(t *testing.T) {

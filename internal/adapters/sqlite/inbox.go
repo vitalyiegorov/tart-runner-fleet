@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -429,6 +430,8 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 	if err != nil {
 		return err
 	}
+	// No event here is about the job of a helping guest, whatever its number.
+	instances = slices.DeleteFunc(instances, func(guest operations.Instance) bool { return guest.HelpsSet != 0 })
 	var instance operations.Instance
 	if record.RunnerName != "" {
 		for _, candidate := range instances {

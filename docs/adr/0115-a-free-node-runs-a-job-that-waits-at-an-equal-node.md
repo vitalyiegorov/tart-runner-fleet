@@ -111,6 +111,7 @@ This node hears nothing about its job, and has no row for it. So nothing here is
 - The inventory does not ask its usual questions about the job, which also cost a lookup per guest and tick. So no rule for a stalled,
   lingering or inactive guest applies, and it is no stall evidence. The rules for a stopped or dead guest and the occupancy budget do.
 - Inside a drain, an unreadable start of its own job does not block: the removal that follows is the check.
+- An event of this node's own sets never moves such a guest, even if the numbers of the two jobs are equal.
 - It takes no slot of this node's own set, in the offer and in the count of guests per set. It does count as a live guest, so an update
   and a session yield wait for it.
 

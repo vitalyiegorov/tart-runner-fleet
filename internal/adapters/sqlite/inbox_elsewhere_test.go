@@ -168,3 +168,38 @@ func TestADeadRunnerIsNotDrainedWhenItsGuestCannotBeRead(t *testing.T) {
 		t.Fatalf("an unreadable guest counts as gone: %v", err)
 	}
 }
+
+// A helping guest runs a job of another node's set. If that job's number is also
+// one of a job here, the job here still ends and moves only guests of its own set.
+func TestNoEventHereMovesAHelpingGuest(t *testing.T) {
+	store, ctx := testStore(t), context.Background()
+	helper, own := runnerDemandInstance("trf-helper", 92), runnerDemandInstance("trf-own", 93)
+	helper.HelpsSet = 12
+	for _, guest := range []operations.Instance{helper, own} {
+		if err := store.CreateInstance(ctx, guest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := named(operations.DemandJobStarted, 92, own.ID, "")
+	canceled := demandEvent(operations.DemandJobCompleted, 94)
+	deliverHere(t, store, 1, demandEvent(operations.DemandJobAvailable, 93), started, canceled)
+	if err := store.ProjectDemandEvent(ctx, elsewhereSet, started); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Instance(ctx, own.ID); err != nil || got.Demand.JobID != 92 {
+		t.Fatalf("own guest stands for job %d, %v", got.Demand.JobID, err)
+	}
+	other := runnerDemandInstance("trf-helper-2", 94)
+	other.HelpsSet = 12
+	if err := store.CreateInstance(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ProjectDemandEvent(ctx, elsewhereSet, canceled); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []operations.Instance{helper, other} {
+		if got, err := store.Instance(ctx, want.ID); err != nil || got.Demand != want.Demand || got.State != operations.StateRunning {
+			t.Fatalf("%s: job %d, %s, %v", want.ID, got.Demand.JobID, got.State, err)
+		}
+	}
+}

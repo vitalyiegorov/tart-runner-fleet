@@ -37,7 +37,7 @@ type HelpingGuests struct {
 func (h HelpingGuests) End(ctx context.Context, now time.Time) error {
 	guests, err := h.Store.LiveInstances(ctx)
 	if err != nil {
-		return err
+		return nil //nolint:nilerr // the inventory reads the same rows next, and blocks the plan
 	}
 	for _, guest := range guests {
 		waits := guest.State == operations.StateAssigned
