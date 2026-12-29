@@ -50,6 +50,7 @@ type runtimeStore interface {
 	operations.DeadLetterStore
 	operations.StalledOperationStore
 	guestTrafficStore
+	failedJobsStore
 	Close() error
 }
 
@@ -810,6 +811,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 		Authority: opts.Mode == reconcile.Authority, Now: d.now,
 		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}}
 	adminConfig.Traffic = guestTrafficReader{Store: store}
+	adminConfig.FailedJobs = failedJobsReader{Store: store}
 	adminServer, _ := telemetry.NewServer(health, adminConfig)
 	adminListener, err := d.adminListen(opts.AdminSocket)
 	if err != nil {

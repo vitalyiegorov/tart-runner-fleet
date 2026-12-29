@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
 // GitHub occasionally emits lifecycle messages for a job already assigned to
@@ -19,7 +20,7 @@ import (
 // int64 space for deterministic local identities derived from the immutable
 // workflow job identity. GitHub-generated request IDs in this namespace fail
 // closed instead of silently taking the preassigned registration path.
-const preassignedRequestIDFloor int64 = 1 << 62
+const preassignedRequestIDFloor = operations.PreassignedRequestIDFloor
 
 func IsPreassignedRequestID(id int64) bool { return id >= preassignedRequestIDFloor }
 

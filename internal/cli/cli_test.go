@@ -36,6 +36,11 @@ type fakeClient struct {
 	discharged                    *adminapi.DischargeRequest
 	traffic                       adminapi.TrafficEnvelope
 	trafficWindow                 *time.Duration
+	failedJobs                    adminapi.FailedJobsEnvelope
+}
+
+func (f fakeClient) FailedJobs(context.Context, time.Duration) (adminapi.FailedJobsEnvelope, error) {
+	return f.failedJobs, f.err
 }
 
 func (f fakeClient) Traffic(_ context.Context, window time.Duration) (adminapi.TrafficEnvelope, error) {

@@ -261,6 +261,37 @@ change it yourself. Jobs GitHub already bound to this node do not move to a sibl
 when it holds (ADR 0047). Once the cause is gone and a job runs here, a captured job
 that is still queued needs the owner's approval to cancel and re-run.
 
+## Find lost jobs
+
+```sh
+"$FLEET" lost-jobs --endpoint "$ENDPOINT" --since 336h                # the last 14 days
+"$FLEET" lost-jobs --endpoint "$ENDPOINT" --since 336h --output json | \
+  jq '{truncated, unchecked, fleetCaused: [.jobs[] | select(.fleetCaused)]}'  # only the fleet's
+```
+
+No job was lost because of the fleet only if `fleetCaused` is empty, `unchecked` is 0 and
+`truncated` is false.
+
+It lists the jobs that GitHub gave up on because it stopped hearing from their runner
+([ADR 0113](adr/0113-github-says-which-jobs-were-lost.md)). It reads the App key, so run it as
+the user the fleet runs as. `--config` names the configuration if it is not
+`state/fleet.json`.
+
+| cause | meaning |
+|---|---|
+| `stopped_recovery` | the VM was no longer running |
+| `guest_unresponsive` | the guest stopped answering |
+| `runner_silent` | the VM was still running: its guest froze, or the network was down |
+| `occupancy_budget` | the job ran past its profile's time limit; not the fleet's fault |
+| any other drain phase | the node ended the runner itself, because it looked idle or stuck |
+| `never_started` | no runner took the job for 24 hours, and GitHub cancelled it |
+
+Exit `4` means that GitHub or the daemon could not be asked, never that nothing was
+lost. The report says how many failed jobs it could not check. The result `unknown`
+means that GitHub never told this node how the job ended. For a `canceled` job, open
+the run first: a cleanup step that outlasts GitHub's time limit for a cancelled job
+looks the same as a silent runner.
+
 ## Analyze CI traffic
 
 To answer "which repo or workflow pulled the most bytes in the last 24 hours",

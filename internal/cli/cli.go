@@ -58,6 +58,7 @@ type apiClient interface {
 	Metrics(context.Context) (string, error)
 	Discharge(context.Context, adminapi.DischargeRequest) (adminapi.DischargeResult, error)
 	Traffic(context.Context, time.Duration) (adminapi.TrafficEnvelope, error)
+	FailedJobs(context.Context, time.Duration) (adminapi.FailedJobsEnvelope, error)
 }
 
 type dependencies struct {
@@ -68,6 +69,7 @@ type dependencies struct {
 	openProvision            func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error)
 	openReconcilingProvision func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error)
 	openAudit                func(githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error)
+	openRunReader            func(githubscaleset.GitHubAppAdminConfig) (runReader, error)
 	// openRecreate is the only port in this surface that can delete a GitHub
 	// object. It is separate from openProvision so `provision` holds a client
 	// that cannot delete a scale set at all (ADR 0056).
@@ -142,6 +144,9 @@ func defaultDependencies() dependencies {
 		openAudit: func(cfg githubscaleset.GitHubAppAdminConfig) (scalesetaudit.Client, error) {
 			return githubscaleset.NewAuditor(cfg)
 		},
+		openRunReader: func(cfg githubscaleset.GitHubAppAdminConfig) (runReader, error) {
+			return githubscaleset.NewRunReader(cfg)
+		},
 		openRecreate: func(cfg githubscaleset.GitHubAppAdminConfig) (provision.Recreater, error) {
 			return githubscaleset.NewRecreater(cfg)
 		},
@@ -212,6 +217,8 @@ func executeWith(ctx context.Context, args []string, stdout, stderr io.Writer, d
 		return runRemote(ctx, args[0], appendConnectionArgs(connectionArgs, args[1:]), stdout, stderr, deps)
 	case "traffic":
 		return runTraffic(ctx, connectionArgs, args[1:], stdout, stderr, deps)
+	case "lost-jobs":
+		return runLostJobs(ctx, connectionArgs, args[1:], stdout, stderr, deps)
 	case "status", "queues", "instances", "observations", "health", "doctor", "metrics":
 		return runRemote(ctx, args[0], appendConnectionArgs(connectionArgs, args[1:]), stdout, stderr, deps)
 	default:
@@ -1624,6 +1631,9 @@ READ-ONLY COMMANDS (observe/shadow safe)
     Bytes each repository's workflow moved per profile, from each eligible guest's own
     interface counters read at the end of its job (ADR 0080). Includes LAN
     cache traffic; subtract the cache gate's bytes for the WAN share.
+  fleet lost-jobs [--since 336h] [--config path] [--output table|json]
+    Jobs that GitHub gave up on because their runner went silent, why, and
+    whether the fleet is to blame. Asks GitHub about each failed job (ADR 0113).
   fleet config validate [--mode observe|shadow|canary|authority] <path>...
     More than one path additionally checks the cross-node rules of ADR 0034:
     guest-capability parity behind a shared label, and one owner per scale set.

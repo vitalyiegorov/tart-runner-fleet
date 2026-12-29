@@ -20,6 +20,7 @@ GitHub, shell, and SQL passthroughs do not exist.
 | `doctor` | Deterministic API, liveness, readiness, queue SLO, empty exits, image signals, occupancy, reservation, drain progress, guest liveness, runner version, image tools (ADR 0079), parked scale sets, session yield, membership (ADR 0063), policy declaration, and metrics checks |
 | `metrics` | Raw Prometheus exposition |
 | `traffic [--since 24h]` | Bytes each repository's workflow moved per profile, from each podman guest's own interface counters read at the end of its job, or, on Tart, from the host's counters for the guest's virtual NIC (unsampled guests have no row); per-job rows in `--output json` (ADR 0080) |
+| `lost-jobs [--since 336h] [--config PATH]` | The jobs that GitHub gave up on because it stopped hearing from their runner, why, and whether the fleet is to blame. Reads the App key and asks GitHub about each failed job's run; needs `github.scopes` in the configuration (ADR 0113) |
 | `config validate PATH...` | Decode and validate one configuration without starting the daemon; with more than one path, additionally check the cross-node rules |
 | `config policy PATH...` | Print the load-bearing policy one node runs with; with more than one path, the keys on which they disagree |
 | `image build` | Build the macOS base image from pinned downloads and check it in a clone; an operator command that asks the daemon nothing ([`BASE_IMAGE.md`](BASE_IMAGE.md), ADR 0109) |

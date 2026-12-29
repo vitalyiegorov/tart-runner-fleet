@@ -128,6 +128,20 @@ type TrafficReader interface {
 }
 
 func trafficHandler(health *Health, reader TrafficReader) http.HandlerFunc {
+	return windowHandler(health, "traffic_unavailable", func(ctx context.Context, since, now time.Time) (any, error) {
+		jobs, truncated, err := reader.GuestTraffic(ctx, since)
+		if jobs == nil {
+			jobs = []adminapi.TrafficJob{}
+		}
+		return adminapi.TrafficEnvelope{APIVersion: adminapi.APIVersion, Kind: adminapi.TrafficKind, GeneratedAt: now,
+			Data: adminapi.Traffic{Since: since, Truncated: truncated, Totals: adminapi.SummarizeTraffic(jobs), Jobs: jobs}}, err
+	})
+}
+
+// windowHandler serves a report over the last sinceSeconds. A store that cannot be
+// read is a 503 with the given code, never an empty report.
+func windowHandler(health *Health, unavailable string,
+	report func(ctx context.Context, since, now time.Time) (any, error)) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
 			response.Header().Set("Allow", http.MethodGet)
@@ -138,26 +152,18 @@ func trafficHandler(health *Health, reader TrafficReader) http.HandlerFunc {
 		// overflows int64 nanoseconds past ~9.2e9 and would wrap into a window
 		// that passes a Duration comparison.
 		seconds, err := strconv.ParseInt(request.URL.Query().Get("sinceSeconds"), 10, 64)
-		if err != nil || seconds <= 0 || seconds > int64(adminapi.MaxTrafficWindow/time.Second) {
+		if err != nil || seconds <= 0 || seconds > int64(adminapi.MaxReportWindow/time.Second) {
 			http.Error(response, "invalid_window", http.StatusBadRequest)
 			return
 		}
-		window := time.Duration(seconds) * time.Second
 		now := health.clock.Now().UTC()
-		since := now.Add(-window)
-		jobs, truncated, err := reader.GuestTraffic(request.Context(), since)
+		body, err := report(request.Context(), now.Add(-time.Duration(seconds)*time.Second), now)
 		if err != nil {
-			// An unreadable store is not a node that moved no bytes.
-			http.Error(response, "traffic_unavailable", http.StatusServiceUnavailable)
+			http.Error(response, unavailable, http.StatusServiceUnavailable)
 			return
-		}
-		if jobs == nil {
-			jobs = []adminapi.TrafficJob{}
 		}
 		response.Header().Set("Content-Type", "application/json; charset=utf-8")
 		response.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(response).Encode(adminapi.TrafficEnvelope{APIVersion: adminapi.APIVersion,
-			Kind: adminapi.TrafficKind, GeneratedAt: now, Data: adminapi.Traffic{Since: since, Truncated: truncated,
-				Totals: adminapi.SummarizeTraffic(jobs), Jobs: jobs}})
+		_ = json.NewEncoder(response).Encode(body)
 	}
 }
