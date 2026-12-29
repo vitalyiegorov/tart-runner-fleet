@@ -323,6 +323,12 @@ func (w *world) pendingEvents(binding int) []operations.DemandEvent {
 		if job.binding != binding {
 			continue
 		}
+		if job.takenFrom != "" {
+			// One message carries both, and the client hands them over by kind.
+			gone := w.demandEvent(job, operations.DemandJobCompleted)
+			gone.RunnerName, gone.Result, job.takenFrom = job.takenFrom, "canceled", ""
+			events = append(events, w.demandEvent(job, operations.DemandJobAvailable), gone)
+		}
 		for _, kind := range demandEventProgression(job) {
 			if job.announced[kind] {
 				continue
@@ -511,6 +517,7 @@ func convertEvents(events []operations.DemandEvent) []githubscaleset.JobEvent {
 // documented at-least-once answer -- the message is redelivered -- but a durable
 // refusal of well-formed evidence is a defect the simulation must surface.
 func (w *world) noteIngestFailure(err error) {
+	w.refusedBatches++
 	if errors.Is(err, operations.ErrUncertain) || errors.Is(err, operations.ErrConflict) {
 		return
 	}

@@ -4,6 +4,7 @@
 
 Accepted for implementation, #520; no operational promotion. Amends ADR 0098's
 operator-only remedy. ADR 0034's independent node boundary remains intact.
+Amended by ADR 0115: an `assigned=0` counts once it has stood for more than five minutes.
 
 ## Decision and evidence
 

@@ -5,13 +5,14 @@
 Accepted, 2026-12-29. Issue [#535](https://github.com/vitalyiegorov/tart-runner-fleet/issues/535).
 It replaces the decision of 2026-12-10 on that issue, "bound jobs wait for their node".
 
-It ships in steps, and only the first is in the code so far:
+It ships in steps, and the first two are in the code so far:
 
 1. **A runner is ended by GitHub's ID**, for every guest.
-2. The owner's side, and the end of a helping guest.
-3. Peers, and the start of a helping guest. Merged once every node runs steps 1 and 2, because the updater
+2. The owner's side: a node accepts that another one runs its job.
+3. The end of a helping guest.
+4. Peers, and the start of a helping guest. Merged once every node runs steps 1 to 3, because the updater
    rolls back by itself and the release it returns to must be able to end a helping guest.
-4. After a week of data, delete session adoption (ADR 0063, never built) and the idle bid (ADR 0082).
+5. After a week of data, delete session adoption (ADR 0063, never built) and the idle bid (ADR 0082).
 
 ## Context
 
@@ -75,12 +76,12 @@ The ID is a column of its own, not a field of the scheduling metadata. Plans com
 that does not know the field would refuse every plan that touches such a guest after a rollback. An older release ignores
 the column. It cannot leave a wrong ID behind for the next upgrade, because an update waits until no guest is left.
 
-### Peers (step 3)
+### Peers (step 4)
 
 For each of its bindings a node knows the sets of the same scope whose labels, without the set's own name, equal its own.
 The parked-set audit already lists them.
 
-### When a node helps (step 3)
+### When a node helps (step 4)
 
 Only while the node's admission is open and its refusal episode is over (ADR 0096), the planner's plan contains no operation, and no
 own job younger than the reservation age lacks room. Older own jobs are protected by the reservation, backfill and handoff
@@ -96,7 +97,7 @@ The peer's counters decide; the job only shows age and labels. Counters are read
 candidate exists. Candidates live in memory, never in the demand tables, and a peer never joins the bindings, so queue
 numbers, SLO, trickle, offers and sweeps do not see them.
 
-### The helping guest (steps 2 and 3)
+### The helping guest (steps 3 and 4)
 
 An ordinary instance of the ordinary profile. Its row names the peer set. That set is part of its spawn identity, and this
 node's own set salts its name, so neither repeats across peers or nodes. It has no demand row. One predicate, "serves this
@@ -118,14 +119,15 @@ next job (5) or is removed at the first question.
 1. `JobStarted` naming a runner that has no instance row here, live or deleted, is accepted. Today it costs the session.
 2. A guest of the owner whose job another runner started or completed is surplus: the existing stalled-assignment drain takes
    it after 60 s instead of 15 minutes, and it is no stall evidence. The removal by ID protects it if GitHub gave it another job.
-3. When GitHub took a job back from a dead runner (7), the job waits again, with its runner fields cleared. The dead runner's own guest
-   drains on the removal by ID. After a real cancel by a user the REST absence expiry retires the row; until then it
+3. When GitHub took a job back from a dead runner (7), the job waits again, with its runner fields cleared. If the dead runner was a
+   guest here, it drains as a stalled assignment, which only the removal by ID decides. Until now such a job counted as canceled, and
+   nothing started it again. After a real cancel by a user the REST absence expiry retires the row; until then it
    can cost a surplus guest.
 4. Jobs that run elsewhere stay in `Held` while their row says started, also after the statistics are 2 minutes old. Otherwise an
    owner with room would offer no free slot.
 5. `lost-jobs` reads "not ended yet" from GitHub as running, for a runner that has no instance here.
 6. Orphan requeue (ADR 0099) waits until `assigned=0` has stood longer than the 5 minutes of (7), so it never cancels a job that
-   GitHub is taking back.
+   GitHub is taking back. Until then the zero counts as unknown, like a stale reading.
 
 ### What stays the same
 

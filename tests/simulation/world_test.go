@@ -927,6 +927,11 @@ type world struct {
 	known map[string]finding
 	// checkers are the property oracles evaluated after every tick.
 	checkers []checker
+	// elsewhere is what other nodes do to this node's jobs between two ticks; nil
+	// is a node that nobody helps. refusedBatches counts broker messages the fleet
+	// answered with an error, each of which costs production a session.
+	elsewhere      func()
+	refusedBatches int
 }
 
 type jobStatus string
@@ -984,7 +989,10 @@ type simJob struct {
 	// emptyExits is how many more runners this job will waste before GitHub hands
 	// it to one, and exitedEmpty how many it has (issue #493).
 	emptyExits, exitedEmpty int
-	lastEmptyExit           time.Time
+	// takenFrom is the dead runner GitHub has just taken this job back from and
+	// not yet reported (ADR 0115).
+	takenFrom     string
+	lastEmptyExit time.Time
 }
 
 // simMessage is one scale-set message in flight.
@@ -1158,6 +1166,9 @@ func (w *world) run() []finding {
 		w.now = simEpoch.Add(time.Duration(w.tick) * simTick)
 		w.applyTraceEvents()
 		w.advancePhysics()
+		if w.elsewhere != nil {
+			w.elsewhere()
+		}
 		w.restartSequence()
 		w.produceMessages()
 		w.deliverMessages()

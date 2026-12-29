@@ -37,6 +37,8 @@ monitoring, while the operator commands default to the Unix socket.
   arrived), `instance` (absent for a job that
   waited 24 hours without a runner) and `drain` and
   `drainedAt`, the drain phase that ended the runner and when it began.
+  `elsewhere` is true if the runner never was on this node: another one ran the job
+  (ADR 0115), and it may still be running.
 
 All other methods return 405 and all unknown paths return 404. Responses are
 `Cache-Control: no-store`. Status includes an `ETag` backed by a monotonic

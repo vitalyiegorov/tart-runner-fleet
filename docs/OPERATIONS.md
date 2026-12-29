@@ -3146,6 +3146,8 @@ next launch.
 while keeping the row passing. The REST job must exceed the queue SLO (normally
 ten minutes), all matching local and sibling sets in the scope must have fresh
 completed-audit readings with `assigned=0`, and no local demand may name the job.
+A zero counts once it has stood for more than five minutes: that long GitHub leaves a
+job with a runner that died, and the set reads zero meanwhile (ADR 0115).
 The audit uses the same freshness budget as foreign selectors (twice the larger
 of audit and REST poll intervals); idle broker message counters are not used.
 Missing or stale audit evidence cannot establish a candidate.
@@ -3202,7 +3204,7 @@ inventory, configured scopes and the existing fresh scale-set audit. The node at
 k × cooldown, so an offline/off lowest owner cannot veto recovery forever.
 Threshold is never smaller than the queue SLO and must cover the audit interval.
 Recovery requires assigned=0 audits within twice the REST interval or after the
-job crossed the threshold. Every queued/waiting job must also exceed the threshold.
+job crossed the threshold, and a zero that has stood for more than five minutes. Every queued/waiting job must also exceed the threshold.
 Observe and act share durable claims and per-run cooldown. Held and excluded outcomes do not consume the rolling budget. Observe assessments also consume this budget. A run can
 have at most two successful or uncertain mutations in the local lifetime ledger;
 reserved and cancelled_not_rerun consume this budget. Doctor reports gave_up
