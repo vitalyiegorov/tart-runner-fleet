@@ -1815,9 +1815,19 @@ retry, and it does not release the instance's vector on its own.
 
 ### Diagnosing an unavailable GitHub observation
 
-`scheduler ready FAIL: critical_observation_unavailable` names how many
-observations are unavailable but not why. Every ingest observation carries a
-bounded, credential-free reason in `detail`:
+`fleet status` and `fleet doctor` say in one line why a node takes no work. When it
+is not ready, the line counts the observations that failed for the same reason:
+
+```
+blocked: 18 x GitHub session unavailable: session_create_failed cause=dns (critical_observation_unavailable)
+```
+
+A tick that is blocked without an error is also logged once a minute, as
+`scheduler plan blocked` with the same reason.
+
+Every ingest observation carries that bounded, credential-free reason in `detail`.
+When GitHub gave no answer at all, `cause=` follows it, with the vocabulary of the
+`binding ingest failure` log line:
 
 ```sh
 fleet status --endpoint "unix://$ROOT/state/fleetd.sock" --output json |

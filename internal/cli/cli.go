@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -1187,6 +1188,56 @@ func renderVector(cpu, memoryMiB, slots int) string {
 	return fmt.Sprintf("%d cpu / %d MiB / %d slots", cpu, memoryMiB, slots)
 }
 
+// readyDetail says in one line why a node is not ready. The readiness reasons name
+// only the symptom, such as critical_observation_stale. The observations carry the
+// cause, and an operator who does not know that spends the outage looking for it
+// (issue #160). Observations that failed alike are counted together, because an
+// outage fails every GitHub session at once.
+func readyDetail(status adminapi.Status) string {
+	reasons := joinReasons(status.Ready)
+	if status.Ready.OK {
+		return reasons
+	}
+	counts := map[string]int{}
+	// An observation that stopped being renewed keeps its last answer, "fresh". Its
+	// age is what gives it away.
+	var oldest adminapi.Observation
+	for _, observation := range status.Observations {
+		if observation.Freshness == "fresh" {
+			if observation.AgeSeconds > oldest.AgeSeconds {
+				oldest = observation
+			}
+			continue
+		}
+		name := observation.Name
+		if strings.HasPrefix(name, "github-rest-") {
+			name = "GitHub queue"
+		} else if strings.HasPrefix(name, "github-") {
+			name = "GitHub session"
+		}
+		cause := name + " " + observation.Freshness
+		if observation.Detail != "" {
+			cause += ": " + observation.Detail
+		}
+		counts[cause]++
+	}
+	if slices.Contains(status.Ready.Reasons, "critical_observation_expired") && oldest.Name != "" {
+		counts[oldest.Name+" last renewed "+formatAge(oldest.AgeSeconds)+" ago"]++
+	}
+	if len(counts) == 0 {
+		return reasons
+	}
+	causes := make([]string, 0, len(counts))
+	for cause, count := range counts {
+		if count > 1 {
+			cause = fmt.Sprintf("%d x %s", count, cause)
+		}
+		causes = append(causes, cause)
+	}
+	slices.Sort(causes)
+	return strings.Join(causes, "; ") + " (" + reasons + ")"
+}
+
 // admissionDetail says whether this node is taking work, and how close it is to
 // stopping.
 //
@@ -1296,7 +1347,7 @@ func runDoctor(ctx context.Context, client apiClient, output string, stdout, std
 	checks := []doctorCheck{
 		{Name: "admin API", OK: status.APIVersion == adminapi.APIVersion, Detail: status.APIVersion},
 		{Name: "daemon live", OK: status.Data.Live.OK, Detail: joinReasons(status.Data.Live)},
-		{Name: "scheduler ready", OK: status.Data.Ready.OK, Detail: joinReasons(status.Data.Ready)},
+		{Name: "scheduler ready", OK: status.Data.Ready.OK, Detail: readyDetail(status.Data)},
 		// The admission check precedes the queue SLO deliberately: a node refusing
 		// every job is the CAUSE of a breached queue, and on 2026-08-25 the mac
 		// studio starved the fleet for two and a half hours while doctor reported

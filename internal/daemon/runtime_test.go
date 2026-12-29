@@ -1324,8 +1324,18 @@ func TestEngineTickerRecordsBlockedAsStale(t *testing.T) {
 	stale := staleInventory{now: now}
 	engine := app.Engine{Store: store, Inventory: stale, Config: app.BuildSchedulerConfig(config.Default()), ControllerID: "c", Mode: reconcile.Observe, Now: func() time.Time { return now }}
 	health, _ := telemetry.NewHealth(wallClock{}, telemetry.HealthConfig{CriticalObservations: []string{"operations", "scheduler"}})
-	if err := (engineTicker{engine: engine, health: health, operationCounts: func(context.Context) (int, int, error) { return 2, 1, nil }}).Tick(context.Background()); err != nil {
-		t.Fatal(err)
+	var logged bytes.Buffer
+	ticker := engineTicker{engine: engine, health: health, reporter: newFailureReporter(&logged, func() time.Time { return now }),
+		operationCounts: func(context.Context) (int, int, error) { return 2, 1, nil }}
+	for range 2 {
+		if err := ticker.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Issue #160: the node was not ready for 40 minutes and its log said nothing.
+	// The line comes once a minute, not once a tick.
+	if got := logged.String(); strings.Count(got, `msg="scheduler plan blocked" status=blocked_observation reason="host stale: stale"`) != 1 {
+		t.Fatalf("log = %q, want the blocked plan and its reason once", got)
 	}
 	if health.Snapshot().Observations["scheduler"].Freshness != telemetry.ObservationStale ||
 		health.Snapshot().Observations["operations"].Freshness != telemetry.ObservationFresh ||

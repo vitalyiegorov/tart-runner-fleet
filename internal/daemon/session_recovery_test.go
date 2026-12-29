@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -296,6 +298,18 @@ func TestBoundIngesterPublishesClosedVocabularyPerBinding(t *testing.T) {
 	}
 	if observations["github-2"].Freshness != telemetry.ObservationFresh || observations["github-2"].Detail != "" {
 		t.Fatalf("healthy binding disturbed by another scope: %+v", observations["github-2"])
+	}
+	// A failure GitHub never answered carries its cause: a lost connection and a
+	// refused credential need different people (issues #160 and #503).
+	unresolved := newRecoveryHarness(t, &wedgedSessionSource{err: &net.DNSError{Err: "no such host", Name: "api.github.com"}},
+		githubscaleset.SessionRecoveryPolicy{MaxConsecutiveFailures: 5, FailureWindow: 5 * time.Minute})
+	unresolved.openErr = func(int32) error { return errors.New("no such host") }
+	failing.source = unresolved.source
+	if _, err := failing.IngestChanged(ctx); err == nil {
+		t.Fatal("an unresolved name reported a successful ingest")
+	}
+	if detail := health.Snapshot().Observations["github-1"].Detail; !strings.HasSuffix(detail, "_failed cause=dns") {
+		t.Fatalf("detail = %q, want the failure and its cause", detail)
 	}
 }
 

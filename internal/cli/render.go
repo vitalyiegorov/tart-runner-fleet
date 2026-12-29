@@ -55,7 +55,7 @@ func renderStatus(output io.Writer, status adminapi.StatusEnvelope) {
 		fmt.Fprintf(output, "policy %s\n", shortDigest(policy.Digest))
 	}
 	if !status.Data.Ready.OK {
-		fmt.Fprintf(output, "blocked: %s\n", joinReasons(status.Data.Ready))
+		fmt.Fprintf(output, "blocked: %s\n", readyDetail(status.Data))
 		// A node that is ticking but not admitting is not a broken node, and ADR
 		// 0052 makes the difference load-bearing: this is the state in which a
 		// release may still be installed. Saying it here keeps an operator from
@@ -63,6 +63,9 @@ func renderStatus(output io.Writer, status adminapi.StatusEnvelope) {
 		if status.Data.EffectiveHealthy().OK {
 			fmt.Fprintln(output, "healthy: the daemon is ticking and its store is writable; it is not admitting work")
 		}
+	}
+	if admission := status.Data.EffectiveAdmissionCheck(); !admission.OK {
+		fmt.Fprintln(output, admissionDetail(status.Data, admission))
 	}
 	if !queueSLO.OK {
 		fmt.Fprintf(output, "queue SLO: %s\n", joinReasons(queueSLO))
