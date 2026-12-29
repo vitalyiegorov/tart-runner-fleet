@@ -270,7 +270,8 @@ that is still queued needs the owner's approval to cancel and re-run.
 ```
 
 No job was lost because of the fleet only if `fleetCaused` is empty, `unchecked` is 0 and
-`truncated` is false.
+`truncated` is false. On a busy node, run it every day with `--since 25h`: it covers the
+newest 1,500 failed jobs, and cannot check a run that was deleted from GitHub.
 
 It lists the jobs that GitHub gave up on because it stopped hearing from their runner
 ([ADR 0113](adr/0113-github-says-which-jobs-were-lost.md)). It reads the App key, so run it as
@@ -281,16 +282,15 @@ the user the fleet runs as. `--config` names the configuration if it is not
 |---|---|
 | `stopped_recovery` | the VM was no longer running |
 | `guest_unresponsive` | the guest stopped answering |
-| `runner_silent` | the VM was still running: its guest froze, or the network was down |
+| `runner_silent` | the VM was still running: its guest froze, the network was down, or the Mac slept |
+| `canceled` | the job was cancelled, usually by force, and the node had not ended its runner before. It is not counted against the fleet, but a frozen guest looks the same: open the run if you are looking for one |
 | `occupancy_budget` | the job ran past its profile's time limit; not the fleet's fault |
 | any other drain phase | the node ended the runner itself, because it looked idle or stuck |
-| `never_started` | no runner took the job for 24 hours, and GitHub cancelled it |
+| `never_started` | no runner took this job, or another job of the same run without a runner, for 24 hours, and GitHub cancelled it |
 
 Exit `4` means that GitHub or the daemon could not be asked, never that nothing was
 lost. The report says how many failed jobs it could not check. The result `unknown`
-means that GitHub never told this node how the job ended. For a `canceled` job, open
-the run first: a cleanup step that outlasts GitHub's time limit for a cancelled job
-looks the same as a silent runner.
+means that GitHub never told this node how the job ended.
 
 ## Analyze CI traffic
 

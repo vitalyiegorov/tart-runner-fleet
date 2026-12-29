@@ -2,10 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/lifecycle"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
@@ -49,16 +51,10 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		at.Add(-4*time.Second).UnixNano(), at.UnixNano()); err != nil {
 		t.Fatal(err)
 	}
-	for _, drained := range []time.Time{at.Add(-time.Minute), at} {
-		if _, err := store.db.Exec(`INSERT INTO transition_history(instance_id,from_state,to_state,version,created_at)
-			VALUES('trf-a',?,?,?,?)`, operations.StateRunning, operations.StateDraining, drained.Unix(), drained.UnixNano()); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if _, err := store.db.Exec(`UPDATE runner_demands SET expired_at=updated_at WHERE display_name='given to this node, then silence'`); err != nil {
 		t.Fatal(err)
 	}
-	for runner, phase := range map[string]int{"trf-a": operations.DrainPhaseStoppedRecovery, "trf-b": operations.DrainPhaseEvent,
+	for runner, phase := range map[string]int{"trf-b": operations.DrainPhaseEvent,
 		"trf-d": 0, "trf-e": 0} {
 		state := operations.StateDraining
 		if runner == "trf-d" {
@@ -67,6 +63,22 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		seedInstanceRow(t, store, runner, state, at, domain.DemandKey{}, "")
 		if _, err := store.db.Exec(`UPDATE instances SET drain_phase=? WHERE id=?`, phase, runner); err != nil {
 			t.Fatal(err)
+		}
+	}
+	// The scheduler drained trf-a for the second time; the first attempt was aborted.
+	running := operations.Instance{ID: "trf-a", State: operations.StateRunning, CreatedAt: at,
+		Ownership: operations.Ownership{ControllerID: "controller", ResourceID: "trf-a", OperationID: "spawn"}}
+	if err := store.CreateInstance(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	draining := running
+	draining.State, draining.Version, draining.DrainPhase = operations.StateDraining, 1, operations.DrainPhaseStoppedRecovery
+	for attempt, intents := range [][]operations.InstanceIntent{nil, {{ExpectedVersion: running.Version, ExpectedState: running.State, Instance: draining}}} {
+		id, version, drained := fmt.Sprintf("drain-%d", attempt), int64(attempt), at.Add(time.Duration(attempt-1)*time.Minute)
+		if applied, err := store.ApplyPlan(ctx, operations.Plan{ID: id, ExpectedSchedulerVersion: version, CreatedAt: drained,
+			Scheduler: operations.SchedulerState{Version: version + 1}, Instances: intents, Operations: []operations.Operation{
+				{ID: id, IdempotencyKey: id, EffectKey: id, Kind: lifecycle.OperationDrain, ResourceID: "trf-a", AvailableAt: drained}}}); err != nil || !applied {
+			t.Fatalf("plan drain %d: %t, %v", attempt, applied, err)
 		}
 	}
 	jobs, err := store.FailedJobs(ctx, at.Add(-time.Hour), 20)

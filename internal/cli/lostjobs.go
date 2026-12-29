@@ -19,15 +19,15 @@ import (
 
 // runReader reads one run at GitHub.
 type runReader interface {
-	LostJobs(ctx context.Context, repo githubscaleset.Repository, runID int64) (map[string]time.Time, error)
+	LostJobs(ctx context.Context, repo githubscaleset.Repository, runID int64) (map[string]githubscaleset.RunnerJob, error)
 }
 
 type lostJobs struct {
 	Since     time.Time `json:"since"`
 	Truncated bool      `json:"truncated"`
 	// Unchecked counts the failed jobs that GitHub no longer has or has not ended yet,
-	// those whose runner this node never learned, and those whose repository is not
-	// in the configuration any more.
+	// those whose runner this node never learned or GitHub does not name, and those whose
+	// repository is not in the configuration any more.
 	Unchecked int       `json:"unchecked"`
 	Jobs      []lostJob `json:"jobs"`
 }
@@ -90,7 +90,7 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 	}
 	defer key.Destroy()
 	readers := map[string]runReader{}
-	lost := map[string]map[string]time.Time{}
+	runs := map[string]map[string]githubscaleset.RunnerJob{}
 	for _, job := range failed.Jobs {
 		scope, served := scopeOf(cfg, job.Repo)
 		if !served {
@@ -110,14 +110,14 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			}
 		}
 		run := fmt.Sprintf("%s/%d", job.Repo, job.RunID)
-		if _, read := lost[run]; !read {
+		if _, read := runs[run]; !read {
 			owner, name, _ := strings.Cut(job.Repo, "/")
 			// One dropped connection among hundreds must not cost the whole report.
 			for try := 1; ; try++ {
-				names, err := readers[scope.Installation].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
+				jobs, err := readers[scope.Installation].LostJobs(ctx, githubscaleset.Repository{Owner: owner, Name: name}, job.RunID)
 				var api *githubscaleset.APIError
 				if err == nil || errors.As(err, &api) && api.Kind == githubscaleset.NotFound {
-					lost[run] = names
+					runs[run] = jobs
 					break
 				}
 				if try == 3 {
@@ -125,18 +125,30 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 				}
 			}
 		}
-		gaveUp, checked := lost[run][job.Instance]
+		end, named := runs[run][job.Instance]
+		checked := end.Conclusion != ""
+		if job.Instance == "" { // such jobs share one entry, and one that failed did have a runner
+			checked = checked && (job.Result == "canceled" || job.Result == "unknown" && !end.GaveUp.IsZero())
+		} else if !named && job.Result == "canceled" {
+			// GitHub names the runner of every job that began. It took this one back, which
+			// lost nothing unless the job is the one that waits, or waited in vain, in its run.
+			queued, waits := runs[run][""]
+			checked = runs[run] != nil && (!waits || queued.Conclusion != "" && queued.GaveUp.IsZero())
+		}
 		switch {
-		case !checked, gaveUp.IsZero() && job.Instance == "" && job.Result != "canceled":
+		case !checked:
 			report.Unchecked++
-		case gaveUp.After(failed.Since):
-			job.EndedAt = gaveUp
-			// A drain that began after GitHub gave up is not what lost the job.
+		case !end.GaveUp.IsZero(): // perhaps before the window, if the node was offline
+			job.EndedAt = end.GaveUp
+			// A drain that began after GitHub gave up, or nobody knows when, is not what lost the job.
 			entry := lostJob{FailedJob: job, Cause: "runner_silent", FleetCaused: true}
 			if job.Instance == "" {
 				entry.Cause = "never_started"
-			} else if job.Drain != "" && job.Drain != "event" && job.DrainedAt.Before(gaveUp) {
+			} else if job.Drain != "" && job.Drain != "event" && !job.DrainedAt.IsZero() && job.DrainedAt.Before(end.GaveUp) {
 				entry.Cause, entry.FleetCaused = job.Drain, job.Drain != "occupancy_budget"
+			} else if end.Conclusion == "cancelled" {
+				// GitHub does not wait for a runner whose job a person ends by force.
+				entry.Cause, entry.FleetCaused = "canceled", false
 			}
 			report.Jobs = append(report.Jobs, entry)
 		}
