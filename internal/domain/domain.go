@@ -415,9 +415,7 @@ func (i Instance) IncarnatesDemand() bool {
 // prove its runner idle first (ADR 0074) -- so neither is a job GitHub still
 // assigns the set. Counting them advertised slots GitHub then filled on a node
 // that had none (issue #397).
-func (i Instance) HoldsAssignment() bool {
-	return i.IncarnatesDemand() && !i.State.TearingDown()
-}
+func (i Instance) HoldsAssignment() bool { return i.IncarnatesDemand() && !i.State.TearingDown() }
 
 // TearingDown reports whether the instance state is one of the cleanup states:
 // it can never execute work again, and a durable drain operation is the actor
