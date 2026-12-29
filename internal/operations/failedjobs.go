@@ -6,6 +6,10 @@ import "time"
 // it cancels it. The minute allows for the two clocks.
 const QueuedJobLimit = 24*time.Hour - time.Minute
 
+// PreassignedRequestIDFloor starts the range of the request ids that this node gives
+// a job which GitHub assigned to it without one.
+const PreassignedRequestIDFloor int64 = 1 << 62
+
 // FailedJob is a job that is not known to have passed: it ended on this node
 // without success, its runner is gone and no result ever arrived, or no runner took
 // it in time. It is a candidate for a lost job; GitHub says which of them are
@@ -15,9 +19,10 @@ type FailedJob struct {
 	RunID  int64
 	Name   string
 	Result string
-	// InstanceID and DrainPhase name the runner and why the node ended it. Both are
-	// zero for a job that never got one.
+	// InstanceID, DrainPhase and DrainedAt name the runner, and why and when the node
+	// began to end it. They are zero for a job that never got one.
 	InstanceID string
 	DrainPhase int
+	DrainedAt  time.Time
 	EndedAt    time.Time
 }

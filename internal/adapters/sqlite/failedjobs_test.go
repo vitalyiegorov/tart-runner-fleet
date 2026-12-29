@@ -42,6 +42,19 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := store.db.Exec(`INSERT INTO runner_demands(scale_set_id,runner_request_id,status,status_rank,owner,
+		repository,workflow_run_id,job_id,display_name,workflow_ref,event_name,labels,queue_time,runner_id,runner_name,
+		result,updated_at,expired_at) VALUES(9,?,'JobAvailable',?,'acme','app',42,'j','assigned without a request id, then silence','','push','[]',?,0,'','',?,?)`,
+		operations.PreassignedRequestIDFloor+1, demandRank(operations.DemandJobAvailable), at.UnixNano(),
+		at.Add(-4*time.Second).UnixNano(), at.UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	for _, drained := range []time.Time{at.Add(-time.Minute), at} {
+		if _, err := store.db.Exec(`INSERT INTO transition_history(instance_id,from_state,to_state,version,created_at)
+			VALUES('trf-a',?,?,?,?)`, operations.StateRunning, operations.StateDraining, drained.Unix(), drained.UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := store.db.Exec(`UPDATE runner_demands SET expired_at=updated_at WHERE display_name='given to this node, then silence'`); err != nil {
 		t.Fatal(err)
 	}
@@ -56,9 +69,9 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	jobs, err := store.FailedJobs(ctx, at.Add(-time.Hour), 10)
+	jobs, err := store.FailedJobs(ctx, at.Add(-time.Hour), 20)
 	want := []operations.FailedJob{
-		{Name: "failed", Result: "failed", InstanceID: "trf-a", DrainPhase: operations.DrainPhaseStoppedRecovery, EndedAt: at.Add(4 * time.Second)},
+		{Name: "failed", Result: "failed", InstanceID: "trf-a", DrainPhase: operations.DrainPhaseStoppedRecovery, DrainedAt: at, EndedAt: at.Add(4 * time.Second)},
 		{Name: "cancelled", Result: "canceled", InstanceID: "trf-b", DrainPhase: operations.DrainPhaseEvent, EndedAt: at.Add(3 * time.Second)},
 		{Name: "waited a day", Result: "canceled", EndedAt: at.Add(2 * time.Second)},
 		{Name: "runner row gone", Result: "failed", InstanceID: "trf-gone", EndedAt: at.Add(time.Second)},
@@ -66,6 +79,7 @@ func TestFailedJobsAreTheCandidatesForALostJob(t *testing.T) {
 		{Name: "retired in the queue", Result: "unknown", EndedAt: at.Add(-time.Second)},
 		{Name: "given to this node, then silence", Result: "unknown", EndedAt: at.Add(-2 * time.Second)},
 		{Name: "failed on an unnamed runner", Result: "failed", EndedAt: at.Add(-3 * time.Second)},
+		{Name: "assigned without a request id, then silence", Result: "unknown", EndedAt: at.Add(-4 * time.Second)},
 	}
 	if err != nil || len(jobs) != len(want) {
 		t.Fatalf("FailedJobs() = %+v, %v; want %d jobs", jobs, err, len(want))

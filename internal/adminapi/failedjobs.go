@@ -39,6 +39,8 @@ type FailedJob struct {
 	Instance string `json:"instance,omitempty"`
 	// Drain is the drain phase that ended the runner; "event" is the ordinary one.
 	Drain string `json:"drain,omitempty"`
+	// DrainedAt is when that drain began.
+	DrainedAt time.Time `json:"drainedAt,omitzero"`
 }
 
 // FailedJobs reads the jobs that ended without success in the last window.

@@ -24,8 +24,8 @@ func TestAFailedJobCarriesTheDrainThatEndedItsRunner(t *testing.T) {
 		return failedJobsReader{Store: store}.FailedJobs(context.Background(), time.Time{})
 	}
 	jobs, truncated, err := read(failedJobsStoreFake{jobs: []operations.FailedJob{
-		{InstanceID: "trf-a", DrainPhase: operations.DrainPhaseOccupancyBudget}, {Result: "canceled"}}})
-	if err != nil || truncated || len(jobs) != 2 || jobs[0].Drain != "occupancy_budget" || jobs[1].Drain != "" {
+		{InstanceID: "trf-a", DrainPhase: operations.DrainPhaseOccupancyBudget, DrainedAt: time.Unix(9, 0)}, {Result: "canceled"}}})
+	if err != nil || truncated || len(jobs) != 2 || jobs[0].Drain != "occupancy_budget" || !jobs[0].DrainedAt.Equal(time.Unix(9, 0)) || jobs[1].Drain != "" {
 		t.Fatalf("FailedJobs() = %+v, %t, %v", jobs, truncated, err)
 	}
 	if jobs, truncated, _ := read(failedJobsStoreFake{jobs: make([]operations.FailedJob, adminapi.MaxFailedJobs+1)}); !truncated || len(jobs) != adminapi.MaxFailedJobs {

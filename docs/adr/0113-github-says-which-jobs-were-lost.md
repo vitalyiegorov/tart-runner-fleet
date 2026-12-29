@@ -27,10 +27,11 @@ once; there was none among them.
 about each of their runs with the App key from the configuration. It is a command, so the daemon makes
 no extra requests and stores nothing new. The daemon gains one read-only route, `/v1/failed-jobs`.
 
-**The cause is the node's record of the runner's end:** a drain phase, or `runner_silent` if the VM was
-still running when GitHub gave up. The fleet is to blame, with one exception: a job that ran past its
+**The cause is the node's record of the runner's end:** a drain phase, if that drain began before GitHub
+gave up, or else `runner_silent`. The fleet is to blame, with one exception: a job that ran past its
 profile's occupancy budget. The limit is the operator's, and a runner that had been silent for ten
-minutes by then would have been given up by GitHub first.
+minutes by then would have been given up by GitHub first. A node that lost its connection drains the
+runner later than GitHub gave up, and stays to blame.
 
 The word on a job's end can get lost between GitHub and the node. A job whose runner is gone is therefore
 asked about as well.

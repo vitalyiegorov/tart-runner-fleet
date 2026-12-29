@@ -63,14 +63,15 @@ func runLost(deps dependencies, args ...string) (string, int) {
 }
 
 func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
-	reads := 0
+	reads, before := 0, lostJobsEnd.Add(-10*time.Minute)
 	deps := lostJobsDeps(t, fakeRuns{reads: &reads, lost: map[int64]map[string]time.Time{
-		1: {"trf-died": lostJobsEnd, "trf-frozen": lostJobsEnd}, 2: {"trf-too-long": lostJobsEnd, "trf-long-ago": lostJobsEnd.Add(-400 * time.Hour)}, 3: {"": {}, "trf-fine": {}}, 6: {"": lostJobsEnd}}},
-		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery"},
+		1: {"trf-died": lostJobsEnd, "trf-frozen": lostJobsEnd}, 2: {"trf-too-long": lostJobsEnd, "trf-blind": lostJobsEnd, "trf-long-ago": lostJobsEnd.Add(-400 * time.Hour)}, 3: {"": {}, "trf-fine": {}}, 6: {"": lostJobsEnd}}},
+		adminapi.FailedJob{RunID: 1, Job: "iOS tests", Result: "failed", Instance: "trf-died", Drain: "stopped_recovery", DrainedAt: before},
 		adminapi.FailedJob{RunID: 1, Job: "Android tests", Result: "failed", Instance: "trf-frozen", Drain: "event"},
-		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget"},
+		adminapi.FailedJob{RunID: 2, Job: "snapshot", Result: "failed", Instance: "trf-too-long", Drain: "occupancy_budget", DrainedAt: before},
+		adminapi.FailedJob{RunID: 2, Job: "blind node", Result: "unknown", Instance: "trf-blind", Drain: "occupancy_budget", DrainedAt: lostJobsEnd.Add(time.Hour)},
 		adminapi.FailedJob{RunID: 2, Job: "ended before the window", Result: "failed", Instance: "trf-long-ago"},
-		adminapi.FailedJob{RunID: 3, Job: "red test", Result: "failed", Instance: "trf-fine", Drain: "stopped_recovery"},
+		adminapi.FailedJob{RunID: 3, Job: "red test", Result: "failed", Instance: "trf-fine", Drain: "stopped_recovery", DrainedAt: before},
 		adminapi.FailedJob{RunID: 4, Job: "deleted run", Result: "failed", Instance: "trf-x"},
 		adminapi.FailedJob{RunID: 5, Job: "other repository", Repo: "owner/repo-two", Result: "failed", Instance: "trf-y"},
 		adminapi.FailedJob{RunID: 3, Job: "missing from the answer", Result: "unknown", Instance: "trf-z"},
@@ -83,9 +84,9 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 	got := strings.Join(strings.Fields(output), " ")
 	for _, want := range []string{
 		"only the newest 1500 failed jobs were checked", "4 failed jobs could not be checked",
-		"4 jobs lost since 2026-12-14T07:17:20Z, 3 because of the fleet",
+		"5 jobs lost since 2026-12-14T07:17:20Z, 4 because of the fleet",
 		"2026-12-28T07:17:20Z yes stopped_recovery failed iOS tests https://github.com/owner/repo/actions/runs/1",
-		"yes runner_silent failed Android tests", "no occupancy_budget failed snapshot", "yes never_started canceled waited",
+		"yes runner_silent failed Android tests", "no occupancy_budget failed snapshot", "yes runner_silent unknown blind node", "yes never_started canceled waited",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("report does not say %q:\n%s", want, output)
@@ -97,7 +98,7 @@ func TestLostJobsAreTheOnesGitHubGaveUpOn(t *testing.T) {
 	output, code = runLost(deps, "--output", "json")
 	var report lostJobs
 	if err := json.Unmarshal([]byte(output), &report); err != nil || code != exitSuccess || report.Unchecked != 4 ||
-		len(report.Jobs) != 4 || !report.Jobs[0].FleetCaused || report.Jobs[0].Instance != "trf-died" {
+		len(report.Jobs) != 5 || !report.Jobs[0].FleetCaused || report.Jobs[0].Instance != "trf-died" {
 		t.Fatalf("exit %d, %v: %s", code, err, output)
 	}
 	if output, _ := runLost(lostJobsDeps(t, fakeRuns{reads: &reads})); !strings.HasSuffix(output, "0 jobs lost since 2026-12-14T07:17:20Z, 0 because of the fleet\n") {

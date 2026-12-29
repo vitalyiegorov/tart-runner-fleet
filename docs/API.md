@@ -35,8 +35,8 @@ monitoring, while the operator commands default to the Unix socket.
   carries `data.since`, `data.truncated` and `data.jobs[]`, newest first:
   `endedAt`, `repo`, `runId`, `job`, `result` (`unknown` if it never
   arrived), `instance` (absent for a job that
-  waited 24 hours without a runner) and `drain`, the drain phase that ended the
-  runner.
+  waited 24 hours without a runner) and `drain` and
+  `drainedAt`, the drain phase that ended the runner and when it began.
 
 All other methods return 405 and all unknown paths return 404. Responses are
 `Cache-Control: no-store`. Status includes an `ETag` backed by a monotonic

@@ -131,11 +131,12 @@ func findLostJobs(ctx context.Context, cfg config.Config, failed adminapi.Failed
 			report.Unchecked++
 		case gaveUp.After(failed.Since):
 			job.EndedAt = gaveUp
-			entry := lostJob{FailedJob: job, Cause: job.Drain, FleetCaused: job.Drain != "occupancy_budget"}
+			// A drain that began after GitHub gave up is not what lost the job.
+			entry := lostJob{FailedJob: job, Cause: "runner_silent", FleetCaused: true}
 			if job.Instance == "" {
 				entry.Cause = "never_started"
-			} else if job.Drain == "" || job.Drain == "event" {
-				entry.Cause = "runner_silent"
+			} else if job.Drain != "" && job.Drain != "event" && job.DrainedAt.Before(gaveUp) {
+				entry.Cause, entry.FleetCaused = job.Drain, job.Drain != "occupancy_budget"
 			}
 			report.Jobs = append(report.Jobs, entry)
 		}
