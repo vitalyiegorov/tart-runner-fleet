@@ -22,12 +22,20 @@ func (missingState) Advance(context.Context, StateChange) (operations.Instance, 
 	return operations.Instance{}, operations.ErrNotFound
 }
 
+func (missingState) RecordRunner(context.Context, operations.Instance, int64) (operations.Instance, error) {
+	return operations.Instance{}, operations.ErrNotFound
+}
+
 type stuckState struct{ instance operations.Instance }
 
 func (s stuckState) Instance(context.Context, string) (operations.Instance, error) {
 	return s.instance, nil
 }
 func (s stuckState) Advance(context.Context, StateChange) (operations.Instance, error) {
+	return s.instance, nil
+}
+
+func (s stuckState) RecordRunner(context.Context, operations.Instance, int64) (operations.Instance, error) {
 	return s.instance, nil
 }
 
@@ -142,11 +150,7 @@ func TestProvisionExecutorEveryStageFailsWithBoundedCode(t *testing.T) {
 		{"missing bootstrap", operations.StateReachable, StageAcquire, func(e *ProvisionExecutor, _ *fakeVM, _ *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
 			e.Bootstrap = nil
 		}},
-		{"observe", operations.StateReachable, StageRegister, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
-			registration.registeredErr = errors.New("raw")
-		}},
 		{"reset ghost registration", operations.StateReachable, StageRegister, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {
-			registration.registered = true
 			registration.resetErr = errors.New("raw")
 		}},
 		{"acquire", operations.StateReachable, StageAcquire, func(_ *ProvisionExecutor, _ *fakeVM, registration *fakeRegistration, _ *fakeReady, _ *fakeBootstrap) {

@@ -203,7 +203,7 @@ func (s *Store) DischargeDeadLetter(ctx context.Context, discharge operations.Di
 		}
 		outcome.OperationDischarged = true
 	}
-	instance, err := scanInstance(s.txRow(ctx, tx, "discharge.instance.load", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, discharge.InstanceID))
+	instance, err := scanInstance(s.txRow(ctx, tx, "discharge.instance.load", selectInstance+`WHERE id=?`, discharge.InstanceID))
 	if err != nil {
 		return operations.DischargeOutcome{}, err
 	}

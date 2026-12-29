@@ -885,6 +885,23 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("record migration 17: %w", err)
 		}
 	}
+	if version < 18 {
+		// ADR 0115. A column rather than a field of scheduling_metadata: plans compare
+		// that document byte for byte, so a release this one rolls back to, which does
+		// not know the field, would refuse every plan that touches such a guest.
+		var present int
+		if err := s.txRow(ctx, tx, "migrate.v18.inspect", `SELECT COUNT(*) FROM pragma_table_info('instances') WHERE name='runner_id'`).Scan(&present); err != nil {
+			return err
+		}
+		if present == 0 {
+			if _, err := s.txExec(ctx, tx, "migrate.v18.column", `ALTER TABLE instances ADD COLUMN runner_id INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return fmt.Errorf("migration 18: %w", err)
+			}
+		}
+		if _, err := s.txExec(ctx, tx, "migrate.v18.record", `INSERT INTO schema_migrations(version,applied_at) VALUES(18,?)`, s.instant().UnixNano()); err != nil {
+			return fmt.Errorf("record migration 18: %w", err)
+		}
+	}
 	// Self-heal the seeded scheduler_state singleton on every open. Migration 2
 	// creates and first seeds the table, so it always exists by this point; an
 	// operator deleting the row (incident 2026-07-22, which wedged every tick on
@@ -930,7 +947,7 @@ func (s *Store) CreateInstance(ctx context.Context, instance operations.Instance
 }
 
 func (s *Store) Instance(ctx context.Context, id string) (operations.Instance, error) {
-	return scanInstance(s.db.QueryRowContext(ctx, `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, id))
+	return scanInstance(s.db.QueryRowContext(ctx, selectInstance+`WHERE id=?`, id))
 }
 
 // SpawnGeneration counts the demand's prior SPENT incarnations from durable
@@ -1107,7 +1124,7 @@ func (s *Store) Advance(ctx context.Context, change lifecycle.StateChange) (oper
 			return operations.Instance{}, operations.ErrLeaseLost
 		}
 	}
-	instance, err := scanInstance(s.txRow(ctx, tx, "advance.result", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, change.InstanceID))
+	instance, err := scanInstance(s.txRow(ctx, tx, "advance.result", selectInstance+`WHERE id=?`, change.InstanceID))
 	if err != nil {
 		return operations.Instance{}, err
 	}
@@ -1117,8 +1134,24 @@ func (s *Store) Advance(ctx context.Context, change lifecycle.StateChange) (oper
 	return instance, nil
 }
 
+// RecordRunner stores the ID of the instance's registered runner, or clears it
+// with zero, if the row is still in the state and version it was read in.
+// updated_at stays: it dates the provisioning step the deadline of ADR 0067 bounds.
+func (s *Store) RecordRunner(ctx context.Context, instance operations.Instance, runnerID int64) (operations.Instance, error) {
+	result, err := s.dbExec(ctx, "runner.record", `UPDATE instances SET runner_id=? WHERE id=? AND state=? AND version=?`,
+		runnerID, instance.ID, instance.State, instance.Version)
+	if err != nil {
+		return operations.Instance{}, fmt.Errorf("record runner: %w", err)
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		return operations.Instance{}, operations.ErrConflict
+	}
+	instance.RunnerID = runnerID
+	return instance, nil
+}
+
 func (s *Store) LiveInstances(ctx context.Context) ([]operations.Instance, error) {
-	rows, err := s.dbQuery(ctx, "instances.live.query", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE state<>? ORDER BY id`, operations.StateDeleted)
+	rows, err := s.dbQuery(ctx, "instances.live.query", selectInstance+`WHERE state<>? ORDER BY id`, operations.StateDeleted)
 	if err != nil {
 		return nil, fmt.Errorf("list live instances: %w", err)
 	}
@@ -1201,12 +1234,15 @@ type rowScanner interface {
 	Scan(...any) error
 }
 
+// selectInstance reads exactly the columns scanInstance expects.
+const selectInstance = `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at,runner_id FROM instances `
+
 func scanInstance(row rowScanner) (operations.Instance, error) {
 	var instance operations.Instance
 	var state string
 	var metadata, schedulingJSON []byte
 	var createdAt, updatedAt int64
-	err := row.Scan(&instance.ID, &state, &instance.Version, &instance.DrainPhase, &metadata, &schedulingJSON, &instance.LastError, &createdAt, &updatedAt)
+	err := row.Scan(&instance.ID, &state, &instance.Version, &instance.DrainPhase, &metadata, &schedulingJSON, &instance.LastError, &createdAt, &updatedAt, &instance.RunnerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return operations.Instance{}, operations.ErrNotFound
 	}
@@ -1239,7 +1275,7 @@ func (s *Store) Transition(ctx context.Context, transition operations.Transition
 	if existing, found, err := s.operationByKey(ctx, tx, transition.Operation.IdempotencyKey); err != nil {
 		return operations.Instance{}, operations.Operation{}, err
 	} else if found {
-		instance, err := scanInstance(s.txRow(ctx, tx, "transition.idempotent.instance", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, transition.InstanceID))
+		instance, err := scanInstance(s.txRow(ctx, tx, "transition.idempotent.instance", selectInstance+`WHERE id=?`, transition.InstanceID))
 		if err != nil {
 			return operations.Instance{}, operations.Operation{}, err
 		}
@@ -1293,7 +1329,7 @@ func (s *Store) Transition(ctx context.Context, transition operations.Transition
 	if err != nil {
 		return operations.Instance{}, operations.Operation{}, fmt.Errorf("record transition: %w", err)
 	}
-	instance, err := scanInstance(s.txRow(ctx, tx, "transition.result", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, transition.InstanceID))
+	instance, err := scanInstance(s.txRow(ctx, tx, "transition.result", selectInstance+`WHERE id=?`, transition.InstanceID))
 	if err != nil {
 		return operations.Instance{}, operations.Operation{}, err
 	}

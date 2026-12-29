@@ -20,6 +20,7 @@ type memoryState struct {
 	instance   operations.Instance
 	changes    []StateChange
 	advanceErr error
+	recordErr  error
 }
 
 func (s *memoryState) Instance(_ context.Context, id string) (operations.Instance, error) {
@@ -41,6 +42,17 @@ func (s *memoryState) Advance(_ context.Context, change StateChange) (operations
 	s.instance.State = change.NextState
 	s.instance.Version++
 	s.instance.LastError = change.FailureCode
+	return s.instance, nil
+}
+
+func (s *memoryState) RecordRunner(_ context.Context, instance operations.Instance, runnerID int64) (operations.Instance, error) {
+	if s.recordErr != nil {
+		return operations.Instance{}, s.recordErr
+	}
+	if instance.ID != s.instance.ID || instance.State != s.instance.State || instance.Version != s.instance.Version {
+		return operations.Instance{}, operations.ErrConflict
+	}
+	s.instance.RunnerID = runnerID
 	return s.instance, nil
 }
 
@@ -145,8 +157,8 @@ func (r *fakeRegistration) AcquireAndGenerateJIT(_ context.Context, requestID in
 	return r.secret, r.acquireErr
 }
 
-func (r *fakeRegistration) ResetRegistration(_ context.Context, name string) error {
-	*r.calls = append(*r.calls, "reset:"+name)
+func (r *fakeRegistration) Deregister(_ context.Context, instance operations.Instance) error {
+	*r.calls = append(*r.calls, fmt.Sprintf("remove:%s:%d", instance.ID, instance.RunnerID))
 	if r.resetErr != nil {
 		return r.resetErr
 	}
@@ -206,7 +218,7 @@ func TestProvisionExecutorRunsOwnedLifecycleInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls := []string{
-		"clone:linux-base:trf-small-1:1:2048:50", "start:trf-small-1", "ready:trf-small-1", "registered:trf-small-1",
+		"clone:linux-base:trf-small-1:1:2048:50", "start:trf-small-1", "ready:trf-small-1", "remove:trf-small-1:0",
 		"acquire:trf-small-1:_work", "bootstrap:trf-small-1", "registered:trf-small-1",
 	}
 	if !reflect.DeepEqual(calls, wantCalls) {
@@ -276,8 +288,8 @@ func TestProvisionExecutorReplacesGhostJITReservationAfterBootstrapFailure(t *te
 		t.Fatalf("replacement state=%s", state.instance.State)
 	}
 	want := []string{
-		"registered:trf-small-1", "acquire:trf-small-1:_work", "bootstrap:trf-small-1",
-		"reset:trf-small-1", "registered:trf-small-1", "acquire:trf-small-1:_work",
+		"remove:trf-small-1:0", "acquire:trf-small-1:_work", "bootstrap:trf-small-1",
+		"remove:trf-small-1:0", "remove:trf-small-1:0", "acquire:trf-small-1:_work",
 		"bootstrap:trf-small-1", "registered:trf-small-1",
 	}
 	if !reflect.DeepEqual(calls, want) {

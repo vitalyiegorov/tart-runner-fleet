@@ -13,7 +13,8 @@ import (
 type ScaleSetControl interface {
 	Registered(context.Context, string) (bool, error)
 	AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
-	Deregister(context.Context, string) error
+	// Deregister removes the runner by GitHub's ID, or by name when the ID is zero.
+	Deregister(context.Context, string, int64) error
 }
 
 type directJITControl interface {
@@ -55,14 +56,6 @@ func (r ControlRouter) Registered(ctx context.Context, name string) (bool, error
 		return false, err
 	}
 	return binding.Source.Registered(ctx, name)
-}
-
-func (r ControlRouter) ResetRegistration(ctx context.Context, name string) error {
-	_, binding, err := r.resolve(ctx, name)
-	if err != nil {
-		return err
-	}
-	return binding.Source.Deregister(ctx, name)
 }
 
 func (r ControlRouter) AcquireAndGenerateJIT(ctx context.Context, requestID int64, name, workFolder string) (*githubscaleset.JITSecret, error) {
@@ -169,13 +162,22 @@ func (r ControlRouter) Deregister(ctx context.Context, instance operations.Insta
 		// sentinel is preserved for existing callers.
 		return fmt.Errorf("deregister %s: %w: %w", instance.Profile, githubscaleset.ErrRunnerScopeUnresolved, err)
 	}
-	return binding.Source.Deregister(ctx, instance.ID)
+	return binding.Source.Deregister(ctx, instance.ID, instance.RunnerID)
 }
 
 func (r ControlRouter) ConfirmDeletion(ctx context.Context, name string) (operations.DeletionConfirmation, error) {
 	instance, binding, err := r.resolve(ctx, name)
 	if err != nil {
 		return operations.DeletionConfirmation{}, err
+	}
+	if instance.RunnerID > 0 && instance.State.TearingDown() {
+		// Only a drain may ask this way, because asking removes an idle runner. GitHub
+		// refuses while a job holds the runner, so an accepted removal also proves that
+		// no job runs on it and none can come (ADR 0115).
+		if err := binding.Source.Deregister(ctx, name, instance.RunnerID); err != nil {
+			return operations.DeletionConfirmation{}, err
+		}
+		return operations.DeletionConfirmation{Fresh: true, RunnerInactive: true, JobsInactive: true, ObservedAt: r.now()}, nil
 	}
 	registered, err := binding.Source.Registered(ctx, name)
 	if err != nil {

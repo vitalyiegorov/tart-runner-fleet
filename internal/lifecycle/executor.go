@@ -143,6 +143,11 @@ type StateChange struct {
 type StateStore interface {
 	Instance(context.Context, string) (operations.Instance, error)
 	Advance(context.Context, StateChange) (operations.Instance, error)
+	// RecordRunner stores the ID of the runner GitHub registered for the instance,
+	// or clears it with zero, if the instance is still in the given state and
+	// version. It is no lifecycle change: neither the version nor the time the
+	// provisioning deadline reads moves.
+	RecordRunner(ctx context.Context, instance operations.Instance, runnerID int64) (operations.Instance, error)
 }
 
 // VMControl is the slice of executor.Backend one runner's lifecycle needs: the
@@ -173,7 +178,7 @@ type Readiness interface {
 
 type Registration interface {
 	Registered(context.Context, string) (bool, error)
-	ResetRegistration(context.Context, string) error
+	Deregister(context.Context, operations.Instance) error
 	AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
 }
 
@@ -303,17 +308,22 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			if e.Registration == nil || e.Bootstrap == nil {
 				return e.fail(ctx, instance, StageAcquire)
 			}
-			registered, observeErr := e.Registration.Registered(ctx, instance.ID)
-			if observeErr != nil {
-				return e.fail(ctx, instance, StageRegister)
-			}
-			if registered {
-				// GenerateJIT creates a broker-side runner record before the guest
-				// listener starts. A Reachable instance therefore cannot trust an
-				// existing record after a crashed/failed bootstrap; replace it.
-				if resetErr := e.Registration.ResetRegistration(ctx, instance.ID); resetErr != nil {
+			// GenerateJIT creates a broker-side runner record before the guest
+			// listener starts. A Reachable instance therefore cannot trust the
+			// record of a crashed or failed bootstrap; it replaces it, unless GitHub
+			// already gave that runner a job: then the bootstrap did succeed.
+			if removeErr := e.Registration.Deregister(ctx, instance); removeErr != nil {
+				if githubscaleset.RunnerFailureDetail(removeErr) != githubscaleset.ReasonRunnerBusy {
 					return e.fail(ctx, instance, StageRegister)
 				}
+				instance, err = e.advance(ctx, instance, operations.StateRegistering)
+				break
+			}
+			if instance.RunnerID > 0 {
+				// The next pass looks for a runner registered under this name whose ID a
+				// crash kept from being stored.
+				instance, err = e.State.RecordRunner(ctx, instance, 0)
+				break
 			}
 			secret, acquireErr := e.Registration.AcquireAndGenerateJIT(ctx, instance.Demand.JobID, instance.ID, e.workFolder())
 			if acquireErr != nil || secret == nil || secret.Reveal() == "" {
@@ -322,13 +332,19 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 				}
 				return e.fail(ctx, instance, StageAcquire)
 			}
+			// The ID is durable before the guest can take a job, so from its first job
+			// to its removal the runner is only ever ended by it (ADR 0115).
+			if instance, err = e.State.RecordRunner(ctx, instance, secret.RunnerID); err != nil {
+				secret.Destroy()
+				return safeError(StagePersist)
+			}
 			bootstrapErr := e.Bootstrap.Bootstrap(ctx, instance.ID, secret, e.Capabilities[instance.Profile])
 			secret.Destroy()
 			if bootstrapErr != nil {
 				// Best-effort immediate cleanup prevents the reservation created by
 				// GenerateJIT from masquerading as a live listener on retry. Even if
 				// cleanup fails, the next Reachable attempt retries it before acquire.
-				_ = e.Registration.ResetRegistration(ctx, instance.ID)
+				_ = e.Registration.Deregister(ctx, instance)
 				return bootstrapFailure(bootstrapErr)
 			}
 			instance, err = e.advance(ctx, instance, operations.StateRegistering)
@@ -336,7 +352,10 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			if e.Registration == nil {
 				return e.fail(ctx, instance, StageRegister)
 			}
-			if observeErr := e.waitRegistered(ctx, instance.ID); observeErr != nil {
+			// A stored ID is GitHub's own proof of the registration. A lookup by name
+			// adds nothing to it, and finds nothing once a quick job took its one-time
+			// runner with it.
+			if observeErr := e.waitRegistered(ctx, instance); observeErr != nil {
 				// A controller shutdown or operation deadline leaves the durable
 				// instance resumable in registering. The worker can safely retry it
 				// after restart without generating another JIT configuration.
@@ -356,11 +375,14 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 	return safeError(StagePersist)
 }
 
-func (e ProvisionExecutor) waitRegistered(ctx context.Context, name string) error {
+func (e ProvisionExecutor) waitRegistered(ctx context.Context, instance operations.Instance) error {
+	if instance.RunnerID > 0 {
+		return nil
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, e.registrationTimeout())
 	defer cancel()
 	for {
-		registered, err := e.Registration.Registered(waitCtx, name)
+		registered, err := e.Registration.Registered(waitCtx, instance.ID)
 		if err != nil {
 			return err
 		}

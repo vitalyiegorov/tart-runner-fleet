@@ -599,6 +599,11 @@ func (s *portState) Advance(_ context.Context, change lifecycle.StateChange) (op
 	return s.instance, nil
 }
 
+func (s *portState) RecordRunner(_ context.Context, _ operations.Instance, runnerID int64) (operations.Instance, error) {
+	s.instance.RunnerID = runnerID
+	return s.instance, nil
+}
+
 type portReady struct{}
 
 func (portReady) Wait(context.Context, operations.Instance) error { return nil }
@@ -610,7 +615,7 @@ func (r *portRegistration) Registered(context.Context, string) (bool, error) {
 	r.registered = true
 	return current, nil
 }
-func (r *portRegistration) ResetRegistration(context.Context, string) error { return nil }
+func (r *portRegistration) Deregister(context.Context, operations.Instance) error { return nil }
 func (r *portRegistration) AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error) {
 	return githubscaleset.NewJITSecret("jit"), nil
 }

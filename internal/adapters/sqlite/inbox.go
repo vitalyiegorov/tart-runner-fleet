@@ -754,7 +754,7 @@ func (s *Store) DrainCompletedRunners(ctx context.Context, scaleSetID int64) ([]
 		if busy {
 			continue
 		}
-		instance, err := scanInstance(s.dbRow(ctx, "inbox.completed.instance", `SELECT id,state,version,drain_phase,ownership,scheduling_metadata,last_error,created_at,updated_at FROM instances WHERE id=?`, runner))
+		instance, err := scanInstance(s.dbRow(ctx, "inbox.completed.instance", selectInstance+`WHERE id=?`, runner))
 		if err != nil {
 			return drained, err
 		}
