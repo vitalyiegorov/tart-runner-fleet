@@ -119,32 +119,42 @@ func TestOnlyAJobThatNeverStartedIsTakenBack(t *testing.T) {
 }
 
 // The message that ends the hand-over to a dead runner may also carry the job's
-// start on the next one, and its parts carry no order.
-func TestTheEndOfADeadRunnerKeepsTheStartOfTheNext(t *testing.T) {
+// start and even its end on the next one, and its parts carry no order.
+func TestTheEndOfADeadRunnerKeepsWhatTheNextDid(t *testing.T) {
+	waits := demandEvent(operations.DemandJobAvailable, 92)
 	started := named(operations.DemandJobStarted, 92, "trf-next", "")
+	ended := named(operations.DemandJobCompleted, 92, "trf-next", "succeeded")
 	taken := named(operations.DemandJobCompleted, 92, "trf-dead", "canceled")
-	for name, events := range map[string][]operations.DemandEvent{
-		"start first": {demandEvent(operations.DemandJobAvailable, 92), started, taken},
-		"end first":   {demandEvent(operations.DemandJobAvailable, 92), taken, started},
+	for name, test := range map[string]struct {
+		events []operations.DemandEvent
+		guest  operations.State
+		status operations.DemandEventKind
+		result string
+		after  operations.State
+	}{
+		"start first":     {[]operations.DemandEvent{waits, started, taken}, operations.StateAssigned, operations.DemandJobStarted, "", operations.StateDraining},
+		"end first":       {[]operations.DemandEvent{waits, taken, started}, operations.StateAssigned, operations.DemandJobStarted, "", operations.StateDraining},
+		"already over":    {[]operations.DemandEvent{waits, started, ended, taken}, operations.StateAssigned, operations.DemandJobCompleted, "succeeded", operations.StateDraining},
+		"guest that runs": {[]operations.DemandEvent{waits, started, taken}, operations.StateRunning, operations.DemandJobStarted, "", operations.StateRunning},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, ctx := testStore(t), context.Background()
-			guest := runnerDemandInstance("trf-dead", 92)
-			guest.State = operations.StateAssigned
+			guest := runnerDemandInstance("trf-dead", 93)
+			guest.State = test.guest
 			if err := store.CreateInstance(ctx, guest); err != nil {
 				t.Fatal(err)
 			}
-			deliverHere(t, store, 1, events...)
-			for _, event := range events {
+			deliverHere(t, store, 1, test.events...)
+			for _, event := range test.events {
 				if err := store.ProjectDemandEvent(ctx, elsewhereSet, event); err != nil {
 					t.Fatal(err)
 				}
 			}
 			record, err := store.DemandRecord(ctx, elsewhereSet, 92)
-			if err != nil || record.Status != operations.DemandJobStarted || record.RunnerName != "trf-next" || record.Result != "" {
-				t.Fatalf("the start is lost: %+v, %v", record, err)
+			if err != nil || record.Status != test.status || record.RunnerName != "trf-next" || record.Result != test.result {
+				t.Fatalf("what the next runner did is lost: %+v, %v", record, err)
 			}
-			if guest, err := store.Instance(ctx, "trf-dead"); err != nil || guest.State != operations.StateDraining {
+			if guest, err := store.Instance(ctx, "trf-dead"); err != nil || guest.State != test.after {
 				t.Fatalf("dead runner's guest = %s, %v", guest.State, err)
 			}
 		})

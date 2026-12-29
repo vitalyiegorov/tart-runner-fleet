@@ -228,7 +228,7 @@ func toNanos(value time.Time) int64 {
 
 // takenBack reports that GitHub gave up on a runner that died before the job it
 // was handed began: `canceled`, naming the runner, for a job that waits or that
-// another runner has started since. The same message assigns the job to the set
+// another runner has had since. The same message assigns the job to the set
 // again, but its parts carry no order (ADR 0115). A person who cancels in that
 // moment looks the same; then the row waits until REST proves the job absent.
 func takenBack(record operations.DemandRecord, event operations.DemandEvent) bool {
@@ -238,16 +238,14 @@ func takenBack(record operations.DemandRecord, event operations.DemandEvent) boo
 	switch record.Status {
 	case operations.DemandJobAvailable, operations.DemandJobAssigned:
 		return true
-	case operations.DemandJobStarted:
-		return record.RunnerName != "" && record.RunnerName != event.RunnerName
 	default:
-		return false
+		return record.RunnerName != "" && record.RunnerName != event.RunnerName
 	}
 }
 
 func mergeDemandEvent(record *operations.DemandRecord, event operations.DemandEvent, now time.Time) {
 	if takenBack(*record, event) {
-		if record.Status != operations.DemandJobStarted {
+		if demandRank(record.Status) < demandRank(operations.DemandJobStarted) {
 			record.Status, record.RunnerID, record.RunnerName = operations.DemandJobAvailable, 0, ""
 		}
 		record.UpdatedAt = now
@@ -420,7 +418,8 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 	if err != nil {
 		return err
 	}
-	if event.Kind == operations.DemandJobCompleted && record.Status != operations.DemandJobCompleted {
+	if event.Kind == operations.DemandJobCompleted &&
+		(record.Status != operations.DemandJobCompleted || record.RunnerName != "" && event.RunnerName != "" && record.RunnerName != event.RunnerName) {
 		return s.drainDeadRunner(ctx, event.RunnerName)
 	}
 	if record.Status == operations.DemandJobAvailable {
@@ -483,7 +482,7 @@ func (s *Store) drainDeadRunner(ctx context.Context, runner string) error {
 		return err
 	}
 	switch instance.State {
-	case operations.StateOnlineIdle, operations.StateAssigned, operations.StateRunning:
+	case operations.StateOnlineIdle, operations.StateAssigned: // one that runs a job is not dead
 		return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseStalledAssignment, nil)
 	default:
 		return nil
