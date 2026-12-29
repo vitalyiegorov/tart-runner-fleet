@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/githubscaleset"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
@@ -66,7 +67,7 @@ func (r guestRunnerRefusalReader) ReadRunnerRefusal(ctx context.Context, instanc
 // powered itself off by the time a drain could ask (ADR 0080). Such a node has the same
 // backoff, signal and release calendar, and no sentence naming the reason.
 func (d dependencies) runnerRefusalReader(cfg config.Config, evidence runnerJobEvidence, refusals *app.RunnerRefusals) lifecycle.RunnerRefusalReader {
-	if d.guestExec == nil || (d.hostTraffic != nil && d.hostTraffic(cfg) != nil) {
+	if d.guestExec == nil {
 		return nil
 	}
 	runner := d.guestExec(cfg)
@@ -164,7 +165,7 @@ func fetchRunnerReleasesFrom(ctx context.Context, url string) ([]config.RunnerRe
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
-	response, err := http.DefaultClient.Do(request)
+	response, err := githubscaleset.HTTPClient.Do(request)
 	if err != nil {
 		return nil, err
 	}

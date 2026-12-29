@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
@@ -83,8 +84,9 @@ func TestAGuestThatAnswersTheFreshProbeIsNotCut(t *testing.T) {
 	}
 }
 
-// Evidence the fleet could not read is never permission to end a job. Both an
-// inconclusive probe and a missing one fail the guard and retry.
+// Evidence the fleet could not read is never permission to end a job. An
+// inconclusive probe, and a power nobody could read on a node without one, fail the
+// guard and retry.
 func TestAPremiseThatCannotBeReVerifiedFailsClosed(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -94,9 +96,9 @@ func TestAPremiseThatCannotBeReVerifiedFailsClosed(t *testing.T) {
 			executor, state, vm, _ := guestDrainFixture(domain.GuestLivenessUnknown)
 			return executor, state, vm
 		}},
-		{name: "the node wires no probe at all", build: func() (DrainExecutor, *memoryState, *fakeVM) {
+		{name: "no probe and no power reading", build: func() (DrainExecutor, *memoryState, *fakeVM) {
 			executor, state, vm, _ := guestDrainFixture(domain.GuestLivenessRefused)
-			executor.Guest = nil
+			executor.Guest, vm.powerUnread = nil, true
 			return executor, state, vm
 		}},
 	} {
@@ -106,10 +108,29 @@ func TestAPremiseThatCannotBeReVerifiedFailsClosed(t *testing.T) {
 			if err == nil || err.Error() != safeError(StageGuard).Error() {
 				t.Fatalf("error = %v, want a retryable guard failure", err)
 			}
-			if state.instance.State != operations.StateDraining || len(*vm.calls) != 0 {
+			reads := func(call string) bool { return call == "power:trf-small-1" }
+			if state.instance.State != operations.StateDraining || len(slices.DeleteFunc(*vm.calls, reads)) != 0 {
 				t.Fatalf("nothing may be done without fresh evidence; state = %s calls = %v", state.instance.State, *vm.calls)
 			}
 		})
+	}
+}
+
+// Issue #478: a release that no longer probes can inherit this reclaim from one that
+// did. The VM's power decides it, or the drain would retry for hours.
+func TestANodeWithoutAProbeSettlesAnInheritedReclaimByPower(t *testing.T) {
+	for power, want := range map[domain.InstancePower]domain.InstanceState{
+		domain.InstancePowerStopped: operations.StateDeleted,
+		domain.InstancePowerRunning: operations.StateRunning,
+	} {
+		executor, state, vm, _ := guestDrainFixture(domain.GuestLivenessRefused)
+		executor.Guest, vm.power = nil, power
+		if err := executor.Execute(context.Background(), operations.Operation{Kind: OperationDrain, ResourceID: "trf-small-1"}); err != nil {
+			t.Fatalf("%s: %v", power, err)
+		}
+		if state.instance.State != want {
+			t.Errorf("%s: state = %s, want %s", power, state.instance.State, want)
+		}
 	}
 }
 

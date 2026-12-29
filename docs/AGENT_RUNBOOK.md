@@ -80,25 +80,28 @@ an unavailable daemon.
 
 ## When a guest dies, look at the host's crash reports first
 
-`instance guest silent` / `instance guest unresponsive` /
-`instance reclaimed because its guest stopped answering` mean the node's
-liveness probe was refused repeatedly and the fleet reclaimed the vector. Since
-issue #264 the first reflex is not the guest — it is Apple's per-VM host
-process. On every episode between 2026-08-17 and 2026-08-24,
+On a Mac, a job that is lost with `vm powered off` in the log means its VM went
+away. Since issue #264 the first reflex is not the guest — it is Apple's per-VM
+host process. On every episode between 2026-08-17 and 2026-08-24,
 `com.apple.Virtualization.VirtualMachine` crashed (SIGTRAP,
-`EXC_BREAKPOINT`, identical offset `0x3a75f8`) seconds before the probes began
-refusing, killing the VM with zero guest-side output.
+`EXC_BREAKPOINT`, identical offset `0x3a75f8`) seconds before the fleet noticed,
+killing the VM with zero guest-side output. The fleet's own liveness probe caused
+those crashes, and since ADR 0111 a Mac does not run it.
 
 ```sh
 ls -lt ~/Library/Logs/DiagnosticReports/com.apple.Virtualization.VirtualMachine-*.ips | head
 ```
 
-A `.ips` whose timestamp falls inside the silence window is the root cause;
+A `.ips` whose timestamp falls just before the loss is the root cause;
 attach it to the incident and stop investigating the guest. The serial console
 (`linuxSerialLogDirectory`, ADR 0046) is what exonerates the guest: a kernel
 panic or OOM prints to `hvc0`, and an absent trace plus a matching crash report
-closes the question. The fleet's reclaim itself needs no post-mortem — it acted
-on genuine evidence within one liveness window.
+closes the question.
+
+On a container node, `instance guest silent` means the probe was refused, and
+`instance guest unresponsive` that it was refused often enough to act.
+`instance reclaimed because its guest stopped answering` names the drain that was
+planned. The drain asks once more and stops if the guest answers.
 
 ## Read the three power lines
 

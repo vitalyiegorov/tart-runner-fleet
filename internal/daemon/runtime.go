@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -522,12 +521,7 @@ type dependencies struct {
 	bootstrap       func(config.Config) lifecycle.Bootstrapper
 	// gateFetch is how this node reaches its cache gate; nil is Go's own client.
 	gateFetch cachegate.Fetch
-	// guestProbe is the fresh re-verification a guest-liveness drain performs at
-	// the moment it acts. It is the same probe the inventory runs each tick; the
-	// drain holds its own so a standing kill order re-derives its premise from
-	// ground truth rather than trusting the observation that planned it.
-	guestProbe func(config.Config) app.GuestProbe
-	guestExec  func(config.Config) executor.CommandRunner
+	guestExec func(config.Config) executor.CommandRunner
 	// hostTraffic is the Tart node's host-side counter reader (ADR 0080).
 	hostTraffic func(config.Config) lifecycle.HostCounters
 	now         func() time.Time
@@ -646,7 +640,6 @@ func newDependencies(goos string) dependencies {
 		newReaper:   node.newReaper,
 		readiness:   node.readiness,
 		bootstrap:   node.bootstrap,
-		guestProbe:  node.guestProbe,
 		guestExec:   node.guestExec,
 		hostTraffic: node.hostTraffic,
 		now:         time.Now,
@@ -667,11 +660,8 @@ func newDependencies(goos string) dependencies {
 // tracker probes nothing, so no instance can ever be declared dead by a node
 // that is not measuring.
 func guestLivenessTracker(node platform, cfg config.Config, now func() time.Time) *app.GuestLivenessTracker {
-	if !cfg.GuestLiveness.Enabled() || node.guestProbe == nil {
-		return nil
-	}
-	probe := node.guestProbe(cfg)
-	if probe == nil {
+	probe := guestProbe(node.guestExec, cfg)
+	if !cfg.GuestLiveness.Enabled() || probe == nil {
 		return nil
 	}
 	return &app.GuestLivenessTracker{Probe: probe, Now: now,
@@ -1041,7 +1031,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					return err
 				}
 				observer, err := d.newRESTObserver(githubscaleset.ObserverConfig{BaseURL: apiBase,
-					Repositories: repositoriesForBindings(scopeBindings, cfg.Targets), HTTP: http.DefaultClient,
+					Repositories: repositoriesForBindings(scopeBindings, cfg.Targets), HTTP: githubscaleset.HTTPClient,
 					Tokens: tokens, Timeout: cfg.Timeouts.GitHub})
 				if err != nil {
 					return err
@@ -1122,7 +1112,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 						domain.PlatformLinux: d.linuxImage(cfg), domain.PlatformMacOS: cfg.MacOS.BaseVM}, DiskGiB: diskGiB,
 					Capabilities: profileCapabilities(cfg)},
 				lifecycle.OperationDrain: lifecycle.DrainExecutor{State: store, VM: vm, Control: control,
-					ConfirmationMaxAge: deletionConfirmationMaxAge, Guest: d.guestProbe(cfg), Now: d.now,
+					ConfirmationMaxAge: deletionConfirmationMaxAge, Guest: guestProbe(d.guestExec, cfg), Now: d.now,
 					OnAbort: reporter.reportDrainAbort, OnStop: reporter.reportGuestStop, Traffic: traffic, Refusal: d.runnerRefusalReader(cfg, store, refusals)},
 			},
 			Retry: operations.RetryPolicy{Maximum: provisionRetryMaximum, MaxAttempts: lifecycleRetryMaxAttempts},
@@ -1501,20 +1491,34 @@ func (p execReadiness) Wait(ctx context.Context, instance operations.Instance) e
 	}
 }
 
+// guestProbe is the probe of a node that may run commands in its guests, and nil
+// on any other: a node without an execution technology, and a Tart node, where a
+// few hundred such commands crash the guest (ADR 0111, issue #478). The inventory
+// asks on every tick, and a guest-liveness drain asks once more before it acts.
+func guestProbe(guestExec func(config.Config) executor.CommandRunner, cfg config.Config) app.GuestProbe {
+	if guestExec == nil {
+		return nil
+	}
+	runner := guestExec(cfg)
+	if runner == nil {
+		return nil
+	}
+	return execGuestProbe{Runner: runner, Timeout: cfg.GuestLiveness.ProbeTimeout}
+}
+
 // execGuestProbe asks a running guest to execute a trivial command, and
 // classifies the three outcomes that matter. It is the same `exec <instance>
-// true` verb `execReadiness` polls at boot, on the same neutral command runner,
-// so a second backend changes the wiring rather than this code.
+// true` verb `execReadiness` polls at boot, on the same neutral command runner.
+// Only container nodes wire it: on Tart the verb itself kills the guest (ADR
+// 0111).
 //
 // The classification is the whole safety argument of ADR 0040, and it is
 // deliberately made from the probe's OWN deadline rather than from anything the
 // backend said. A command that returned before the deadline and failed could not
-// reach the guest: on Tart that is `Failed to connect to the VM using its control
-// socket`, which is what a panicked kernel produces immediately and repeatedly. A
-// command that ran out of the deadline established nothing — a guest running a
-// monorepo build at full tilt is slow, and slow is not dead. Reading a backend's
-// error text to tell those apart would put a Tart string in a layer that must not
-// know which machine it is on.
+// reach the guest. A command that ran out of the deadline established nothing: a
+// guest running a monorepo build at full tilt is slow, and slow is not dead.
+// Reading a backend's error text to tell those apart would put a backend's string
+// in a layer that must not know which machine it is on.
 type execGuestProbe struct {
 	Runner  executor.CommandRunner
 	Timeout time.Duration
@@ -2395,6 +2399,9 @@ func (b boundIngester) IngestChanged(ctx context.Context) (bool, error) {
 	// response body.
 	failure := githubscaleset.DescribeIngestFailure(err)
 	detail := failure.Reason
+	if githubscaleset.ValidPollCause(failure.Cause) {
+		detail += " cause=" + failure.Cause
+	}
 	if b.health != nil && b.observation != "" {
 		freshness := telemetry.ObservationFresh
 		if err != nil {
@@ -2504,6 +2511,16 @@ func (r *failureReporter) report(component, reason string) {
 		return
 	}
 	r.logger.Warn("component loop failure", "component", component, "reason", reason)
+}
+
+// reportBlockedPlan logs a tick that ended without an error and without a plan.
+// The loop reports only errors, so this state left a node not ready with nothing
+// in its log (issue #160). The reason is the planner's own bounded text.
+func (r *failureReporter) reportBlockedPlan(plan scheduler.Plan) {
+	if r == nil || !r.admit("plan\x00"+string(plan.Status)+"\x00"+plan.Reason) {
+		return
+	}
+	r.logger.Warn("scheduler plan blocked", "status", plan.Status, "reason", plan.Reason)
 }
 
 // reportReconcile names the REST observation and the closed stage behind one
@@ -3036,6 +3053,9 @@ func (e engineTicker) Tick(ctx context.Context) error {
 		freshness = telemetry.ObservationStale
 	}
 	_ = e.health.RecordObservationDetail("scheduler", freshness, detail)
+	if err == nil && !success {
+		e.reporter.reportBlockedPlan(result.Plan)
+	}
 	if err == nil {
 		e.recordMetrics(result)
 		busy, counted := 0, false

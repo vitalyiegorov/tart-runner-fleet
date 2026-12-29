@@ -115,6 +115,9 @@ in-memory revision so future watch clients can use conditional polling.
 }
 ```
 
+`observations[].detail` of a session that failed without an HTTP status can end with the
+cause: `session_create_failed cause=dns`. Match the start of the field, not all of it.
+
 `healthy` is the weaker of the two liveness predicates (ADR 0052): the daemon is
 ticking, its store is writable, and every critical observation is either fresh or
 stale for exactly one reason — this node withdrew the sessions behind it under
@@ -252,7 +255,7 @@ facts are exported as `fleet_instance_occupancy_seconds`,
 fields are additive and absent on daemons that measured no occupancy at all.
 
 `guestSilences` reports every instance whose guest has stopped answering the
-node's liveness probe, and `guestLivenessCheck` is the derived judgement `fleet
+node's liveness probe (container nodes only, ADR 0111), and `guestLivenessCheck` is the derived judgement `fleet
 doctor` renders:
 
 ```json
@@ -287,7 +290,8 @@ vocabulary. The measurement is exported as
 `fleet_instance_guest_silence_seconds`, `fleet_instance_guest_probe_refusals`,
 `fleet_instance_guest_probe_refusals_required`, and
 `fleet_instance_guest_unresponsive`, each labelled by profile and instance. Both
-fields are additive and absent on daemons that probed no guest at all (ADR 0040).
+fields are additive (ADR 0040). A node that probes nothing, such as a Tart node,
+has no rows and no such metrics, and its check passes because nothing was judged.
 
 `emptyExitBackoffs` names queued jobs the fleet stopped launching for back to back, and `emptyExitCheck` is
 the judgement `fleet doctor` renders as `empty exits`. Each row has `demand`, `scope`, `profile`, `exits`,

@@ -143,6 +143,9 @@ type worldConfig struct {
 	// virtual minutes. The leak it exists to catch is not merely larger: it is
 	// unbounded by the fleet, and ended only because GitHub gave up sixteen to
 	// eighteen minutes in.
+	//
+	// Zero is a node that does not probe its guests, which is every Mac (ADR 0111).
+	// It promises no such bound, and its inventory has no tracker, as in production.
 	GuestDeathReleaseTicks int
 	// SequenceResetAt is the tick at which GitHub restarts the broker's
 	// message-id sequence, as it did for scale set 8077185082566234948 on
@@ -228,6 +231,9 @@ func sortedProfileIDs(profiles map[domain.ProfileID]domain.Profile) []domain.Pro
 	return ids
 }
 
+// simGuestDeathRelease is the bound of a node that probes its guests.
+const simGuestDeathRelease = 24
+
 // defaultWorld is the production-shaped envelope: an elastic 10-core / 24 GiB
 // Apple M4 shared with its own tenant, mixed platform and profile admission on,
 // four repositories with distinct caps, and the fleet repository in the
@@ -254,19 +260,18 @@ func defaultWorld() worldConfig {
 			ElasticHostEnvelope:    true,
 			GuestLiveness:          simGuestLiveness,
 		},
-		Bindings:               simBindings(profiles),
-		Repos:                  []string{"a/repo", "b/repo", "c/repo", simControlPlaneRepo},
-		Profiles:               sortedProfileIDs(profiles),
-		LivenessK:              12,
-		StarvationN:            3,
-		QuiesceQ:               40,
-		StrandedG:              10,
-		DrainChurnN:            1,
-		HearingH:               2,
-		OccupancyGraceTicks:    12,
-		ScopeShareN:            2,
-		TeardownReleaseTicks:   12,
-		GuestDeathReleaseTicks: 24,
+		Bindings:             simBindings(profiles),
+		Repos:                []string{"a/repo", "b/repo", "c/repo", simControlPlaneRepo},
+		Profiles:             sortedProfileIDs(profiles),
+		LivenessK:            12,
+		StarvationN:          3,
+		QuiesceQ:             40,
+		StrandedG:            10,
+		DrainChurnN:          1,
+		HearingH:             2,
+		OccupancyGraceTicks:  12,
+		ScopeShareN:          2,
+		TeardownReleaseTicks: 12,
 	}
 }
 
@@ -310,6 +315,7 @@ func budgetedWorld() worldConfig {
 func containerNodeWorld() worldConfig {
 	cfg := defaultWorld()
 	cfg.Name = "geekom-linux-amd64"
+	cfg.GuestDeathReleaseTicks = simGuestDeathRelease
 	cfg.PhysicalCPU = 12
 	cfg.PhysicalMemoryMB = 32_768
 	cfg.Guards.MaxLoadAverage = 28
@@ -1050,6 +1056,16 @@ func newWorld(t testingT, cfg worldConfig, trace simTrace) *world {
 	w.demand = app.DemandCoordinator{Store: store, Now: func() time.Time { return w.now },
 		StatisticsMaxAge: 2 * time.Minute, GhostAbsence: 15 * time.Minute, Priority: cfg.Priority,
 		Runners: w.listRunners}
+	// The accumulator's clock must be the harness's virtual clock, because the
+	// scheduler judges its instants against the tick's instant. On the wall
+	// clock a run of refusals recorded thirteen real days after the simulated
+	// epoch is not measurable at all, the verdict fails closed, and the
+	// property would go green against a mechanism that never fires.
+	var guest *app.GuestLivenessTracker
+	if cfg.GuestDeathReleaseTicks > 0 {
+		guest = &app.GuestLivenessTracker{Probe: simGuestProbe{world: w},
+			Policy: cfg.Scheduler.GuestLiveness, Now: func() time.Time { return w.now }}
+	}
 	// Wired exactly as production wires it (internal/daemon/runtime.go): the engine
 	// folds each tick into the hold and the inventory's host gate reads it back.
 	stallHold := &domain.StallHold{Policy: domain.StalledAssignmentHold}
@@ -1063,13 +1079,7 @@ func newWorld(t testingT, cfg worldConfig, trace simTrace) *world {
 			Recovery: simRecovery{world: w}, Capacity: cfg.Scheduler.LinuxCapacity, Guards: cfg.Guards,
 			ElasticHostEnvelope: cfg.Scheduler.ElasticHostEnvelope, HostBudget: cfg.Scheduler.HostBudget,
 			StallHold: stallHold.Holding,
-			// The accumulator's clock must be the harness's virtual clock, because the
-			// scheduler judges its instants against the tick's instant. On the wall
-			// clock a run of refusals recorded thirteen real days after the simulated
-			// epoch is not measurable at all, the verdict fails closed, and the
-			// property would go green against a mechanism that never fires.
-			Guest: &app.GuestLivenessTracker{Probe: simGuestProbe{world: w},
-				Policy: cfg.Scheduler.GuestLiveness, Now: func() time.Time { return w.now }},
+			Guest:     guest,
 			// Wired exactly as production wires it (internal/daemon/runtime.go), and
 			// unconditionally for the same reason: the bound it enforces is not a
 			// configured mechanism. Leaving it nil is the pre-#246 world, and that is

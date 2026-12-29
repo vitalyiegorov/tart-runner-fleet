@@ -51,7 +51,7 @@ func NewInstallationTokenSource(config InstallationTokenConfig) (*InstallationTo
 		return nil, errors.New("valid GitHub App installation token configuration is required")
 	}
 	if config.HTTP == nil {
-		config.HTTP = http.DefaultClient
+		config.HTTP = HTTPClient
 	}
 	if config.Clock == nil {
 		config.Clock = realClock{}
