@@ -44,9 +44,7 @@ func nodeConfig(p platform, s size, r record, installation int64, repositories [
 				"installation": name, "targets": slugs, "scaleSets": scaleSets}},
 		},
 	}
-	if len(s.shapes) > 0 {
-		maps.Copy(node, p.config(s, r))
-	}
+	maps.Copy(node, p.config(s, r))
 	body, _ := json.Marshal(node) // strings and numbers always encode
 	cfg, err := config.Decode(bytes.NewReader(body))
 	if err != nil {

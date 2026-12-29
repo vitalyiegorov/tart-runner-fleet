@@ -641,7 +641,7 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 			t.Errorf("%+v was accepted", small)
 		}
 	}
-	if _, err := nodeConfig(mac, size{}, record{}, 0, nil, ""); err == nil {
+	if _, err := nodeConfig(linux, size{}, record{Node: "-"}, 0, nil, ""); err == nil {
 		t.Error("an empty configuration was accepted")
 	}
 }
