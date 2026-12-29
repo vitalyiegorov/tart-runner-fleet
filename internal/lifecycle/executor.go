@@ -177,7 +177,6 @@ type Readiness interface {
 }
 
 type Registration interface {
-	Registered(context.Context, string) (bool, error)
 	Deregister(context.Context, operations.Instance) error
 	AcquireAndGenerateJIT(context.Context, int64, string, string) (*githubscaleset.JITSecret, error)
 }
@@ -232,9 +231,6 @@ type ProvisionExecutor struct {
 	// from what an instance records.
 	Capabilities             map[domain.ProfileID][]string
 	WorkFolder               string
-	RegistrationTimeout      time.Duration
-	RegistrationPollInterval time.Duration
-	After                    func(time.Duration) <-chan time.Time
 }
 
 func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Operation) error {
@@ -346,21 +342,9 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			}
 			instance, err = e.advance(ctx, instance, operations.StateRegistering)
 		case operations.StateRegistering:
-			if e.Registration == nil {
-				return e.fail(ctx, instance, StageRegister)
-			}
-			// A stored ID is GitHub's own proof of the registration. A lookup by name
-			// adds nothing to it, and finds nothing once a quick job took its one-time
-			// runner with it.
-			if observeErr := e.waitRegistered(ctx, instance); observeErr != nil {
-				// A controller shutdown or operation deadline leaves the durable
-				// instance resumable in registering. The worker can safely retry it
-				// after restart without generating another JIT configuration.
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				return e.fail(ctx, instance, StageRegister)
-			}
+			// GitHub registered the runner before the guest received its configuration,
+			// so nothing is left to wait for. A lookup would only find nothing once a
+			// quick job took its one-time runner with it.
 			instance, err = e.advance(ctx, instance, operations.StateAssigned)
 		default:
 			return operations.ErrConflict
@@ -370,49 +354,6 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 		}
 	}
 	return safeError(StagePersist)
-}
-
-func (e ProvisionExecutor) waitRegistered(ctx context.Context, instance operations.Instance) error {
-	if instance.RunnerID > 0 {
-		return nil
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, e.registrationTimeout())
-	defer cancel()
-	for {
-		registered, err := e.Registration.Registered(waitCtx, instance.ID)
-		if err != nil {
-			return err
-		}
-		if registered {
-			return nil
-		}
-		select {
-		case <-waitCtx.Done():
-			return waitCtx.Err()
-		case <-e.after(e.registrationPollInterval()):
-		}
-	}
-}
-
-func (e ProvisionExecutor) registrationTimeout() time.Duration {
-	if e.RegistrationTimeout <= 0 {
-		return 30 * time.Second
-	}
-	return e.RegistrationTimeout
-}
-
-func (e ProvisionExecutor) registrationPollInterval() time.Duration {
-	if e.RegistrationPollInterval <= 0 {
-		return 250 * time.Millisecond
-	}
-	return e.RegistrationPollInterval
-}
-
-func (e ProvisionExecutor) after(delay time.Duration) <-chan time.Time {
-	if e.After == nil {
-		return time.After(delay)
-	}
-	return e.After(delay)
 }
 
 func (e ProvisionExecutor) workFolder() string {
@@ -755,17 +696,19 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 			}
 			instance, err = e.advance(ctx, instance, operations.StateStopping)
 		case operations.StateStopping:
-			if e.VM == nil {
+			if e.VM == nil || e.Control == nil {
 				return e.fail(ctx, instance, StageConfirm)
+			}
+			if instance.RunnerID == 0 {
+				// The lookup before the stop may have missed this runner, and once a
+				// lookup finds it no confirmation would ever succeed.
+				if deregisterErr := e.Control.Deregister(ctx, instance); deregisterErr != nil {
+					return classifiedError(StageDeregister, deregisterErr)
+				}
 			}
 			if confirmErr := e.waitConfirmed(ctx, instance.ID); confirmErr != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
-				}
-				// The lookup before the stop may have missed a runner without a stored
-				// ID. The next attempt would find it for good, so it is removed here.
-				if deregisterErr := e.Control.Deregister(ctx, instance); deregisterErr != nil {
-					return classifiedError(StageDeregister, deregisterErr)
 				}
 				return e.fail(ctx, instance, StageConfirm)
 			}

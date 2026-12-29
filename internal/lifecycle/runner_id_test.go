@@ -111,15 +111,15 @@ func TestADrainAsksGitHubToRemoveTheRunnerByItsID(t *testing.T) {
 // lookups that follow find the runner again, and the drain must still end.
 func TestADrainRemovesARunnerItsFirstLookupMissed(t *testing.T) {
 	state := &memoryState{instance: lifecycleInstance(operations.StateStopping)}
+	state.instance.RunnerID = 0
 	source := &fakeScaleControl{registered: true}
 	router := ControlRouter{State: state, Demand: fakeDemandReader{record: operations.DemandRecord{Status: operations.DemandJobCompleted}},
 		Sources: map[SourceKey]SourceBinding{{Repo: state.instance.Repo, Profile: state.instance.Profile}: {StoreKey: 3, Source: source}}}
 	calls := []string{}
-	drain := DrainExecutor{State: state, VM: fakeVM{calls: &calls}, Control: router, ConfirmationTimeout: 20 * time.Millisecond, ConfirmationPollInterval: time.Millisecond}
+	drain := DrainExecutor{State: state, VM: fakeVM{calls: &calls}, Control: router}
 	operation := operations.Operation{Kind: OperationDrain, ResourceID: state.instance.ID}
-	expectStage(t, drain.Execute(context.Background(), operation), StageConfirm, state, operations.StateStopping)
 	if err := drain.Execute(context.Background(), operation); err != nil || state.instance.State != operations.StateDeleted {
-		t.Fatalf("retried drain = %v, state %s", err, state.instance.State)
+		t.Fatalf("drain = %v, state %s", err, state.instance.State)
 	}
 	source.registered, source.err = true, scaleset.JobStillRunningError
 	state.instance.State, state.changes = operations.StateStopping, nil

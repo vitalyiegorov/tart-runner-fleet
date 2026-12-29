@@ -299,7 +299,7 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	}
 	return removalRun{t: t, world: w, store: store, id: id,
 		provision: lifecycle.ProvisionExecutor{State: store, VM: w, Ready: w, Registration: router, Bootstrap: w,
-			Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}, After: immediately},
+			Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}},
 		drain: lifecycle.DrainExecutor{State: store, VM: w, Control: router, After: immediately}}
 }
 

@@ -90,10 +90,6 @@ func TestControlRouterResolvesRegistrationAndFreshDrainState(t *testing.T) {
 	router := ControlRouter{State: state, Demand: fakeDemandReader{record: operations.DemandRecord{Status: operations.DemandJobCompleted}},
 		Sources: map[SourceKey]SourceBinding{{Repo: "owner/repo", Profile: domain.ProfileID("small")}: {StoreKey: 9, Source: source}},
 		Now:     func() time.Time { return now }}
-	registered, err := router.Registered(context.Background(), state.instance.ID)
-	if err != nil || !registered {
-		t.Fatalf("Registered() = %v, %v", registered, err)
-	}
 	runnerRegistered, err := router.RunnerRegistered(context.Background(), state.instance)
 	if err != nil || !runnerRegistered {
 		t.Fatalf("RunnerRegistered() = %v, %v", runnerRegistered, err)
@@ -124,9 +120,6 @@ func TestControlRouterFailsClosedForUnknownOrActiveDemand(t *testing.T) {
 	router := ControlRouter{State: state}
 	if _, err := router.AcquireAndGenerateJIT(context.Background(), 1, "missing", "_work"); err == nil {
 		t.Fatal("unknown runner JIT request accepted")
-	}
-	if _, err := router.Registered(context.Background(), state.instance.ID); !errors.Is(err, operations.ErrUncertain) {
-		t.Fatalf("unknown source = %v", err)
 	}
 	if _, err := router.RunnerRegistered(context.Background(), state.instance); !errors.Is(err, operations.ErrUncertain) {
 		t.Fatalf("unknown source for runner registration = %v", err)
@@ -258,7 +251,10 @@ func TestControlRouterPropagatesUnavailableStateAndScopedObservations(t *testing
 	}
 
 	for name, probe := range map[string]func() error{
-		"registration": func() error { _, err := (ControlRouter{}).Registered(ctx, instance.ID); return err },
+		"registration": func() error {
+			_, err := (ControlRouter{}).AcquireAndGenerateJIT(ctx, 1, instance.ID, "_work")
+			return err
+		},
 		"acquire": func() error {
 			_, err := router.AcquireAndGenerateJIT(ctx, instance.Demand.JobID, "", "_work")
 			return err

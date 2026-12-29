@@ -64,11 +64,12 @@ Where it is asked:
   the inventory asks for them too, on every tick and without authority. Alone they no longer allow a stop.
 - **A retry of a provision**: removed means clear the ID and register again; refused means the bootstrap did succeed, so
   go on.
-- **Registering**: the ID is the proof of registration, so no lookup follows. The lookup also left a guest in `registering` for good when a
-  quick job had already taken its one-time runner with it.
+- **Nowhere while registering.** GitHub registered the runner before the guest got its configuration, so the wait for a lookup by name
+  is gone. It left a guest in `registering` for good when a quick job had already taken its one-time runner with it.
 
-A row without an ID keeps the lookup by name: a crash came before the ID was stored, and then no guest ever
-had the configuration, or an older release wrote the row.
+A registration that GitHub answers without an ID is refused, and the next attempt removes it by name. A row without an ID keeps the
+lookup by name: a crash came before the ID was stored, and then no guest ever had the configuration, or an older release wrote the
+row. Its drain asks a second time after the stop, because the first lookup may have missed the runner.
 
 The ID is a column of its own, not a field of the scheduling metadata. Plans compare that document byte for byte, so a release
 that does not know the field would refuse every plan that touches such a guest after a rollback. An older release ignores
