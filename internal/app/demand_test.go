@@ -50,6 +50,12 @@ func (s statisticsReadErrorStore) DemandStatistics(context.Context, int64) (oper
 	return operations.DemandStatistics{}, errors.New("statistics down")
 }
 
+type activeDemandsErrorStore struct{ *fakeDemandStore }
+
+func (s activeDemandsErrorStore) ActiveDemands(context.Context, int64) ([]operations.DemandRecord, error) {
+	return nil, errors.New("demand rows down")
+}
+
 type statisticsNotFoundStore struct{ *fakeDemandStore }
 
 func (s statisticsNotFoundStore) DemandStatistics(context.Context, int64) (operations.DemandStatistics, error) {

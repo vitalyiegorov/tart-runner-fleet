@@ -147,9 +147,9 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, early, map[int64]int{7: 1}, nil); len(rows) != 1 || rows[0].Held != 2 || rows[0].Placed != 1 {
 		t.Fatalf("one job counted as waiting and as started: %+v", rows)
 	}
-	// GitHub counted no job in its last message, so that end got lost.
+	// GitHub counted one job in its last message, the guest here, so that end got lost.
 	assigned := store.statistics.Assigned
-	store.statistics.Assigned = 1 // the guest here
+	store.statistics.Assigned = 1
 	if rows = coordinator.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 1 || rows[0].Held != 1 || rows[0].Elsewhere != 0 {
 		t.Fatalf("a job that GitHub no longer counts still runs elsewhere: %+v", rows)
 	}
@@ -171,6 +171,10 @@ func TestScaleSetHeadroomFloorsAtTheLargerHeldCountAndOmitsTheUnknown(t *testing
 	broken := DemandCoordinator{Store: statisticsReadErrorStore{store}, Now: coordinator.Now}
 	if rows = broken.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
 		t.Fatalf("unreadable statistics are unknown, not zero: %+v", rows)
+	}
+	unlisted := DemandCoordinator{Store: activeDemandsErrorStore{store}, Now: coordinator.Now}
+	if rows = unlisted.scaleSetHeadroom(ctx, []Binding{binding}, in, nil, nil); len(rows) != 0 {
+		t.Fatalf("unreadable jobs are unknown, not absent elsewhere: %+v", rows)
 	}
 	unknownProfile := binding
 	unknownProfile.Profile.ID = "absent"

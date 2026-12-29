@@ -160,3 +160,11 @@ func TestTheEndOfADeadRunnerKeepsWhatTheNextDid(t *testing.T) {
 		})
 	}
 }
+
+func TestADeadRunnerIsNotDrainedWhenItsGuestCannotBeRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := testStore(t).drainDeadRunner(ctx, "trf-dead"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("an unreadable guest counts as gone: %v", err)
+	}
+}
