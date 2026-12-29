@@ -16,6 +16,7 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/adapters/sqlite"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/app"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/membership"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/telemetry"
 )
 
@@ -132,8 +133,9 @@ func TestOnlyAnOpenSessionIsConnected(t *testing.T) {
 		"closed":    {source: &recoveringScaleSetSource{source: &fakeSource{}, closed: true}},
 		"withdrawn": {source: &recoveringScaleSetSource{source: &fakeSource{}, suspended: true}},
 	} {
-		if test.source.Connected() != test.connected {
-			t.Errorf("%s: Connected() = %t", name, !test.connected)
+		connected := connectedAmong(map[membership.Key]yieldableSource{{Scope: "s", ID: 1}: test.source})
+		if connected(app.Binding{Scope: "s", ScaleSetID: 1}) != test.connected || connected(app.Binding{Scope: "other", ScaleSetID: 1}) {
+			t.Errorf("%s: connected = %t", name, !test.connected)
 		}
 	}
 }

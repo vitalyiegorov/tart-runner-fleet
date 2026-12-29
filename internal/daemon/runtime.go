@@ -481,6 +481,14 @@ func (s *recoveringScaleSetSource) Connected() bool {
 	return s.source != nil && !s.closed && !s.suspended && !s.released
 }
 
+// connectedAmong tells of a binding whether its session is live.
+func connectedAmong(sources map[membership.Key]yieldableSource) func(app.Binding) bool {
+	return func(binding app.Binding) bool {
+		source, ok := sources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(interface{ Connected() bool })
+		return ok && source.Connected()
+	}
+}
+
 // Suspended reports whether this binding is currently withdrawn.
 func (s *recoveringScaleSetSource) Suspended() bool {
 	s.mu.RLock()
@@ -1022,10 +1030,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					},
 					version: opts.Version, interval: auditInterval, health: health, now: d.now}
 				ingesters = append(ingesters, recoveryAuditor)
-				help = &app.Helping{Admitting: advertiser.Admitting, Connected: func(binding app.Binding) bool {
-					source, ok := memberSources[membership.Key{Scope: binding.Scope, ID: int(binding.ScaleSetID)}].(interface{ Connected() bool })
-					return ok && source.Connected()
-				}}
+				help = &app.Helping{Admitting: advertiser.Admitting, Connected: connectedAmong(memberSources)}
 			}
 		}
 		if canonicalRESTInventory {
