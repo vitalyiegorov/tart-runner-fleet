@@ -381,9 +381,10 @@ repository capped at four, that is `4` for `trf-linux-arm64-1x2`, `4` for
 
 The configured `maxCapacity` is a ceiling, not the number sent on every poll.
 With `canonicalJobInventory: true`, each poll advertises
-`min(maxCapacity, max(held + fit, placed + 1))`. `held` is what the set already
-owns: its live guests and queued demand, or GitHub's own fresh assigned count if
-that is larger. `placed` is the part of `held` that already has a guest here, so
+`min(maxCapacity + elsewhere, max(held + fit, placed + 1))`. `elsewhere` is how many of
+the set's jobs other nodes run (ADR 0115). `held` is what the set already
+owns: those, its live guests and queued demand, or GitHub's own fresh assigned count if
+that is larger. `placed` is the part of `held` that already has a guest, so
 `placed + 1` is the standing free slot of ADR 0082. `fit` is the set's share of
 what the node's current residual envelope can start once all the demand waiting
 on the node is charged. The node divides that residual once across all of its

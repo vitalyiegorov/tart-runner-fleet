@@ -349,6 +349,9 @@ func demandEventProgression(job *simJob) []operations.DemandEventKind {
 	kinds := []operations.DemandEventKind{operations.DemandJobAvailable}
 	switch job.status {
 	case jobAcquired:
+		if job.handedToDead {
+			return kinds // nothing says so until GitHub takes the job back
+		}
 		kinds = append(kinds, operations.DemandJobAssigned)
 	case jobRunning:
 		kinds = append(kinds, operations.DemandJobAssigned, operations.DemandJobStarted)

@@ -65,6 +65,7 @@ type ScaleSetHeadroom struct {
 // stays the ceiling and `fleet config validate` keeps its meaning. It never
 // lowers it below what the set holds (up to that ceiling): GitHub has already
 // placed that work here, and an assigned job cannot be moved without a cancel.
+// The set's jobs that other nodes run take no room here and come on top (ADR 0115).
 //
 // Nor does it ever leave a set without one free slot while none of its work is
 // waiting for a guest, a standing offer (issue #422). GitHub assigns a job only

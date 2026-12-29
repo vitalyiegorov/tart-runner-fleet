@@ -84,6 +84,8 @@ failure, because a node that is offered nothing has nothing waiting to report.
 
 ### What does not change
 
+- (ADR 0115: jobs of the set that other nodes run come on top of the ceiling, and
+  `app.AdvertisedCapacity` alone applies it.)
 - The configured value stays the ceiling. The adapter clamps the provider's
   answer to `[0, maxCapacity]`, so ADR 0015's truthful capacity and its
   validation keep their meaning. The dynamic value can only lower it.

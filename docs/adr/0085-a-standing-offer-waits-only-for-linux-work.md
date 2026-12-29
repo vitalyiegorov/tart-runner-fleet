@@ -66,7 +66,8 @@ What stays the same:
 - **#422's guarantee.** A node full of drainable Linux work still offers `+1`.
   Every #422 and #428 reproduction was a Linux-full or gated node, and each
   keeps the behaviour it had.
-- **Never below held, never above configured.** A stranded set advertises
+- **Never below held, never above configured** (plus the jobs that other nodes run,
+  ADR 0115). A stranded set advertises
   `min(configured, held + fit)`, so work GitHub already placed is kept, and a
   set configured at 0 advertises 0.
 - **macOS sets are unchanged.** For a macOS profile the function is always

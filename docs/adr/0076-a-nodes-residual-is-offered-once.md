@@ -113,7 +113,8 @@ every scope.
 ## What does not change
 
 - `AdvertisedCapacity` is unchanged: `min(configured, held + share)`, never
-  below what is held, never above the configured ceiling (ADR 0015).
+  below what is held, never above the configured ceiling (ADR 0015) plus the jobs that other nodes run
+  (ADR 0115).
 - Admission is unchanged. The partition decides only what is advertised. The
   simulation corpus digest is identical before and after.
 - A set whose statistics cannot be read is still left out and advertises its
