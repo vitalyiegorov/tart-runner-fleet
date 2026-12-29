@@ -2081,7 +2081,7 @@ type restQueueIngester struct {
 	next          time.Time
 	reporter      *failureReporter
 	// zeroSince dates each audited set's unbroken run of zero assignments.
-	zeroSince map[int64]time.Time
+	zeroSince map[scalesetaudit.Key]time.Time
 }
 
 type queueObserver interface {
@@ -2287,18 +2287,18 @@ func (r *restQueueIngester) auditedAssignments(now time.Time) []app.ScaleSetAssi
 		return nil
 	}
 	var rows []app.ScaleSetAssignment
-	zeroSince := make(map[int64]time.Time, len(snapshot.AuditedScaleSets))
+	zeroSince := make(map[scalesetaudit.Key]time.Time, len(snapshot.AuditedScaleSets))
 	for _, row := range snapshot.AuditedScaleSets {
-		id, usable := int64(row.ScaleSetID), fresh(row.ObservedAt)
+		key, usable := scalesetaudit.Key{Scope: row.Scope, ID: row.ScaleSetID}, fresh(row.ObservedAt)
 		if row.Assigned == 0 {
-			since, standing := r.zeroSince[id]
+			since, standing := r.zeroSince[key]
 			if !standing {
 				since = row.ObservedAt
 			}
-			zeroSince[id] = since
+			zeroSince[key] = since
 			usable = usable && row.ObservedAt.Sub(since) > takeBack
 		}
-		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: id, Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, ObservedAt: row.ObservedAt, Fresh: usable})
+		rows = append(rows, app.ScaleSetAssignment{Scope: row.Scope, ID: int64(row.ScaleSetID), Name: row.Name, Labels: row.Labels, Assigned: row.Assigned, ObservedAt: row.ObservedAt, Fresh: usable})
 	}
 	r.zeroSince = zeroSince
 	return rows

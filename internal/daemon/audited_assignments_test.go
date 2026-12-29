@@ -29,11 +29,13 @@ func TestAZeroAssignmentCountsOnceItHasStood(t *testing.T) {
 	} {
 		at := start.Add(step.after)
 		row := telemetry.ParkedScaleSetMetric{Scope: "owner", ScaleSetID: 2, Name: "trf-small", Assigned: step.assigned, ObservedAt: at}
-		if err := health.SetScaleSetAudit([]telemetry.ParkedScaleSetMetric{row}, nil, at); err != nil {
+		// Set IDs repeat between organizations; the busy one must not hide the other's run.
+		namesake := telemetry.ParkedScaleSetMetric{Scope: "other", ScaleSetID: 2, Name: "trf-small", Assigned: 1, ObservedAt: at}
+		if err := health.SetScaleSetAudit([]telemetry.ParkedScaleSetMetric{row, namesake}, nil, at); err != nil {
 			t.Fatal(err)
 		}
 		for range 2 { // the same reading, read twice, stands no longer
-			if rows := ingester.auditedAssignments(at); len(rows) != 1 || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
+			if rows := ingester.auditedAssignments(at); len(rows) != 2 || !rows[1].Fresh || rows[0].Assigned != step.assigned || rows[0].Fresh != step.usable {
 				t.Fatalf("%s: %+v", step.name, rows)
 			}
 		}
