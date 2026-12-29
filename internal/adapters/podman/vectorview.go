@@ -61,19 +61,31 @@ func (a *Adapter) vectorViewMounts(spec executor.InstanceSpec) []string {
 	if !ok {
 		return nil
 	}
+	// Without `z`, SELinux keeps every container from reading them. It does nothing elsewhere.
 	return []string{
-		"-v", cpuinfo + ":" + procCPUInfo + ":ro",
-		"-v", stat + ":" + procStat + ":ro",
+		"-v", cpuinfo + ":" + procCPUInfo + ":ro,z",
+		"-v", stat + ":" + procStat + ":ro,z",
 	}
 }
 
 // writeVectorView materialises the two files for one CPU width, idempotently.
 //
-// They are keyed by width alone because their content depends on nothing else:
-// two containers of the same profile share one pair, and a controller restart
-// rewrites what it already wrote. Nothing here is per-instance, so nothing has
-// to be cleaned up when an instance ends.
+// They are keyed by width alone because two containers of the same profile share one
+// pair. A controller writes each pair once: a file that is replaced while another container
+// starts has lost the SELinux label Podman gave it. Nothing here is per-instance, so
+// nothing has to be cleaned up when an instance ends.
 func (a *Adapter) writeVectorView(cpu int) (cpuinfoPath, statPath string, ok bool) {
+	directory := filepath.Join(a.VectorViewDir, strconv.Itoa(cpu))
+	cpuinfoPath, statPath = filepath.Join(directory, "cpuinfo"), filepath.Join(directory, "stat")
+	a.vectorViewMu.Lock()
+	defer a.vectorViewMu.Unlock()
+	if a.vectorViews[cpu] {
+		_, cpuinfoErr := os.Stat(cpuinfoPath)
+		_, statErr := os.Stat(statPath)
+		if cpuinfoErr == nil && statErr == nil {
+			return cpuinfoPath, statPath, true
+		}
+	}
 	source := a.vectorViewSource()
 	rawCPUInfo, err := source(procCPUInfo)
 	if err != nil {
@@ -90,15 +102,16 @@ func (a *Adapter) writeVectorView(cpu int) (cpuinfoPath, statPath string, ok boo
 	if !cpuInfoOK || !statOK {
 		return "", "", false
 	}
-	directory := filepath.Join(a.VectorViewDir, strconv.Itoa(cpu))
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return "", "", false
 	}
-	cpuinfoPath = filepath.Join(directory, "cpuinfo")
-	statPath = filepath.Join(directory, "stat")
 	if !writeFileAtomic(cpuinfoPath, narrowedCPUInfo) || !writeFileAtomic(statPath, narrowedStat) {
 		return "", "", false
 	}
+	if a.vectorViews == nil {
+		a.vectorViews = map[int]bool{}
+	}
+	a.vectorViews[cpu] = true
 	return cpuinfoPath, statPath, true
 }
 
@@ -196,8 +209,7 @@ func statCPUIndex(line string) (int, bool) {
 var chmodStaged = os.Chmod
 
 // writeFileAtomic replaces a file by rename so a container can never bind-mount
-// a half-written one. A concurrent writer of the same width writes identical
-// bytes, so the loser of the race is harmless.
+// a half-written one.
 func writeFileAtomic(path string, content []byte) bool {
 	staging := path + ".staging"
 	// 0644 because the reader is the container's user, which rootless podman maps

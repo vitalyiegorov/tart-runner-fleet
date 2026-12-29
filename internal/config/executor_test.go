@@ -172,6 +172,26 @@ func TestEmulatorSlotsRoundTripAndValidation(t *testing.T) {
 	}
 }
 
+func TestYieldMemoryRoundTripsAndNeedsABackend(t *testing.T) {
+	cfg := podmanNode()
+	var encoded bytes.Buffer
+	if err := Encode(&encoded, cfg); err != nil || strings.Contains(encoded.String(), "yieldMemory") {
+		t.Fatalf("a node that does not yield says so: %v", err)
+	}
+	cfg.Executor.YieldMemory = true
+	encoded.Reset()
+	if err := Encode(&encoded, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if decoded, err := Decode(&encoded); err != nil || !decoded.Executor.YieldMemory {
+		t.Fatalf("yieldMemory did not round trip: %#v, %v", decoded.Executor, err)
+	}
+	cfg.Executor = Executor{YieldMemory: true}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("yieldMemory without an executor was accepted")
+	}
+}
+
 func TestEmulatorSlotsPolicyPublishesCapabilityWithoutHostPath(t *testing.T) {
 	cfg := podmanNode()
 	cfg.Executor.EmulatorSlotsDir = "/private/operator/emulator-slots"
@@ -185,5 +205,21 @@ func TestEmulatorSlotsPolicyPublishesCapabilityWithoutHostPath(t *testing.T) {
 	}
 	if strings.Contains(encoded.String(), cfg.Executor.EmulatorSlotsDir) {
 		t.Fatal("policy published a host path")
+	}
+}
+
+// The size of the largest guest decides whether `fleet doctor` asks for protection from
+// the kernel's memory killer (ADR 0104).
+func TestTheLargestLinuxProfileBoundsAGuest(t *testing.T) {
+	cfg := Config{}
+	if largest := cfg.LargestLinuxProfileMiB(); largest != 0 {
+		t.Errorf("a node without Linux profiles has a guest of %d MiB", largest)
+	}
+	for _, memory := range []int{4096, 8192, 2048} {
+		cfg.Linux.Profiles = append(cfg.Linux.Profiles, Default().Linux.Profiles[0])
+		cfg.Linux.Profiles[len(cfg.Linux.Profiles)-1].Resources.MemoryMiB = memory
+	}
+	if largest := cfg.LargestLinuxProfileMiB(); largest != 8192 {
+		t.Errorf("the largest guest has %d MiB", largest)
 	}
 }

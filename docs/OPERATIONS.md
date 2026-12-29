@@ -8,9 +8,10 @@ singleton lease ([ADR 0106](adr/0106-the-kernel-decides-who-is-the-controller.md
 recover expired outbox leases, and stop on lease loss. Canary additionally requires exact scope/profile flags
 and runs at most one lifecycle operation concurrently. Promotion is never
 implicit: keep the incumbent installed until a real queued job has completed,
-deregistered, stopped, and deleted through the Go controller. A Mac without an
+deregistered, stopped, and deleted through the Go controller. A machine without an
 incumbent has nothing to compare or fall back to: there, typing `start` in
-`fleet setup` is the promotion ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md)).
+`fleet setup` is the promotion ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md),
+[ADR 0114](adr/0114-setup-makes-one-linux-machine-a-node.md)).
 
 ## Self-hosting and bootstrap
 
@@ -117,7 +118,10 @@ from the host's current RAM and swap each time status is published. The row
 fails while the value is weaker than the target or is -1000, and then names
 the exact command for the node; it also fails when the value or the target
 cannot be read. On macOS or a node with no backend it
-reads `not applicable`.
+reads `not applicable`. A node with `"yieldMemory": true` under `executor` accepts the
+kernel's own order, in which a job may be ended before another program, and asks for no
+protection: the row then reads `needs 1000 or lower`. `fleet setup` writes that, because the
+protection takes root and changes the whole machine. Remove the key to be asked for it.
 
 The unit is the one the daemon runs under: `tart-runner-fleet-authority.service`,
 `-canary.service` or `-shadow.service`, or `tart-runner-fleet.service` in

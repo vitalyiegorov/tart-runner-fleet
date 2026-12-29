@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -933,5 +934,184 @@ func TestSystemdRollbackFailsClosedReloadingTheRestoredUpdater(t *testing.T) {
 
 	if err := host.Rollback(context.Background(), current); err == nil {
 		t.Fatal("systemd failure accepted")
+	}
+}
+
+// systemdManager answers for the units that `disable --now` has not stopped.
+type systemdManager struct {
+	*fakeCommand
+	running map[string]string
+	stuck   string
+	// updating is an updater that arms its timer just before it is stopped, and the timer
+	// starts another.
+	updating bool
+}
+
+func (m *systemdManager) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	output, err := m.fakeCommand.Run(ctx, name, args...)
+	if err != nil || name != "systemctl" {
+		return output, err
+	}
+	unit := args[len(args)-1]
+	switch args[1] {
+	case "restart", "enable":
+		m.running[unit] = "active"
+	case "disable":
+		return nil, errors.New("Unit " + unit + " does not exist")
+	case "stop":
+		for _, unit := range args[2:] {
+			if unit != m.stuck {
+				delete(m.running, unit)
+			}
+		}
+		if slices.Contains(args, systemdUpdaterUnit) && m.updating {
+			// A timer that is armed starts an updater at once.
+			m.updating = false
+			m.running[systemdUpdaterTimer], m.running[systemdUpdaterUnit] = "active", "active"
+		}
+	case "show":
+		state := m.running[unit]
+		if state == "" {
+			state = "inactive"
+		}
+		return []byte("ActiveState=" + state + "\n"), nil
+	}
+	return output, nil
+}
+
+func systemdNewNode(t *testing.T) (*SystemdHost, *systemdManager, Generation) {
+	t.Helper()
+	host, command, _, candidate, _ := systemdFixture(t)
+	manager := &systemdManager{fakeCommand: command, running: map[string]string{}}
+	host.command, command.current = manager, ""
+	if err := errors.Join(os.RemoveAll(host.unitsDir), os.Remove(filepath.Join(host.stateDir, InstalledGenerationFile))); err != nil {
+		t.Fatal(err)
+	}
+	return host, manager, candidate
+}
+
+func TestSystemdInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
+	host, manager, candidate := systemdNewNode(t)
+	if err := host.Install(context.Background(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	if installed, err := host.Current(context.Background()); err != nil || installed != candidate {
+		t.Fatalf("installed %+v, %v", installed, err)
+	}
+	// Enabled, so that it starts with the machine.
+	requireCalls(t, systemctlCalls(manager.fakeCommand), []string{
+		"systemctl --user daemon-reload",
+		"systemctl --user enable " + systemdAuthorityUnit,
+		"systemctl --user restart " + systemdAuthorityUnit,
+		"systemctl --user daemon-reload",
+		"systemctl --user enable --now " + systemdUpdaterTimer,
+	})
+
+	manager.stuck = systemdAuthorityUnit
+	if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), systemdAuthorityUnit+" did not stop: ActiveState=active") {
+		t.Fatalf("a running daemon counts as removed: %v", err)
+	}
+	if _, err := host.Current(context.Background()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("half of a removal counts as installed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(host.unitsDir, systemdAuthorityUnit)); err != nil {
+		t.Fatalf("the unit of a running daemon was deleted: %v", err)
+	}
+	// An updater that does not stop could write the timer once more.
+	if err := host.Install(context.Background(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	manager.stuck = systemdUpdaterUnit
+	manager.running[systemdUpdaterUnit] = "active"
+	if err := errors.Join(os.WriteFile(filepath.Join(host.unitsDir, systemdUpdaterTimer), nil, 0o600), host.Remove(context.Background())); err == nil || !strings.Contains(err.Error(), systemdUpdaterUnit+" did not stop") {
+		t.Fatalf("a running updater counts as removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(host.unitsDir, systemdUpdaterTimer)); err != nil {
+		t.Fatalf("the timer of a running updater was deleted: %v", err)
+	}
+	manager.stuck = ""
+	// The updater had been at work, and still is.
+	manager.updating = true
+	if err := os.WriteFile(filepath.Join(host.stateDir, UpdateJournalFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		manager.calls = nil
+		if err := host.Remove(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if left, err := os.ReadDir(host.unitsDir); err != nil || len(left) != 0 || len(manager.running) != 0 {
+			t.Fatalf("left %v, running %v, %v", left, manager.running, err)
+		}
+	}
+	// The updater goes first, so that it cannot start what is being stopped.
+	requireCalls(t, systemctlCalls(manager.fakeCommand), []string{
+		"systemctl --user show-environment",
+		"systemctl --user stop " + systemdUpdaterTimer + " " + systemdUpdaterUnit,
+		"systemctl --user stop " + systemdUpdaterTimer + " " + systemdUpdaterUnit,
+		"systemctl --user show -p ActiveState " + systemdUpdaterTimer,
+		"systemctl --user show -p ActiveState " + systemdUpdaterUnit,
+		"systemctl --user disable " + systemdUpdaterTimer,
+		"systemctl --user disable " + systemdUpdaterUnit,
+		"systemctl --user stop " + systemdAuthorityUnit,
+		"systemctl --user show -p ActiveState " + systemdAuthorityUnit,
+		"systemctl --user disable " + systemdAuthorityUnit,
+		"systemctl --user daemon-reload",
+	})
+	if _, err := os.Stat(filepath.Join(host.stateDir, UpdateJournalFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the journal would keep this node from being installed again: %v", err)
+	}
+	if err := host.Install(context.Background(), candidate); err != nil {
+		t.Fatalf("installing again: %v", err)
+	}
+}
+
+func TestSystemdInstallAndRemoveStopAtTheFirstFailure(t *testing.T) {
+	for _, needle := range []string{"config validate", "--user daemon-reload", "--user enable " + systemdAuthorityUnit,
+		"--user restart", "status --require-healthy"} {
+		host, manager, candidate := systemdNewNode(t)
+		manager.fail = map[string]error{needle: errors.New("refused by " + needle)}
+		if err := host.Install(context.Background(), candidate); err == nil || !strings.Contains(err.Error(), needle) {
+			t.Errorf("%s: %v", needle, err)
+		}
+		if _, err := os.Stat(filepath.Join(host.unitsDir, systemdUpdaterTimer)); err == nil {
+			t.Errorf("%s: the updater was installed", needle)
+		}
+	}
+	host, _, candidate := systemdNewNode(t)
+	if err := os.WriteFile(host.unitsDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Install(context.Background(), candidate); err == nil {
+		t.Error("a file in place of the units directory was accepted")
+	}
+	host, _, candidate = systemdNewNode(t)
+	if err := os.Remove(filepath.Join(candidate.ReleaseDir, systemdAuthorityUnit)); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Install(context.Background(), candidate); err == nil {
+		t.Error("a release without its unit was installed")
+	}
+
+	for needle, want := range map[string]string{"show-environment": "does not answer",
+		"ActiveState " + systemdUpdaterTimer: "ask systemd about", "ActiveState " + systemdAuthorityUnit: "ask systemd about"} {
+		host, manager, _ := systemdNewNode(t)
+		manager.fail = map[string]error{needle: errors.New("refused")}
+		if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", needle, err)
+		}
+	}
+	for _, name := range []string{InstalledGenerationFile, UpdateJournalFile, systemdUpdaterTimer} {
+		host, _, _ := systemdNewNode(t)
+		directory := host.stateDir
+		if name == systemdUpdaterTimer {
+			directory = host.unitsDir
+		}
+		if err := os.MkdirAll(filepath.Join(directory, name, "in the way"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := host.Remove(context.Background()); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

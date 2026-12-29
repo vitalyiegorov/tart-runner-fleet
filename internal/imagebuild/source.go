@@ -62,7 +62,9 @@ var defaultImage = image{
 // release (ADR 0041), so an operator may name a newer version and its SHA-256.
 const (
 	DefaultRunnerVersion = "2.339.1"
-	DefaultRunnerSHA256  = "7858ee3f0b31047857e4d2a5ab1858ac57dc585152033cc3c806434376826962"
+	// DefaultName is the image of a Mac unless the operator names another.
+	DefaultName         = "macos-runner-base"
+	DefaultRunnerSHA256 = "7858ee3f0b31047857e4d2a5ab1858ac57dc585152033cc3c806434376826962"
 )
 
 func runnerDownload(version, sum string) download {

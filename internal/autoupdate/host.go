@@ -215,12 +215,16 @@ func NewLocalHost(cfg LocalHostConfig, command Command) (*LocalHost, error) {
 
 // ManagedHost is a Host that a node can also be enrolled into and whose
 // periodic updater can be handed a new generation: the whole surface
-// `fleet update` drives.
+// `fleet update` and `fleet setup` drive.
 type ManagedHost interface {
 	Host
 	Adopt(context.Context, Generation) error
 	FinishUpdaterHandoff(context.Context, Generation) error
 	ReferencedReleases(context.Context) ([]string, error)
+	// Install and Remove are the first and the last step of a node that `fleet setup`
+	// made.
+	Install(context.Context, Generation) error
+	Remove(context.Context) error
 }
 
 // NewHost builds the release transaction for the supervisor this node names.

@@ -22,7 +22,6 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/credentials"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/hostpaths"
-	"github.com/vitalyiegorov/tart-runner-fleet/internal/imagebuild"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/provision"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/reconcile"
@@ -78,8 +77,8 @@ type dependencies struct {
 	// and delete, never create (issue #475).
 	openRetire  func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error)
 	writeConfig func(string, config.Config) error
-	buildImage  func(context.Context, imagebuild.Request, io.Writer) error
-	setup       func(io.Writer, autoupdate.Command, string) (setup.Setup, error)
+	image       imageKind
+	setup       func(context.Context, io.Writer, autoupdate.Command, string) (setup.Setup, error)
 	command     autoupdate.Command
 	version     string
 }
@@ -154,9 +153,9 @@ func defaultDependencies() dependencies {
 			return githubscaleset.NewRetirer(cfg)
 		},
 		writeConfig: atomicWriteConfig,
-		buildImage:  buildImage,
-		setup: func(out io.Writer, command autoupdate.Command, version string) (setup.Setup, error) {
-			return setup.ForThisHost(os.Stdin, out, command, version)
+		image:       imageFor(runtime.GOOS),
+		setup: func(ctx context.Context, out io.Writer, command autoupdate.Command, version string) (setup.Setup, error) {
+			return setup.ForThisHost(ctx, os.Stdin, out, command, version)
 		},
 		command: execCommand{},
 		version: defaultVersion,
@@ -1653,19 +1652,20 @@ READ-ONLY COMMANDS (observe/shadow safe)
     unjudged.
   fleet version | api-version
 
-ONE MAC, FROM NOTHING
+ONE MACHINE, FROM NOTHING
   fleet setup
-    Make this Mac run the jobs of one GitHub organization or repository. It asks
+    Make this Mac or Linux machine run the jobs of one GitHub organization or repository. It asks
     three things, builds what is missing and starts the service. Safe to run again
-    after an interruption; it never changes an existing installation (ADR 0110).
+    after an interruption; it never changes an existing installation (ADR 0110, 0114).
   fleet uninstall
     Remove everything fleet setup created. Refused while a job is running.
 
-MACOS IMAGE
+RUNNER IMAGE
   fleet image build [--name NAME] [--runner-version X.Y.Z --runner-sha256 SHA256]
-    Build the macOS base image for this Mac's runners from pinned downloads, and
-    check it in a clone before it gets its name. Safe to run again after an
-    interruption; it never changes an existing VM (ADR 0109).
+    Build the image that this machine's runners use from pinned downloads: on a Mac
+    a macOS VM, on Linux a container image. It gets its name only after the runner
+    in it has started. Safe to run again after an interruption; it never changes an
+    existing image (ADR 0109, 0114).
 
 GUARDED BOOTSTRAP
   fleet scale-sets provision --config path

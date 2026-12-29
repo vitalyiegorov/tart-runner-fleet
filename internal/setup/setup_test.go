@@ -50,7 +50,7 @@ var testKey = sync.OnceValue(func() string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 })
 
-// world is one Mac, one GitHub and one operator with a browser.
+// world is one machine, one GitHub and one operator with a browser.
 type world struct {
 	t       *testing.T
 	home    string
@@ -80,7 +80,8 @@ type world struct {
 	sets     map[int]string
 	jobs     map[int]int
 	setErr   error
-	vms      []executor.Instance
+	guests   []executor.Instance
+	units    map[string]bool
 	built    int
 	buildErr error
 	cleaned  int
@@ -90,32 +91,36 @@ type world struct {
 
 func newWorld(t *testing.T, answers ...string) *world {
 	t.Helper()
-	w := &world{t: t, home: t.TempDir(), out: &bytes.Buffer{}, fail: map[string]error{}, sets: map[int]string{41: "somebody-elses"},
+	return newWorldOn(t, mac, answers...)
+}
+
+func newWorldOn(t *testing.T, platform platform, answers ...string) *world {
+	t.Helper()
+	w := &world{t: t, units: map[string]bool{}, home: t.TempDir(), out: &bytes.Buffer{}, fail: map[string]error{}, sets: map[int]string{41: "somebody-elses"},
 		accounts: map[string]string{"acme": "Organization", "ada": "User"}, repositories: []repository{{FullName: "acme/app", Private: true}}}
 	w.github = httptest.NewServer(http.HandlerFunc(w.serveGitHub))
 	t.Cleanup(func() { w.browser.Wait(); w.github.Close() })
-	layout := hostpaths.For("darwin", w.home, "", func(string) string { return "" }, 501)
-	release := filepath.Join(layout.Root, "releases", testVersion)
-	w.release(release)
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	system := "darwin"
+	if platform.workflow == "linux" {
+		system = "linux"
 	}
-	address := free.Addr().String()
-	_ = free.Close()
-	w.setup = Setup{Layout: layout, ReleaseDir: release, Version: testVersion, Out: w.out, Web: w.github.URL, API: w.github.URL + "/api",
+	layout := hostpaths.For(system, w.home, "", func(string) string { return "" }, 501)
+	release := filepath.Join(layout.Root, "releases", testVersion)
+	w.release(release, system)
+	w.setup = Setup{platform: platform, Layout: layout, ReleaseDir: release, Version: testVersion, Out: w.out, Web: w.github.URL, API: w.github.URL + "/api",
 		HTTP: w.github.Client(), Command: w, Machine: func(context.Context) (Machine, error) {
-			return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 200}, nil
+			return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 200, StoreGB: 200}, nil
 		},
 		Missing: func(context.Context, bool) []string { return nil },
-		VMs:     func(context.Context) ([]executor.Instance, error) { return slices.Clone(w.vms), nil },
+		Guests:  func(context.Context) ([]executor.Instance, error) { return slices.Clone(w.guests), nil },
 		CleanBuild: func(context.Context) error {
 			if w.cleanErr == nil {
 				w.cleaned++
 			}
 			return w.cleanErr
 		},
-		BuildImage: w.build, HealthAddress: address, Poll: time.Millisecond, ReadyAttempts: 3,
+		BuildImage: w.build, HealthAddress: "127.0.0.1:1", // nothing listens there
+		Poll: time.Millisecond, ReadyAttempts: 3,
 		Provision: func(githubscaleset.GitHubAppAdminConfig) (provision.Client, error) { return w, nil },
 		Retirer:   func(githubscaleset.GitHubAppAdminConfig) (provision.Retirer, error) { return w, nil },
 		Doctor:    func(context.Context) { w.doctored++ },
@@ -124,25 +129,47 @@ func newWorld(t *testing.T, answers ...string) *world {
 	return w
 }
 
+// anotherDaemon answers on the daemon's port until the test ends.
+func (w *world) anotherDaemon() {
+	w.t.Helper()
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = busy.Close() })
+	w.setup.HealthAddress = busy.Addr().String()
+}
+
 func (w *world) answers(lines ...string) {
 	w.setup.In = bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n"))
 }
 
 // release unpacks a release as install.sh does.
-func (w *world) release(directory string) {
+func (w *world) release(directory, system string) {
 	w.t.Helper()
-	const plist = "com.vitalyiegorov.tart-runner-fleet.authority.plist"
-	template, err := os.ReadFile("../../launchd/" + plist)
-	if err != nil {
-		w.t.Fatal(err)
+	services, fleet := []string{"launchd/com.vitalyiegorov.tart-runner-fleet.authority.plist"}, "fleet"
+	if system == "linux" {
+		fleet = autoupdate.SystemdTarget().ControllerAsset()
+		services = []string{"systemd/tart-runner-fleet-authority.service", "systemd/tart-runner-fleet-updater.service", "systemd/tart-runner-fleet-updater.timer"}
+	}
+	files := map[string][]byte{"RELEASE_VERSION": []byte(testVersion + "\n"), "fleet": []byte("binary")}
+	for _, service := range services {
+		body, err := os.ReadFile("../../" + service)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		files[filepath.Base(service)] = body
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		w.t.Fatal(err)
 	}
 	var sums strings.Builder
-	for name, body := range map[string][]byte{"RELEASE_VERSION": []byte(testVersion + "\n"), "fleet": []byte("binary"), plist: template} {
+	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(directory, name), body, 0o700); err != nil {
 			w.t.Fatal(err)
+		}
+		if name == "fleet" {
+			name = fleet
 		}
 		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(body), name)
 	}
@@ -190,8 +217,20 @@ func (w *world) Run(_ context.Context, name string, args ...string) ([]byte, err
 		return []byte(`{"data":{"controllerVersion":"` + testVersion + `","controllerMode":"authority","healthy":{"ok":true}}}`), nil
 	case strings.HasPrefix(call, "launchctl print gui/501/"):
 		return nil, missingService{}
-	case strings.HasPrefix(call, "tart delete "):
-		w.vms = slices.DeleteFunc(w.vms, func(vm executor.Instance) bool { return vm.Name == args[1] })
+	case strings.HasPrefix(call, "systemctl --user restart "), strings.HasPrefix(call, "systemctl --user enable "):
+		w.units[args[len(args)-1]] = true
+	case strings.HasPrefix(call, "systemctl --user stop "):
+		for _, unit := range args[2:] {
+			delete(w.units, unit)
+		}
+	case strings.HasPrefix(call, "systemctl --user show -p "):
+		if w.units[args[len(args)-1]] {
+			return []byte("ActiveState=active\n"), nil
+		}
+		return []byte("ActiveState=inactive\n"), nil
+	case strings.HasPrefix(call, "tart delete "), strings.HasPrefix(call, "podman rm "), strings.HasPrefix(call, "podman image rm "):
+		gone := strings.TrimPrefix(args[len(args)-1], "localhost/")
+		w.guests = slices.DeleteFunc(w.guests, func(guest executor.Instance) bool { return guest.Name == gone })
 	}
 	return nil, nil
 }
@@ -206,7 +245,7 @@ func (w *world) build(_ context.Context, name string) error {
 		return w.buildErr
 	}
 	w.built++
-	w.vms = append(w.vms, executor.Instance{Name: name, Power: domain.InstancePowerStopped})
+	w.guests = append(w.guests, executor.Instance{Name: name, Power: domain.InstancePowerStopped})
 	return nil
 }
 
@@ -419,7 +458,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	if scope.Kind != config.ScopeOrganization || scope.ConfigURL != "https://github.com/acme" || !slices.Equal(scope.Targets, []string{"acme/app", "acme/site"}) {
 		t.Errorf("scope = %+v", scope)
 	}
-	if cfg.GitHub.App.PrivateKeyFile != w.setup.state(keyFile) || cfg.GitHub.Installations[0].InstallationID != 99 || cfg.MacOS.BaseVM != w.own(imageName) {
+	if cfg.GitHub.App.PrivateKeyFile != w.setup.state(keyFile) || cfg.GitHub.Installations[0].InstallationID != 99 || cfg.MacOS.BaseVM != w.own(macImage) {
 		t.Errorf("github = %+v", cfg.GitHub)
 	}
 	if info, err := os.Stat(w.setup.state(keyFile)); err != nil || info.Mode() != 0o600 {
@@ -445,7 +484,7 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 		t.Errorf("a second setup did something: %v", w.calls[calls:])
 	}
 
-	w.vms = append(w.vms, executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerStopped},
+	w.guests = append(w.guests, executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerStopped},
 		executor.Instance{Name: w.guest("macos-builder") + "-backup", Power: domain.InstancePowerRunning})
 	w.answers(removeWord)
 	if err := w.setup.Remove(context.Background()); err != nil {
@@ -454,8 +493,8 @@ func TestSetupInstallsAnOrganizationAndUninstallRemovesIt(t *testing.T) {
 	if left := w.tree(); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.vms) != 1 || !strings.HasSuffix(w.vms[0].Name, "-backup") {
-		t.Errorf("sets %v, uninstalled %t, VMs %v", w.sets, w.uninstalled, w.vms)
+	if w.cleaned != 1 || len(w.sets) != 1 || w.sets[41] == "" || !w.uninstalled || len(w.guests) != 1 || !strings.HasSuffix(w.guests[0].Name, "-backup") {
+		t.Errorf("sets %v, uninstalled %t, guests %v", w.sets, w.uninstalled, w.guests)
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, "/organizations/acme/settings/apps/unyoke-acme/advanced") {
 		t.Errorf("the App's own page was not opened: %s", last)
@@ -486,7 +525,7 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	w.answers(startWord)
 	mustFail(t, w.setup.Run(context.Background()), "more repositories than ada/app")
 	w.selection = ""
-	w.vms = []executor.Instance{{Name: imageName, Power: domain.InstancePowerStopped}}
+	w.guests = []executor.Instance{{Name: macImage, Power: domain.InstancePowerStopped}}
 	w.install()
 	if w.form != "/settings/apps/new" || w.built != 1 {
 		t.Errorf("form %s, built %d", w.form, w.built)
@@ -498,7 +537,7 @@ func TestSetupServesOneRepositoryOfAPersonalAccount(t *testing.T) {
 	if err := w.setup.Remove(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.vms) != 1 {
+	if len(w.guests) != 1 {
 		t.Error("the image that was there before setup was deleted")
 	}
 	if last := w.calls[len(w.calls)-1]; !strings.HasSuffix(last, w.github.URL+"/settings/apps/unyoke-acme/advanced") {
@@ -571,23 +610,23 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 		builder, compact shape
 		freeDisk         int
 	}{
-		{"M1 mini", Machine{8, 16, 256, 0}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M4 mini", Machine{10, 16, 256, 0}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
-		{"M3 Pro", Machine{11, 18, 512, 0}, shape{builderLabel, 9, 10, 1}, shape{compactLabel, 4, 7, 1}, 40},
-		{"M4 mini 24", Machine{10, 24, 512, 0}, shape{builderLabel, 8, 14, 1}, shape{compactLabel, 4, 8, 2}, 40},
-		{"M4 Pro mini", Machine{14, 48, 1000, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 40},
-		{"M2 Ultra", Machine{24, 192, 8000, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M1 mini", Machine{8, 16, 256, 0, 0}, shape{builderLabel, 6, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M4 mini", Machine{10, 16, 256, 0, 0}, shape{builderLabel, 8, 9, 1}, shape{compactLabel, 4, 7, 1}, 30},
+		{"M3 Pro", Machine{11, 18, 512, 0, 0}, shape{builderLabel, 9, 10, 1}, shape{compactLabel, 4, 7, 1}, 40},
+		{"M4 mini 24", Machine{10, 24, 512, 0, 0}, shape{builderLabel, 8, 14, 1}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M4 Pro mini", Machine{14, 48, 1000, 0, 0}, shape{builderLabel, 10, 20, 1}, shape{compactLabel, 4, 8, 2}, 40},
+		{"M2 Ultra", Machine{24, 192, 8000, 0, 0}, shape{builderLabel, 10, 20, 2}, shape{compactLabel, 4, 8, 2}, 40},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, err := fit(tc.machine)
+			s, err := fitMac(tc.machine)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s.builder != tc.builder || s.compact != tc.compact || s.freeDiskGB != tc.freeDisk {
+			if !slices.Equal(s.shapes, []shape{tc.builder, tc.compact}) || s.freeDiskGB != tc.freeDisk {
 				t.Errorf("size = %+v", s)
 			}
 			for _, r := range []record{{Scope: "acme", Node: "unyoke-acme-1", ClientID: "c"}, {Scope: "acme/app", Node: "unyoke-acme-1", ClientID: "c"}} {
-				cfg, err := nodeConfig(s, r, 1, []repository{{FullName: "acme/app"}}, "/key")
+				cfg, err := nodeConfig(mac, s, r, 1, []repository{{FullName: "acme/app"}}, "/key")
 				if err != nil {
 					t.Fatalf("not a valid authority configuration: %v", err)
 				}
@@ -603,12 +642,12 @@ func TestEveryMacGetsAConfigurationThatFits(t *testing.T) {
 			}
 		})
 	}
-	for _, small := range []Machine{{8, 8, 256, 0}, {4, 32, 256, 0}} {
-		if _, err := fit(small); err == nil {
+	for _, small := range []Machine{{8, 8, 256, 0, 0}, {4, 32, 256, 0, 0}} {
+		if _, err := fitMac(small); err == nil {
 			t.Errorf("%+v was accepted", small)
 		}
 	}
-	if _, err := nodeConfig(size{}, record{}, 0, nil, ""); err == nil {
+	if _, err := nodeConfig(linux, size{}, record{Node: "-"}, 0, nil, ""); err == nil {
 		t.Error("an empty configuration was accepted")
 	}
 }
@@ -672,21 +711,17 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	}
 	delete(w.fail, "fleet status")
 	// That daemon may have taken a job since.
-	image := w.vms
-	w.vms = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
+	image := w.guests
+	w.guests = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
 	before := len(w.calls)
 	w.answers(startWord)
 	mustFail(t, w.setup.Run(context.Background()), w.guest("macos-builder"), "run this again")
 	if calls := strings.Join(w.calls[before:], "\n"); strings.Contains(calls, "launchctl") {
 		t.Errorf("the service was touched: %s", calls)
 	}
-	w.vms = image
+	w.guests = image
 	// Its own daemon answers on the port now.
-	busy, err := net.Listen("tcp", w.setup.HealthAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer busy.Close()
+	w.anotherDaemon()
 	w.answers(startWord)
 	w.install()
 	if w.apps != 1 || w.built != 1 || len(w.sets) != 3 {
@@ -694,13 +729,22 @@ func TestAnInterruptedSetupContinues(t *testing.T) {
 	}
 }
 
-func TestSetupRefusesAMacThatIsNotReady(t *testing.T) {
-	w := newWorld(t)
-	busy, err := net.Listen("tcp", w.setup.HealthAddress)
-	if err != nil {
+// Fedora's own images make /home a link.
+func TestSetupRunsBehindALinkedHome(t *testing.T) {
+	w := newWorld(t, "acme", startWord)
+	link := filepath.Join(t.TempDir(), "behind")
+	if err := os.Symlink(filepath.Dir(w.setup.ReleaseDir), link); err != nil {
 		t.Fatal(err)
 	}
-	defer busy.Close()
+	w.setup.ReleaseDir = filepath.Join(link, testVersion)
+	if err := w.setup.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSetupRefusesAMacThatIsNotReady(t *testing.T) {
+	w := newWorld(t)
+	w.anotherDaemon()
 	w.setup.Machine = func(context.Context) (Machine, error) { return Machine{CPU: 8, MemoryGB: 8}, nil }
 	w.setup.ReleaseDir = "/tmp/build"
 	w.setup.Missing = func(_ context.Context, buildsImage bool) []string {
@@ -711,7 +755,7 @@ func TestSetupRefusesAMacThatIsNotReady(t *testing.T) {
 	mustFail(t, w.setup.Run(context.Background()), "cannot be measured", "no sysctl")
 
 	w = newWorld(t)
-	w.setup.VMs = func(context.Context) ([]executor.Instance, error) { return nil, errors.New("broken Tart") }
+	w.setup.Guests = func(context.Context) ([]executor.Instance, error) { return nil, errors.New("broken Tart") }
 	mustFail(t, w.setup.Run(context.Background()), "broken Tart")
 	if len(w.calls) != 0 {
 		t.Errorf("calls = %v", w.calls)
@@ -800,6 +844,10 @@ func TestTheAppIsCreatedOnlyByGitHubsAnswer(t *testing.T) {
 	mustFail(t, <-done, "was not created")
 }
 
+type writerFunc func([]byte) (int, error)
+
+func (write writerFunc) Write(text []byte) (int, error) { return write(text) }
+
 func TestSetupSaysWhenGitHubFails(t *testing.T) {
 	w := newWorld(t, "acme", startWord)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -810,9 +858,15 @@ func TestSetupSaysWhenGitHubFails(t *testing.T) {
 	w.browser.Wait()
 	w.appStatus = 0
 	w.installed = false
-	short, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+	waiting, stop := context.WithCancel(ctx)
 	defer stop()
-	mustFail(t, w.setup.Run(short), "was not installed on acme")
+	w.setup.Out = writerFunc(func(text []byte) (int, error) {
+		if strings.Contains(string(text), "Waiting for the App") {
+			stop()
+		}
+		return w.out.Write(text)
+	})
+	mustFail(t, w.setup.Run(waiting), "was not installed on acme")
 	if !strings.Contains(w.out.String(), "/apps/unyoke-acme/installations/new") {
 		t.Errorf("output = %s", w.out)
 	}
@@ -831,13 +885,13 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	w := newWorld(t, "acme", startWord)
 	w.install()
 	before := fmt.Sprint(w.tree())
-	image := w.vms
+	image := w.guests
 	for _, power := range []domain.InstancePower{domain.InstancePowerRunning, domain.InstancePowerUnknown} {
-		w.vms = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-maestro"), Power: power})
+		w.guests = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-maestro"), Power: power})
 		w.answers(removeWord)
 		mustFail(t, w.setup.Remove(context.Background()), w.guest("macos-maestro"))
 	}
-	w.vms = image
+	w.guests = image
 	for id := range w.sets {
 		w.jobs = map[int]int{id: 1}
 		if w.sets[id] != "somebody-elses" {
@@ -876,12 +930,12 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	// A job that started after the first look.
 	w.onCall = func(call string) {
 		if strings.HasPrefix(call, "launchctl bootout") {
-			w.vms = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
+			w.guests = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
 		}
 	}
 	w.answers(removeWord)
 	mustFail(t, w.setup.Remove(context.Background()), w.guest("macos-builder"), "the service is stopped", "tart stop")
-	w.onCall, w.vms = nil, image
+	w.onCall, w.guests = nil, image
 
 	// The operator changed their mind.
 	w.answers(startWord)
@@ -910,7 +964,7 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 
 	// A job that started while the question was open.
 	w.setup.In = bufio.NewReader(answering(func() string {
-		w.vms = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
+		w.guests = append(slices.Clone(image), executor.Instance{Name: w.guest("macos-builder"), Power: domain.InstancePowerRunning})
 		return removeWord + "\n"
 	}))
 	stopped := len(w.calls)
@@ -918,7 +972,7 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	if calls := strings.Join(w.calls[stopped:], "\n"); strings.Contains(calls, "launchctl") {
 		t.Errorf("the service was touched: %s", calls)
 	}
-	w.vms = image
+	w.guests = image
 
 	// GitHub stops accepting the App while the question is open, and then while the
 	// service stops.
@@ -948,7 +1002,7 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	w.setErr = nil
 	w.fail["tart delete"] = errors.New("locked")
 	w.answers(removeWord)
-	mustFail(t, w.setup.Remove(context.Background()), w.own(imageName), "locked")
+	mustFail(t, w.setup.Remove(context.Background()), w.own(macImage), "locked")
 	delete(w.fail, "tart delete")
 
 	// The operator deleted the App first.
@@ -962,7 +1016,7 @@ func TestUninstallWaitsForWhatStillRuns(t *testing.T) {
 	}
 }
 
-func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
+func TestAMacIsMeasuredWithItsOwnTools(t *testing.T) {
 	bin := t.TempDir()
 	for name, body := range map[string]string{"tart": `[ "$1" = list ] && echo '[]' || echo 2.32.1`} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
@@ -972,7 +1026,7 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	w := newWorld(t)
-	host, err := ForThisHost(strings.NewReader(""), w.out, w, testVersion)
+	host, err := forMac(strings.NewReader(""), w.out, w, testVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -986,11 +1040,11 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 	_, err = host.Machine(context.Background())
 	mustFail(t, err, "read sysctl")
 	host.Command = sysctl("10\n25769803776\n")
-	machine, err := measure(context.Background(), host.Command, w.home)
+	machine, err := measureMac(context.Background(), host.Command, w.home)
 	if err != nil || machine.CPU != 10 || machine.MemoryGB != 24 || machine.DiskGB <= 0 || machine.FreeGB > machine.DiskGB {
 		t.Errorf("machine %+v, %v", machine, err)
 	}
-	_, err = measure(context.Background(), host.Command, "/no/such/directory")
+	_, err = measureMac(context.Background(), host.Command, "/no/such/directory")
 	mustFail(t, err, "no such file")
 
 	w.fail["launchctl print"] = errors.New("no such domain")
@@ -1002,7 +1056,7 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 			}
 		}
 	}
-	if vms, err := host.VMs(context.Background()); err != nil || len(vms) != 0 {
+	if vms, err := host.Guests(context.Background()); err != nil || len(vms) != 0 {
 		t.Errorf("VMs %v, %v", vms, err)
 	}
 	if err := host.BuildImage(context.Background(), "a b"); err == nil {
@@ -1015,10 +1069,10 @@ func TestThisHostIsMeasuredWithItsOwnTools(t *testing.T) {
 		t.Error("a remover without a key was made")
 	}
 	t.Setenv("TART_HOME", "/elsewhere")
-	_, err = ForThisHost(strings.NewReader(""), w.out, w, testVersion)
+	_, err = forMac(strings.NewReader(""), w.out, w, testVersion)
 	mustFail(t, err, "TART_HOME")
 	t.Setenv("TART_HOME", "relative")
-	_, err = ForThisHost(strings.NewReader(""), w.out, w, testVersion)
+	_, err = forMac(strings.NewReader(""), w.out, w, testVersion)
 	mustFail(t, err, "not an absolute path")
 }
 
@@ -1086,19 +1140,19 @@ func TestSetupStopsAtTheFirstFailure(t *testing.T) {
 		{"unreadable configuration", func(w *world) { _ = os.WriteFile(w.setup.Layout.ConfigPath, []byte("{"), 0o600) }, "not the configuration that setup wrote"},
 		{"another database", func(w *world) { _ = os.WriteFile(w.setup.state("fleet.db"), nil, 0o600) }, "a fleet that setup did not install"},
 		{"VM of another fleet", func(w *world) {
-			w.vms = []executor.Instance{{Name: "trf-macos-builder-0123456789abcdef", Power: domain.InstancePowerStopped}}
+			w.guests = []executor.Instance{{Name: "trf-macos-builder-0123456789abcdef", Power: domain.InstancePowerStopped}}
 		}, "trf-macos-builder-0123456789abcdef belongs to another fleet"},
 		{"disk", func(w *world) {
-			w.vms = []executor.Instance{{Name: w.own(imageName), Power: domain.InstancePowerStopped}}
+			w.guests = []executor.Instance{{Name: w.own(macImage), Power: domain.InstancePowerStopped}}
 			w.setup.Machine = func(context.Context) (Machine, error) {
-				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 30}, nil
+				return Machine{CPU: 10, MemoryGB: 24, DiskGB: 494, FreeGB: 30, StoreGB: 30}, nil
 			}
-		}, "40 GB of free disk space is required to start a VM; this Mac has 30 GB"},
+		}, "40 GB of free disk space is required; this machine has 30 GB"},
 		{"key mode", func(w *world) { w.chmod(w.setup.state(keyFile), 0o644) }, "0600"},
 		{"key", func(w *world) { _ = os.WriteFile(w.setup.state(keyFile), []byte("x"), 0o600) }, "parse GitHub App private key"},
 		{"token", func(w *world) { w.refuse = "/access_tokens" }, "503"},
 		{"repositories", func(w *world) { w.refuse = "/installation/repositories" }, "503"},
-		{"configuration", func(w *world) { w.repositories = []repository{{FullName: "acme"}} }, "the configuration for this Mac"},
+		{"configuration", func(w *world) { w.repositories = []repository{{FullName: "acme"}} }, "the configuration for this machine"},
 		{"record", func(w *world) { w.chmod(w.setup.Layout.StateDir, 0o500) }, "permission denied"},
 		{"service domain", func(w *world) { w.setup.Layout.ServiceDomain = "nowhere" }, "nowhere"},
 	} {
@@ -1202,9 +1256,9 @@ func TestUninstallStopsAtTheFirstFailure(t *testing.T) {
 			return func() { _ = lock.Close() }
 		}, "another setup is running"},
 		{"VMs", func(w *world) func() {
-			list := w.setup.VMs
-			w.setup.VMs = func(context.Context) ([]executor.Instance, error) { return nil, errors.New("broken Tart") }
-			return func() { w.setup.VMs = list }
+			list := w.setup.Guests
+			w.setup.Guests = func(context.Context) ([]executor.Instance, error) { return nil, errors.New("broken Tart") }
+			return func() { w.setup.Guests = list }
 		}, "broken Tart"},
 		{"service domain", func(w *world) func() {
 			domain := w.setup.Layout.ServiceDomain

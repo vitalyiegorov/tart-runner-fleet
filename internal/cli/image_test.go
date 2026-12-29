@@ -14,9 +14,15 @@ import (
 
 func runImageWith(t *testing.T, result error, args ...string) (int, []imagebuild.Request, string, string) {
 	t.Helper()
+	return runImageOn(t, "darwin", result, args...)
+}
+
+func runImageOn(t *testing.T, system string, result error, args ...string) (int, []imagebuild.Request, string, string) {
+	t.Helper()
 	var requests []imagebuild.Request
 	deps := defaultDependencies()
-	deps.buildImage = func(_ context.Context, request imagebuild.Request, _ io.Writer) error {
+	deps.image = imageFor(system)
+	deps.image.build = func(_ context.Context, request imagebuild.Request, _ io.Writer) error {
 		requests = append(requests, request)
 		return result
 	}
@@ -34,6 +40,20 @@ func TestImageBuildPrintsTheConfigurationItNeeds(t *testing.T) {
 	}
 	for _, line := range []string{`"baseVm": "macos-runner-base"`,
 		`"baseImageRunnerVersion": "` + imagebuild.DefaultRunnerVersion + `"`, `"baseImageCapabilities": ["cocoapods", "`} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("output does not name %s:\n%s", line, stdout)
+		}
+	}
+}
+
+func TestImageBuildOnLinuxPrintsTheConfigurationItNeeds(t *testing.T) {
+	code, requests, stdout, stderr := runImageOn(t, "linux", nil, "build")
+	want := imagebuild.Request{Name: "linux-runner-base", RunnerVersion: imagebuild.DefaultRunnerVersion,
+		RunnerSHA256: imagebuild.DefaultLinuxRunnerSHA256}
+	if code != exitSuccess || len(requests) != 1 || requests[0] != want {
+		t.Fatalf("exit %d, requests %+v, stderr %q", code, requests, stderr)
+	}
+	for _, line := range []string{`"image": "localhost/linux-runner-base"`, `"baseImageRunnerVersion": "` + imagebuild.DefaultRunnerVersion + `"`} {
 		if !strings.Contains(stdout, line) {
 			t.Errorf("output does not name %s:\n%s", line, stdout)
 		}
@@ -75,6 +95,12 @@ func TestBuildImageRefusesThisHost(t *testing.T) {
 	err := buildImage(context.Background(), imagebuild.Request{Name: "base", RunnerVersion: imagebuild.DefaultRunnerVersion,
 		RunnerSHA256: imagebuild.DefaultRunnerSHA256}, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "not ready") {
+		t.Fatalf("got %v", err)
+	}
+	// Nor is this test binary part of an installed release.
+	err = buildLinuxImage(context.Background(), imagebuild.Request{Name: "base", RunnerVersion: imagebuild.DefaultRunnerVersion,
+		RunnerSHA256: imagebuild.DefaultLinuxRunnerSHA256}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "installed release") {
 		t.Fatalf("got %v", err)
 	}
 }

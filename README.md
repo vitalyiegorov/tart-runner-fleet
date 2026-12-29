@@ -90,14 +90,15 @@ flowchart LR
 
 ## Quickstart
 
-One Mac for one GitHub organization or repository, in Terminal on that Mac:
+One Mac or x86-64 Linux machine for one GitHub organization or repository, in a terminal on it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vitalyiegorov/tart-runner-fleet/main/install.sh | sh
 ```
 
-It creates the GitHub App, the configuration, the macOS image and the service, and asks
-before anything runs. [`INSTALL.md`](INSTALL.md#one-command) says what it needs and does.
+It creates the GitHub App, the configuration, the runner image and the service, and asks
+before anything runs. [`INSTALL.md`](INSTALL.md#one-command) and
+[`INSTALL-linux.md`](INSTALL-linux.md#one-command) say what it needs and does.
 Everything below is the same by hand, for larger setups.
 
 Prerequisites: Apple-silicon macOS with Tart at `/opt/homebrew/bin/tart`; an
@@ -408,7 +409,7 @@ authority long enough to build and verify its successor.
 ## Documentation
 
 - [`INSTALL.md`](INSTALL.md) — verified install, launchd, auto-update adoption, reboot proof
-- [`INSTALL-linux.md`](INSTALL-linux.md) — the Linux node: XDG layout, `systemd --user` units, observe-mode bring-up
+- [`INSTALL-linux.md`](INSTALL-linux.md) — the Linux node: one command, or by hand: XDG layout, `systemd --user` units, observe-mode bring-up
 - [`USAGE.md`](USAGE.md) — daily cockpit, resource model, scheduling, incidents
 - [`docs/OPERATIONS.md`](docs/OPERATIONS.md) — promotion, rollback, dead letters, recovery
 - [`docs/CLI.md`](docs/CLI.md) — full command, flag, output, and exit-code contract

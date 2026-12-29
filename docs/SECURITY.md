@@ -22,26 +22,26 @@
 ## The App that `fleet setup` creates
 
 `fleet setup` registers a private GitHub App of your own through GitHub's App manifest
-flow ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md)). It asks for these permissions
+flow ([ADR 0110](adr/0110-setup-makes-one-mac-a-node.md)), the same on a Mac and on Linux. It asks for these permissions
 and no others; a test compares this table with the manifest.
 
 | Permission | Access | Asked for | Why |
 |---|---|---|---|
 | `metadata` | read | both | GitHub gives it to every App. It names the repositories the App may see. |
-| `actions` | read | both | Reads queued and running jobs, so that the node starts the right VMs. |
-| `organization_self_hosted_runners` | write | organization | Registers this Mac's runners in the organization, and removes them. |
+| `actions` | read | both | Reads queued and running jobs, so that the node starts the right VMs or containers. |
+| `organization_self_hosted_runners` | write | organization | Registers this machine's runners in the organization, and removes them. |
 | `administration` | write | repository | Registers runners in one repository. GitHub has no narrower permission for that: it also covers the repository's settings. Setup stops if the App can see any other repository. Prefer an organization where you have one. |
 
 - The key goes from GitHub straight to setup, which answers on a loopback port that is open
   only while it waits. Nobody sees or copies it. It is stored in `state/github-app.pem`
-  with mode `0600`, because launchd cannot answer a Keychain prompt.
+  with mode `0600`, because launchd cannot answer a Keychain prompt and Linux has none.
 - The answer counts only with the random `state` value setup sent. The one-time code, the
   key and every token stay out of the output, the arguments of other programs, the
   configuration and the database; a test searches all of them.
-- Another user who is logged in to the same Mac can reach that port and make setup stop. They
+- Another user who is logged in to the same machine can reach that port and make setup stop. They
   cannot get the key, and an App that belongs to another account is refused. Run setup again.
 - The App has no webhook, and setup ignores the client secret that GitHub also returns.
-- For an organization, the App's repositories are not the limit of who can use the Mac. The
+- For an organization, the App's repositories are not the limit of who can use the machine. The
   organization's Default runner group is (Settings > Actions > Runner groups): GitHub may give a
   runner to a job of any repository that the group allows. Limit the group to the repositories you
   chose for the App; setup says so before you type `start`.

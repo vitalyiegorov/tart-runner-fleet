@@ -5,7 +5,8 @@
 Accepted, 2026-12-28. Issues [#589](https://github.com/vitalyiegorov/tart-runner-fleet/issues/589)
 and [#161](https://github.com/vitalyiegorov/tart-runner-fleet/issues/161). Adds the case of a
 Mac without an incumbent to [ADR 0001](0001-shadow-first.md), and more host paths to
-[ADR 0069](0069-local-macos-shares-are-checked-before-startup.md).
+[ADR 0069](0069-local-macos-shares-are-checked-before-startup.md). Extended to a Linux machine by
+[ADR 0114](0114-setup-makes-one-linux-machine-a-node.md).
 
 ## Context
 
