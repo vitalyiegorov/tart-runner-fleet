@@ -106,7 +106,7 @@ type ScaleSetHeadroom struct {
 // node that has never planned has no better answer, and advertising zero would
 // withdraw it from every scope it serves.
 func AdvertisedCapacity(configured int, headroom ScaleSetHeadroom, known bool) int {
-	if !known {
+	if !known || configured <= 0 {
 		return configured
 	}
 	offered := max(0, headroom.Held)

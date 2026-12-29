@@ -28,8 +28,9 @@ type ScaleSetAssignment struct {
 // speaksFor reports whether the reading can settle a job. A zero must have stood
 // since after the job came: a set that waited with it reads one, and an audit from
 // before it cannot tell a job nobody holds from one GitHub is taking back (ADR 0115).
+// REST cuts the job's time to the second.
 func (row ScaleSetAssignment) speaksFor(createdAt time.Time) bool {
-	return row.Fresh && (row.Assigned > 0 || !row.UnassignedSince.Before(createdAt))
+	return row.Fresh && (row.Assigned > 0 || !row.UnassignedSince.Before(createdAt.Add(time.Second)))
 }
 
 func (row ScaleSetAssignment) freshForRecovery(now, createdAt time.Time, threshold, maxAge time.Duration) bool {

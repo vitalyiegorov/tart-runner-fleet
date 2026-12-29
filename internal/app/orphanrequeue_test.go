@@ -442,7 +442,7 @@ func TestIssue526OrphanOwnerReasons(t *testing.T) {
 		want string
 	}{
 		{"missing", nil, "awaiting fresh audit"},
-		{"zero from before the job", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, UnassignedSince: job.CreatedAt.Add(-time.Second), Fresh: true}}, "awaiting fresh audit"},
+		{"zero from the second of the job", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, UnassignedSince: job.CreatedAt.Add(time.Second - 1), Fresh: true}}, "awaiting fresh audit"},
 		{"stale", []ScaleSetAssignment{{Scope: b.Scope, ID: 2}}, "awaiting fresh audit"},
 		{"assigned", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, Fresh: true, Assigned: 1}}, "assigned to set 2"},
 		{"sibling", []ScaleSetAssignment{{Scope: b.Scope, ID: 2, UnassignedSince: restShareEpoch, Fresh: true}, {Scope: b.Scope, ID: 1, Labels: job.Labels, UnassignedSince: restShareEpoch, Fresh: true}}, "sibling owner (rank 1)"},

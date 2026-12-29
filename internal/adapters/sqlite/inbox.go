@@ -418,8 +418,7 @@ func (s *Store) projectDemandEvent(ctx context.Context, scaleSetID int64, event 
 	if err != nil {
 		return err
 	}
-	if event.Kind == operations.DemandJobCompleted &&
-		(record.Status != operations.DemandJobCompleted || record.RunnerName != "" && event.RunnerName != "" && record.RunnerName != event.RunnerName) {
+	if takenBack(record, event) {
 		return s.drainDeadRunner(ctx, event.RunnerName)
 	}
 	if record.Status == operations.DemandJobAvailable {
