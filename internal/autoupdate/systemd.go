@@ -284,7 +284,8 @@ func (h *SystemdHost) Remove(ctx context.Context) error {
 	if err := removeFiles(installed); err != nil {
 		return err
 	}
-	for _, unit := range []string{systemdUpdaterTimer, systemdUpdaterUnit} {
+	// An updater at work can arm the timer once more before it is stopped itself.
+	for _, unit := range []string{systemdUpdaterTimer, systemdUpdaterUnit, systemdUpdaterTimer} {
 		if err := h.unload(ctx, unit); err != nil {
 			return err
 		}
@@ -299,11 +300,13 @@ func (h *SystemdHost) Remove(ctx context.Context) error {
 	return h.systemctl(ctx, "daemon-reload")
 }
 
-// unload stops a unit, proves that it has stopped, and deletes its file. The command
-// fails for a unit that is not installed, so what counts is the state afterwards, which
-// is `inactive` for a unit systemd does not know.
+// unload stops a unit, proves that it has stopped, and deletes its file. The commands
+// fail for a unit that is not installed, so what counts is the state afterwards, which
+// is `inactive` for a unit systemd does not know. They are two, because `disable --now`
+// does not stop a running unit whose file is gone.
 func (h *SystemdHost) unload(ctx context.Context, unit string) error {
-	_ = h.systemctl(ctx, "disable", "--now", unit)
+	_ = h.systemctl(ctx, "disable", unit)
+	_ = h.systemctl(ctx, "stop", unit)
 	state, err := h.command.Run(ctx, "systemctl", "--user", "show", "-p", "ActiveState", unit)
 	if err != nil {
 		return fmt.Errorf("ask systemd about %s: %w", unit, err)

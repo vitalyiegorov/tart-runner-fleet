@@ -941,6 +941,8 @@ type systemdManager struct {
 	*fakeCommand
 	running map[string]string
 	stuck   string
+	// updating is an updater that arms its timer just before it is stopped.
+	updating bool
 }
 
 func (m *systemdManager) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -953,11 +955,14 @@ func (m *systemdManager) Run(ctx context.Context, name string, args ...string) (
 	case "restart", "enable":
 		m.running[unit] = "active"
 	case "disable":
-		if m.running[unit] == "" {
-			return nil, errors.New("Unit " + unit + " does not exist")
-		}
+		return nil, errors.New("Unit " + unit + " does not exist")
+	case "stop":
 		if unit != m.stuck {
 			delete(m.running, unit)
+		}
+		if unit == systemdUpdaterUnit && m.updating {
+			m.updating = false
+			m.running[systemdUpdaterTimer] = "active"
 		}
 	case "show":
 		state := m.running[unit]
@@ -1008,7 +1013,8 @@ func TestSystemdInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 		t.Fatalf("the unit of a running daemon was deleted: %v", err)
 	}
 	manager.stuck = ""
-	// The updater had been at work.
+	// The updater had been at work, and still is.
+	manager.updating = true
 	if err := os.WriteFile(filepath.Join(host.stateDir, UpdateJournalFile), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1024,11 +1030,17 @@ func TestSystemdInstallBootsTheFirstGenerationAndRemoveUndoesIt(t *testing.T) {
 	// The updater goes first, so that it cannot start what is being stopped.
 	requireCalls(t, systemctlCalls(manager.fakeCommand), []string{
 		"systemctl --user show-environment",
-		"systemctl --user disable --now " + systemdUpdaterTimer,
+		"systemctl --user disable " + systemdUpdaterTimer,
+		"systemctl --user stop " + systemdUpdaterTimer,
 		"systemctl --user show -p ActiveState " + systemdUpdaterTimer,
-		"systemctl --user disable --now " + systemdUpdaterUnit,
+		"systemctl --user disable " + systemdUpdaterUnit,
+		"systemctl --user stop " + systemdUpdaterUnit,
 		"systemctl --user show -p ActiveState " + systemdUpdaterUnit,
-		"systemctl --user disable --now " + systemdAuthorityUnit,
+		"systemctl --user disable " + systemdUpdaterTimer,
+		"systemctl --user stop " + systemdUpdaterTimer,
+		"systemctl --user show -p ActiveState " + systemdUpdaterTimer,
+		"systemctl --user disable " + systemdAuthorityUnit,
+		"systemctl --user stop " + systemdAuthorityUnit,
 		"systemctl --user show -p ActiveState " + systemdAuthorityUnit,
 		"systemctl --user daemon-reload",
 	})

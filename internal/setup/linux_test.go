@@ -85,7 +85,7 @@ func TestSetupInstallsALinuxMachineAndUninstallRemovesIt(t *testing.T) {
 
 // The machine this repository is developed on runs a fleet of its own.
 func TestSetupLeavesAnotherLinuxFleetAlone(t *testing.T) {
-	for _, service := range systemdServices {
+	for _, service := range linux.services {
 		w := newLinuxWorld(t, "acme", startWord)
 		file := filepath.Join(w.setup.Layout.UnitsDir, service)
 		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, []byte("theirs"), 0o600)); err != nil {

@@ -283,7 +283,7 @@ func (s Setup) check(ctx context.Context, r *record) (Machine, size, bool, error
 	if !built {
 		need += s.platform.imageGB
 	}
-	if (built || s.platform.imageGB > 0) && machine.FreeGB < need {
+	if shapes.freeDiskGB > 0 && (built || s.platform.imageGB > 0) && machine.FreeGB < need {
 		missing = append(missing, fmt.Sprintf("%d GB of free disk space is required; this machine has %d GB", need, machine.FreeGB))
 	}
 	if guestsErr != nil && len(missing) == 0 {

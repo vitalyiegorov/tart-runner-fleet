@@ -55,8 +55,8 @@ operator came over ssh, setup prints the tunnel that brings it to their browser.
 
 ### Invariant
 
-1. Those of ADR 0110 hold on both platforms, and every one of its tests that is not about macOS runs
-   on both.
+1. Those of ADR 0110 hold on both platforms. The steps have one implementation, so its failures are
+   tested once, and the whole life of an installation on each platform.
 2. The configuration, service and image of a Mac are what they were before this change.
 3. Setup never asks for root and never runs a command as root.
 

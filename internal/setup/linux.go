@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/autoupdate"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/config"
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/imagebuild"
 )
@@ -20,7 +21,9 @@ const (
 // container, so it has a command of its own.
 var linux = platform{
 	guest: "container", fresh: "container with Ubuntu 24.04", image: linuxImage, labels: []string{largeLabel, smallLabel},
-	services: systemdServices, log: "fleet.stderr.log", awake: "this machine is on",
+	services: []string{autoupdate.SystemdUnitName("authority"), autoupdate.SystemdUnitName("observe"), autoupdate.SystemdUnitName("shadow"),
+		autoupdate.SystemdUnitName("canary"), "tart-runner-fleet-updater.timer", "tart-runner-fleet-updater.service"},
+	log: "fleet.stderr.log", awake: "this machine is on",
 	building: "The runner image comes first: a download of about 500 MB and a few minutes.", imageGB: 10,
 	remove: func(name string) []string {
 		if strings.HasPrefix(name, linuxImage) {

@@ -245,7 +245,7 @@ func linuxAccount(ctx context.Context, command autoupdate.Command, system, name 
 		missing = append(missing, "Podman 4.9 or later is required; this one is "+facts[0])
 	}
 	if facts[1] != "true" {
-		missing = append(missing, "Podman must run without root; it answers for another account")
+		return append(missing, "Podman must run without root; it answers for another account")
 	}
 	if slices.ContainsFunc(facts[3:5], func(ranges string) bool { return ranges == "0" || ranges == "1" }) {
 		missing = append(missing, "this account has no user and group IDs for containers; if no line of /etc/subuid and /etc/subgid has these, run: "+

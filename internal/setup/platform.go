@@ -1,9 +1,5 @@
 package setup
 
-import (
-	"github.com/vitalyiegorov/tart-runner-fleet/internal/autoupdate"
-)
-
 // platform is what differs between a Mac with Tart and a Linux machine with Podman.
 type platform struct {
 	// guest is what a job runs in, and fresh introduces it to the operator.
@@ -55,7 +51,3 @@ type size struct {
 func (s size) shape(label string, cpu, memoryGB, most int) shape {
 	return shape{label: label, cpu: cpu, memoryGB: memoryGB, n: min(most, s.cpu/cpu, s.memoryGB/memoryGB)}
 }
-
-// systemdServices are the units of which a Linux fleet has at least one.
-var systemdServices = []string{autoupdate.SystemdUnitName("authority"), autoupdate.SystemdUnitName("observe"),
-	autoupdate.SystemdUnitName("shadow"), autoupdate.SystemdUnitName("canary"), "tart-runner-fleet-updater.timer", "tart-runner-fleet-updater.service"}
