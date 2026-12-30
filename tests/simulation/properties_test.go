@@ -1326,10 +1326,9 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 	var feasible []domain.Demand
 	for _, demand := range observation.Demands {
 		profile := cfg.Scheduler.Profiles[demand.Profile]
-		// The reserved head is entitled to the vector, so it is judged against the
-		// envelope that vector comes out of. Everything else is judged against what
-		// the fleet is allowed to hand out beside it.
-		envelope := hold.envelope(demand, profile.Resources)
+		// The reserved head is judged against what could start it, everything else
+		// against what the fleet is allowed to hand out beside it.
+		envelope := hold.envelope(profile.Resources)
 		if demand.Key == hold.head {
 			envelope = headFree
 		}
@@ -1412,15 +1411,12 @@ type reservedHold struct {
 	holds    bool
 }
 
-// envelope names what one demand is judged against on this tick.
-//
-// The reserved head is entitled to the vector, so it is judged against the
-// envelope that vector comes out of. So is everything else -- with the single
-// exception ADR 0017 wrote down and ADR 0045 keeps: the demand that could take
-// the head's vector whole gets the residual, because nothing equal-or-larger may
-// jump the queue the reservation exists to hold.
-func (h reservedHold) envelope(demand domain.Demand, resources domain.Resources) domain.Resources {
-	if !h.holds || demand.Key == h.head || !resources.CanFit(h.vector) {
+// envelope names what one demand other than the head is judged against on this tick: the
+// free room, with the single exception ADR 0017 wrote down and ADR 0045 keeps. The demand
+// that could take the head's vector whole gets the residual, because nothing
+// equal-or-larger may jump the queue the reservation exists to hold.
+func (h reservedHold) envelope(resources domain.Resources) domain.Resources {
+	if !h.holds || !resources.CanFit(h.vector) {
 		return h.free
 	}
 	return h.residual
