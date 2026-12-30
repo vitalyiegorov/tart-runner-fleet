@@ -18,6 +18,8 @@ import type { Shape } from './shapes';
 interface Moment {
     readonly progress: number;
     readonly seconds: number;
+    /** Seconds since the opening loop began. */
+    readonly loop: number;
     readonly night: number;
     readonly pointer: readonly [number, number];
     readonly aspect: number;
@@ -31,6 +33,8 @@ interface Moment {
 }
 
 const HERO_START = 5;
+/** From here on none of the opening boxes is in the picture. */
+export const HERO_GONE = 0.7;
 const SECOND = 17.4;
 const FAR = 40;
 const QUEUE_MARKS = 5.85;
@@ -85,7 +89,7 @@ const parcelPoses = (drawer: number, x: number): readonly Pose[] =>
           }));
 
 /** The first sheet folds up close, before the camera steps back to show what it covers. */
-const FOLD: Shot = { target: [-1.2, 1.9, 1.2], width: 21.5, height: 17.5, azimuth: Math.PI / 4 + 0.04, elevation: 0.7 };
+const FOLD: Shot = { target: [-1.2, 1.9, 1.2], width: 21.5, height: 17.5, azimuth: Math.PI / 4 + 0.04, elevation: 0.7, rise: 0 };
 
 const shotAt = (progress: number, isTall: boolean, rooms: readonly Room[]): readonly [Shot, Room] => {
     const from = Math.min(Math.floor(progress), SCENES.length - 1);
@@ -111,7 +115,7 @@ const clearView = (poses: readonly Pose[], fromAbove: number): readonly Pose[] =
 
 /** Everything the page shows at one scroll position and one moment, as plain data. */
 export const compose = (moment: Moment): Frame => {
-    const { progress, seconds, night, pointer, measure } = moment;
+    const { progress, seconds, loop, night, pointer, measure } = moment;
     const [shot, room] = shotAt(progress, measure.isTall, measure.rooms);
     const show = ramp(progress, 4.25, 4.72) * (1 - ramp(progress, 5.24, 5.46));
     const secondX = mix(FAR, SECOND, show);
@@ -123,11 +127,11 @@ export const compose = (moment: Moment): Frame => {
     const queueMix = ramp(progress, 5.4, 5.6);
     const story: Queue = { jobs: storyJobs(moment.own), now: storyClock(progress) };
     const poses = [
-        ...lift(loopJobs(seconds + HERO_START), seconds + HERO_START, ramp(progress, 0.08, 0.7)),
+        ...lift(loopJobs(loop + HERO_START), loop + HERO_START, ramp(progress, 0.08, HERO_GONE)),
         ...clearView(pose(story.jobs, story.now), ramp(progress, 2.5, 2.85) * (1 - ramp(progress, 3.52, 3.6))),
         ...guestPoses(show, secondX, seconds),
         ...parcelPoses(drawer, secondX),
-        ...lift(moment.queue.jobs, moment.queue.now, 1 - ramp(progress, 5.4, 5.9))
+        ...lift(moment.queue.jobs, moment.queue.now, 1 - ramp(progress, 5.05, 5.65))
     ];
     const isPlaying = progress > QUEUE_MARKS;
     const wish = isPlaying

@@ -170,6 +170,7 @@ test.describe('the mat reads what admission counts', () => {
             const { marks } = compose({
                 progress,
                 seconds: 0,
+                loop: 0,
                 night: 0,
                 pointer: [0, 0],
                 aspect: 1.6,

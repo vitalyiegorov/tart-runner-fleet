@@ -34,11 +34,8 @@ const TURN = 0.3;
 /** Closer than this the picture follows the page: under a slow finger, and at the end of the way. */
 const NEAR = 0.15;
 const CLOSE = 14;
-/** From here on the picture is not played but cut, in scenes. It comes back this much before its goal. */
-const FAR = 2;
-const LEAD = 0.5;
-/** Further from its goal than this, the picture still shows the scene before, and the new words wait for it. */
-const ELSEWHERE = 0.45;
+/** From here on the picture is not played but cut, in scenes. */
+const FAR = 1.9;
 /** The time the picture has to fade before a cut, in seconds; `story.css` does it. */
 const FADE = 0.13;
 /** The speed of the page is taken over about so many seconds: it does not move in every frame. */
@@ -59,11 +56,6 @@ export interface Travel {
 }
 
 export const restAt = (goal: number): Travel => ({ progress: goal, speed: 0, goal, page: 0, cut: 0 });
-
-export const isElsewhere = ({ progress, goal, cut }: Travel): boolean => {
-    const left = Math.abs(goal - progress);
-    return cut > 0 || left > ELSEWHERE || (left > NEAR && Math.round(progress) !== Math.round(goal));
-};
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -92,7 +84,7 @@ const step = (travel: Travel, goal: number, time: number): Travel => {
 
 /**
  * Moves the picture on toward the reader's place. It has a pace of its own, because one swipe carries the page a whole
- * scene in half a second. Far behind, it fades, waits for the page to slow down, and comes back for the end of the way.
+ * scene in half a second. Far behind, it fades, waits for the page to slow down, and comes back where the reader is.
  */
 export const followPage = (travel: Travel, goal: number, delta: number): Travel => {
     const left = goal - travel.progress;
@@ -102,8 +94,7 @@ export const followPage = (travel: Travel, goal: number, delta: number): Travel 
         if (cut < FADE || Math.abs(page) > QUIET) {
             return { ...travel, speed: 0, goal, page, cut };
         }
-        const near = goal - Math.sign(left) * Math.min(Math.abs(left), LEAD);
-        return { progress: near, speed: 0, goal, page, cut: 0 };
+        return { ...restAt(goal), page };
     }
     const steps = Math.ceil(delta / STEP);
     return Array.from({ length: steps }).reduce<Travel>(at => step(at, goal, delta / steps), { ...travel, goal, page });

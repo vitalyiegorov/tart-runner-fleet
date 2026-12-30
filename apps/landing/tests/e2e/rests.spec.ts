@@ -8,23 +8,22 @@ import type { Page } from '@playwright/test';
 
 test.use({ viewport: { width: 480, height: 640 }, deviceScaleFactor: 1 });
 
-/* Rests on either side of the place where the words change, in parts of the window. */
-const AROUND_A_CHANGE = [-0.05, -0.03, -0.01, 0.01];
+/* Rests on either side of the places where the words change, in parts of the way to the next scene. */
+const ON_A_WAY = [0.2, 0.35, 0.5, 0.65];
 
 /** Stops at `top` and says what is wrong there: two texts at once on the way, or not exactly one in the end. */
 const restAt = (page: Page, top: number) =>
     page.evaluate(
         place =>
             new Promise<string[]>(resolve => {
-                const scenes = [...document.querySelectorAll('.scene')];
-                const copies = scenes.map(scene => scene.querySelector('.scene-copy') ?? scene);
+                const copies = [...document.querySelectorAll('.scene-copy')];
                 const found: string[] = [];
                 let frames = 0;
                 const look = () => {
                     const read = copies.map(copy => Number(getComputedStyle(copy).opacity));
                     frames += 1;
                     /* What has started ends by itself, without another scroll: the picture arrives, then the words fade in. */
-                    const isOnItsWay = document.querySelector('[data-elsewhere]') !== null;
+                    const isOnItsWay = document.querySelector('[data-now]') === null;
                     if (frames <= 3 || isOnItsWay || document.getAnimations().some(change => change instanceof CSSTransition)) {
                         if (frames > 3 && read.filter(opacity => opacity > 0).length > 1) {
                             found.push(`${place}, changing: ${read.join(' ')}`);
@@ -32,8 +31,7 @@ const restAt = (page: Page, top: number) =>
                         requestAnimationFrame(look);
                         return;
                     }
-                    const now = scenes.findLastIndex(scene => scene.getBoundingClientRect().top <= window.innerHeight / 2);
-                    if (read.some((opacity, index) => opacity !== (index === now ? 1 : 0))) {
+                    if (read.toSorted().join('') !== '0000001') {
                         found.push(`${place}, at rest: ${read.join(' ')}`);
                     }
                     resolve(found);
@@ -82,11 +80,11 @@ const topsOf = (page: Page, marks: string) =>
     page.locator(marks).evaluateAll(all => all.map(mark => Math.round(mark.getBoundingClientRect().top + window.scrollY)));
 
 test('at every resting place exactly one scene can be read, on the way down and back', async ({ page }) => {
-    /* Fifty places, and the words change at half of them. */
+    /* Fifty places, and the words change at some of them. */
     test.slow();
     await openLiveUndrawn(page);
-    const [, ...scenes] = await topsOf(page, '.scene');
-    const places = scenes.flatMap(top => AROUND_A_CHANGE.map(part => Math.round(top + (part - 0.5) * 640)));
+    const rests = await topsOf(page, '.scene-rest');
+    const places = rests.slice(1).flatMap((to, index) => ON_A_WAY.map(part => Math.round(to + (part - 1) * (to - (rests[index] ?? 0)))));
     const wrong = await inTurn([...places, ...places.toReversed()], place => restAt(page, place));
     expect(wrong.flat()).toEqual([]);
 });

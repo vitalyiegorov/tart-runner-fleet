@@ -1,4 +1,4 @@
-import { compose } from './compose';
+import { HERO_GONE, compose } from './compose';
 import { composeEncore } from './encore';
 import { advanceGaze, createGaze, settleGaze } from './gaze';
 import { hang, spotNow } from './hang';
@@ -70,7 +70,7 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
 export const runStory = (options: StoryOptions) => {
     const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
-    const steps = [...story.querySelectorAll('.steps li')];
+    const told = { canvas, scenes: [...story.querySelectorAll('.scene')], steps: [...story.querySelectorAll('.steps li')] };
     const gaze = createGaze();
     const size = createSize(canvas);
     let measure = remeasure(gaze, story, canvas);
@@ -79,6 +79,7 @@ export const runStory = (options: StoryOptions) => {
     let seconds = 0;
     let own = playground.read().draft;
     let encoreFrom = 0;
+    let loopFrom = 0;
     let spot = spotNow(options);
     signal.addEventListener('abort', () => {
         cancelAnimationFrame(frame);
@@ -95,8 +96,13 @@ export const runStory = (options: StoryOptions) => {
         }
         const { progress } = gaze.travel;
         const queue = playground.tick(progress > QUEUE_FROM ? passed : 0);
-        tellPage(options, steps, gaze.travel);
-        stage.draw(compose({ ...gaze, progress, seconds, queue, canStart: canStart(playground.read()), own, measure, aspect }));
+        /* Out of sight, the opening loop goes back to its start, where every box stands on the mat. */
+        if (progress > HERO_GONE) {
+            loopFrom = seconds;
+        }
+        tellPage(told, gaze);
+        const loop = seconds - loopFrom;
+        stage.draw(compose({ ...gaze, progress, seconds, loop, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {
         const elapsed = Math.max((now - last) / 1000, 0);

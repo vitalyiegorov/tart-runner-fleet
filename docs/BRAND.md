@@ -120,12 +120,18 @@ The picture has to stay true to the scheduler:
 - The picture has a pace of its own: one swipe takes the page to the next scene in
   half a second, and the picture plays the way in 2 to 2.5 seconds, slowly where
   things move and quickly where nothing does. It follows a slow finger directly,
-  hurries for a reader who swipes on, and cuts to the end of a long way
-  (`src/stage/pace.ts`; the table at its top sets the pace).
-  Old words go first, and the new ones come once their scene can be recognised.
+  hurries for a reader who swipes on, and cuts to the finished scene at the end of
+  a long way (`src/stage/pace.ts`; the table at its top sets the pace).
+- The words beside it are those of the scene the reader is going to, as soon as the
+  picture shows that scene, or at once for a reader who skips one. The words before
+  them go when the picture leaves their scene (`src/stage/words.ts`; its table says
+  where that is). The place for the words is empty for half a second at most.
 - Until the live picture is ready, a reader sees the printed scene they are in, in
   its place and size. Its framing is worked out from the cameras
-  (`src/stage/still.ts`), never set by hand.
+  (`src/stage/still.ts`), never set by hand. The live camera stands where the print
+  was taken from and only its lens changes with the window, so the live picture can
+  take over without a jump. On a tall window the scene with the cache is the one
+  exception: it looks at the second machine from closer by.
 - The first scene says "Scroll" until the first scroll, where there is room for it.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and no new burn begins.

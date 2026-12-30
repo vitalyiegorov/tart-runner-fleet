@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-import { followPage, isElsewhere, restAt } from '../../src/stage/pace';
+import { followPage, restAt } from '../../src/stage/pace';
+import { followWords, wordsAt } from '../../src/stage/words';
 
 import type { Travel } from '../../src/stage/pace';
+import type { Words } from '../../src/stage/words';
 
 /** The reader's place after so many seconds. */
 type Page = (passed: number) => number;
@@ -16,6 +18,26 @@ const follow = (page: Page, rate: number, seconds = 6): readonly Travel[] => {
         at = followPage(at, page((frame + 1) / rate), 1 / rate);
         return at;
     });
+};
+
+const readAlong = (page: Page, rate: number, seconds = 6): readonly Words[] => {
+    let words = wordsAt(page(0));
+    return follow(page, rate, seconds).map(travel => {
+        words = followWords(words, travel);
+        return words;
+    });
+};
+
+/** Whose words were shown, one after the other, and the longest time without any, in seconds. */
+const read = (page: Page, rate: number, seconds = 6) => {
+    const words = readAlong(page, rate, seconds);
+    const shown = words.filter(({ isShown }) => isShown).map(({ last }) => last);
+    let none = 0;
+    const waits = words.map(({ isShown }) => {
+        none = isShown ? 0 : none + 1;
+        return none;
+    });
+    return { order: shown.filter((scene, index) => scene !== shown[index - 1]), empty: Math.max(...waits) / rate };
 };
 
 /** From the first change that can be seen to the last one, in seconds. */
@@ -78,17 +100,51 @@ for (const rate of [30, 60, 120]) {
             expect(way.findIndex((progress, frame) => frame > rate && progress === 0) / rate).toBeLessThan(1.6);
         });
 
-        test('the new words wait for their scene, but not for the end of the way', () => {
-            const ways = [0, 1, 2, 3, 4, 5].map(scene => follow(passed => scene + swipe(passed), rate));
-            const waits = ways.map(way => way.findLastIndex(travel => isElsewhere(travel)) / rate);
-            expect(Math.min(...waits)).toBeGreaterThan(1);
-            expect(Math.max(...waits)).toBeLessThan(1.8);
-            /* Not for a moment before, when the page has just come to the new scene and the picture is close behind it. */
-            const early = ways.flatMap((way, scene) =>
-                way.filter(travel => travel.goal > scene + 0.5 && travel.progress < scene + 0.5 && !isElsewhere(travel))
+        test('the words change once on every way, and leave their place empty for half a second', () => {
+            const changes = [0, 1, 2, 3, 4, 5].flatMap(scene => [
+                read(passed => scene + swipe(passed), rate),
+                read(passed => scene + 1 - swipe(passed), rate)
+            ]);
+            expect(changes.map(({ order }) => order)).toEqual(
+                [0, 1, 2, 3, 4, 5].flatMap(scene => [
+                    [scene, scene + 1],
+                    [scene + 1, scene]
+                ])
             );
-            expect(early).toEqual([]);
-            expect(follow(passed => Math.min(2, passed * 0.9), rate).some(travel => isElsewhere(travel))).toBe(false);
+            const empty = changes.map(change => change.empty);
+            expect(Math.min(...empty)).toBeGreaterThan(0.15);
+            expect(Math.max(...empty)).toBeLessThan(0.45);
+        });
+
+        test('the big job is told of until its paper folds', () => {
+            const page: Page = passed => 3 + swipe(passed);
+            const told = readAlong(page, rate).filter(({ isShown, last }) => isShown && last === 3).length;
+            expect(follow(page, rate)[told]?.progress).toBeGreaterThan(3.4);
+        });
+
+        test('quick swipes show no words of a scene that is only passed, and soon those of the last one', () => {
+            const two = read(passed => swipe(passed) + swipe(passed - 0.4), rate);
+            expect(two.order).toEqual([0, 2]);
+            expect(two.empty).toBeLessThan(0.9);
+            expect(read(passed => 6 * swipe(passed), rate).order).toEqual([0, 6]);
+        });
+
+        test('a slow finger never sees two scenes, nor none', () => {
+            const slow = read(passed => Math.min(6, passed * 0.5), rate, 14);
+            expect(slow.order).toEqual([0, 1, 2, 3, 4, 5, 6]);
+            expect(slow.empty).toBe(0);
+            const back = read(passed => Math.max(0, 6 - passed * 0.5), rate, 14);
+            expect(back.order).toEqual([6, 5, 4, 3, 2, 1, 0]);
+        });
+
+        test('a page that rests anywhere shows the words of one scene', () => {
+            const places = Array.from({ length: 121 }, (_, index) => index / 20);
+            const none = places.filter(place => {
+                const on = readAlong(passed => Math.min(place, passed * 2), rate, 5).at(-1);
+                const back = readAlong(passed => Math.max(place, 6 - passed * 2), rate, 5).at(-1);
+                return on?.isShown !== true || back?.isShown !== true;
+            });
+            expect(none).toEqual([]);
         });
     });
 }

@@ -148,7 +148,7 @@
  * from below, seen or not, and Safari paints its lower bar in the colour of the
  * first button or panel to pass it.
  *
- * `lib/words.ts` says whose words are due. The fading runs on time: tied to the
+ * `stage/words.ts` says whose words are due, and `lib/words.ts` until the picture is live. The fading runs on time: tied to the
  * scroll, it rests half way where the reader stops, and Safari keeps old words on
  * screen after a fast swipe.
  */
@@ -235,12 +235,8 @@
             visibility 0s 120ms;
     }
 
-    /*
-     * The old words are gone before these arrive. The live picture takes longer than a swipe, and its words wait until it
-     * shows their scene. A control in use is not kept waiting.
-     */
-    .story:not([data-still], [data-live][data-elsewhere]) .scene[data-now] .scene-copy,
-    .story:not([data-still]) .scene[data-now]:focus-within .scene-copy {
+    /* The old words are gone before these arrive. */
+    .story:not([data-still]) .scene[data-now] .scene-copy {
         visibility: visible;
         opacity: 1;
         translate: none;
@@ -395,9 +391,9 @@
     opacity: 0;
     visibility: hidden;
     transition:
-        opacity 500ms ease-out,
-        visibility 500ms,
-        display 500ms;
+        opacity 160ms ease-in,
+        visibility 160ms,
+        display 160ms;
 }
 
 /* On its own: beside the shorthand, the build puts it first and so undoes it. */
@@ -409,6 +405,11 @@
     display: block;
     opacity: 1;
     visibility: visible;
+    /* The one before is gone by then: seen through each other, two machines are a mess. */
+    transition:
+        opacity 320ms ease-out 160ms,
+        visibility 0s 160ms,
+        display 0s;
 }
 
 /* The first one is there from the first paint, and also leaves softly where `display` cannot. */
@@ -457,7 +458,7 @@
     }
 }
 
-/* Under the words on a tall window, between them and the picture on a wide one. Not where they need that room. */
+/* Under the words, on their line on a wide window. Not where they need that room. */
 .scroll-cue {
     display: none;
     position: absolute;
@@ -521,7 +522,8 @@
 @media (min-width: 900px) and (min-height: 641px) {
     .story:not([data-still]) .scroll-cue {
         display: flex;
-        bottom: 1.5rem;
+        inset: auto var(--side) 1.5rem;
+        justify-content: flex-start;
     }
 }
 
