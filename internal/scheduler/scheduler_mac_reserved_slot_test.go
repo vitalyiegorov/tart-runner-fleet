@@ -25,6 +25,8 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
 	base.Profiles["wide"] = domain.Profile{ID: "wide", Platform: domain.PlatformLinux, Route: "tiered",
 		Resources: domain.Resources{CPU: 8, MemoryMB: 8_192, Slots: 1}}
+	idleSmall := liveInstance(base, "idle", "a/repo", "small")
+	idleSmall.State = domain.InstanceOnlineIdle
 	for name, test := range map[string]struct {
 		head     domain.Demand
 		reserved domain.ProfileID
@@ -43,6 +45,8 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 			live("a/repo", "wide", domain.InstanceOnlineIdle), domain.Resources{CPU: 10, MemoryMB: 15_500, Slots: 4}, 1},
 		"beside a Linux head that starts": {job("c/repo", 1, 20*time.Minute, "xl"), "xl",
 			nil, domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4}, 2},
+		"in the wave before a switch to Linux": {job("a/repo", 1, 20*time.Minute, "small"), "xl",
+			append(live("a/repo", "maestro", domain.InstanceRunning), idleSmall), domain.Resources{CPU: 5, MemoryMB: 15_000, Slots: 3}, 1},
 	} {
 		for age, admitted := range map[time.Duration]bool{12 * time.Minute: false, 18 * time.Minute: true} {
 			cfg := base
