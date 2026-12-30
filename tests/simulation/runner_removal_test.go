@@ -21,7 +21,8 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
-// No guest is stopped while GitHub has a job on its runner (ADR 0115).
+// No guest is stopped while GitHub has a job on its runner (ADR 0115), and none gets
+// a second runner after its job (ADR 0010).
 //
 // The world runs the real provision and drain executors, control router, store
 // and scale-set adapter against a GitHub that answers as measured on 2026-12-29:
@@ -51,6 +52,7 @@ type removalWorld struct {
 	// The one guest: its listener's runner, zero for none, and its power.
 	listener  int64
 	power     domain.InstancePower
+	worked    bool // a job ran in it
 	violation string
 }
 
@@ -178,6 +180,10 @@ func (w *removalWorld) Wait(context.Context, operations.Instance) error {
 	return w.around(func() error { return nil })
 }
 
+func (w *removalWorld) TookJob(context.Context, string) (bool, error) {
+	return w.worked, w.around(func() error { return nil })
+}
+
 func (w *removalWorld) Bootstrap(_ context.Context, _ string, secret *githubscaleset.JITSecret, _ []string) error {
 	return w.around(func() error {
 		id, err := strconv.ParseInt(strings.TrimPrefix(secret.Reveal(), "jit-"), 10, 64)
@@ -186,6 +192,9 @@ func (w *removalWorld) Bootstrap(_ context.Context, _ string, secret *githubscal
 		}
 		if w.busy != 0 && w.busy == w.listener {
 			w.violation = "bootstrap replaced a working runner"
+		}
+		if w.worked {
+			w.violation = "a guest that ran a job got a second runner"
 		}
 		w.listener, w.configured[id] = id, true
 		return nil
@@ -263,7 +272,7 @@ func (r removalRun) planDrain(phase int) {
 func (r removalRun) finishJob() {
 	if r.world.busy != 0 {
 		r.world.forget(r.world.busy) // a one-time runner leaves with its job
-		r.world.busy, r.world.listener = 0, 0
+		r.world.busy, r.world.listener, r.world.worked = 0, 0, true
 	}
 }
 

@@ -2,6 +2,9 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -66,7 +69,7 @@ func TestNoRunnerIsRegisteredWhileTheOldIDStays(t *testing.T) {
 	executor, state, _, registration, _, _ := provisionFixture(operations.StateReachable)
 	state.instance.RunnerID, state.recordErr = 41, operations.ErrConflict
 	expectStage(t, executor.Execute(context.Background(), provisionSmall), StagePersist, state, operations.StateReachable)
-	if want := []string{"remove:trf-small-1:41"}; !reflect.DeepEqual(*registration.calls, want) {
+	if want := []string{"remove:trf-small-1:41", "took-job:trf-small-1"}; !reflect.DeepEqual(*registration.calls, want) {
 		t.Fatalf("calls=%#v want=%#v", *registration.calls, want)
 	}
 }
@@ -77,9 +80,32 @@ func TestARetryReplacesTheRunnerOfAFailedBootstrap(t *testing.T) {
 	if err := executor.Execute(context.Background(), provisionSmall); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"remove:trf-small-1:41", "acquire:trf-small-1:_work", "bootstrap:trf-small-1"}
+	want := []string{"remove:trf-small-1:41", "took-job:trf-small-1", "acquire:trf-small-1:_work", "bootstrap:trf-small-1"}
 	if !reflect.DeepEqual(*registration.calls, want) || state.instance.RunnerID != 42 || state.instance.State != operations.StateAssigned {
 		t.Fatalf("calls=%#v state=%s runner=%d", *registration.calls, state.instance.State, state.instance.RunnerID)
+	}
+}
+
+// A container stays up after its runner's job, so a retry after a crash would find
+// it ready for another one (ADR 0010, issue #617).
+func TestAGuestThatTookAJobGetsNoSecondRunner(t *testing.T) {
+	executor, state, _, registration, _, bootstrap := provisionFixture(operations.StateReachable)
+	state.instance.RunnerID, bootstrap.tookJob = 41, true
+	if err := executor.Execute(context.Background(), provisionSmall); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"remove:trf-small-1:41", "took-job:trf-small-1"}
+	if !reflect.DeepEqual(*registration.calls, want) || state.instance.RunnerID != 41 || state.instance.State != operations.StateAssigned {
+		t.Fatalf("calls=%#v state=%s runner=%d", *registration.calls, state.instance.State, state.instance.RunnerID)
+	}
+}
+
+func TestAGuestThatDoesNotAnswerGetsNoSecondRunner(t *testing.T) {
+	executor, state, _, registration, _, bootstrap := provisionFixture(operations.StateReachable)
+	state.instance.RunnerID, bootstrap.guestErr = 41, errors.New("no answer")
+	expectStage(t, executor.Execute(context.Background(), provisionSmall), StageBootstrap, state, operations.StateReachable)
+	if want := []string{"remove:trf-small-1:41", "took-job:trf-small-1"}; !reflect.DeepEqual(*registration.calls, want) || state.instance.RunnerID != 41 {
+		t.Fatalf("calls=%#v runner=%d", *registration.calls, state.instance.RunnerID)
 	}
 }
 
@@ -148,5 +174,45 @@ func TestAConfirmationNeverRemovesARunner(t *testing.T) {
 	confirmation, err := router.ConfirmDeletion(context.Background(), state.instance.ID)
 	if err != nil || confirmation.RunnerInactive || source.deregister != 0 {
 		t.Fatalf("confirmation = %+v, %v; removals = %d", confirmation, err, source.deregister)
+	}
+}
+
+// The script really runs, in a home as GitHub's runner leaves it.
+func TestAContainerThatTookAJobIsToldByTheRunnersLog(t *testing.T) {
+	guest := newGuestShell(t)
+	container := StdinBootstrapper{Runner: guest, ContainerGuest: true}
+	expect := func(step string, want bool) {
+		t.Helper()
+		if took, err := container.TookJob(context.Background(), "trf-small-1"); took != want || err != nil {
+			t.Fatalf("%s: took a job = %v, %v", step, took, err)
+		}
+	}
+	expect("no logs yet", false)
+	logs := filepath.Join(guest.home, "actions-runner", "_diag")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		log  string
+		took bool
+	}{{"Runner_20261230-132626-utc.log", false}, {"Worker_20261230-132632-utc.log", true}} {
+		if err := os.WriteFile(filepath.Join(logs, step.log), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		expect(step.log, step.took)
+	}
+	if took, err := (StdinBootstrapper{Runner: guest}).TookJob(context.Background(), "trf-small-1"); took || err != nil {
+		t.Fatalf("a virtual machine was asked: %v, %v", took, err)
+	}
+}
+
+func TestAnUnreadableContainerIsNotAnUnusedOne(t *testing.T) {
+	for name, bootstrap := range map[string]StdinBootstrapper{
+		"podman failed": {Runner: &captureStdin{err: failing(125)}, ContainerGuest: true},
+		"no runner":     {ContainerGuest: true},
+	} {
+		if took, err := bootstrap.TookJob(context.Background(), "trf-small-1"); took || err == nil {
+			t.Errorf("%s: took a job = %v, %v", name, took, err)
+		}
 	}
 }

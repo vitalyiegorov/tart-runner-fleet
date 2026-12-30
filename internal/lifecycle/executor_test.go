@@ -154,6 +154,14 @@ type fakeBootstrap struct {
 	// capabilities records what the executor threaded through from the profile's
 	// scale sets, so a test can assert the guest was told what to check for.
 	capabilities *[]string
+	// What the guest answers when a retry asks whether it took a job.
+	tookJob  bool
+	guestErr error
+}
+
+func (b fakeBootstrap) TookJob(_ context.Context, name string) (bool, error) {
+	*b.calls = append(*b.calls, "took-job:"+name)
+	return b.tookJob, b.guestErr
 }
 
 func (b fakeBootstrap) Bootstrap(_ context.Context, name string, secret *githubscaleset.JITSecret,

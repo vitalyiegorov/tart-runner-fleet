@@ -187,6 +187,8 @@ type Registration interface {
 // argument vector it always did.
 type Bootstrapper interface {
 	Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error
+	// TookJob tells whether a runner in this guest ever took a job.
+	TookJob(context.Context, string) (bool, error)
 }
 
 // DrainControl must derive both answers from fresh GitHub runner/job state.
@@ -316,9 +318,21 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 				instance, err = e.advance(ctx, instance, operations.StateRegistering)
 				break
 			}
+			// The old runner takes no job from here on, but it may have finished one:
+			// GitHub answers the removal of a gone runner like that of an idle one. A
+			// guest serves one job (ADR 0010), so this one only waits for its end.
+			//
 			// Cleared before the next registration, so that a crash which loses the new
 			// ID leaves a row that looks for its runner by name.
 			if instance.RunnerID > 0 {
+				tookJob, guestErr := e.Bootstrap.TookJob(ctx, instance.ID)
+				if guestErr != nil {
+					return e.fail(ctx, instance, StageBootstrap)
+				}
+				if tookJob {
+					instance, err = e.advance(ctx, instance, operations.StateRegistering)
+					break
+				}
 				if instance, err = e.State.RecordRunner(ctx, instance, 0); err != nil {
 					return safeError(StagePersist)
 				}
@@ -957,6 +971,40 @@ type StdinBootstrapper struct {
 	Roaming, Home string
 }
 
+// tookJobScript looks for the log that GitHub's runner opens for each job it takes,
+// and for nothing else: the image already holds a log of the runner itself.
+const (
+	tookJobScript = `for log in "$HOME"/actions-runner/_diag/Worker_*; do [ ! -e "$log" ] || exit 3; done`
+	exitTookJob   = 3
+)
+
+// TookJob asks a container only. A virtual machine powers off when its runner exits
+// (ADR 0010), so it is never there to be used again.
+func (b StdinBootstrapper) TookJob(ctx context.Context, name string) (bool, error) {
+	if !b.ContainerGuest {
+		return false, nil
+	}
+	if domain.ValidateInstanceName(name) != nil || b.Runner == nil {
+		return false, operations.ErrInvalid
+	}
+	ctx, cancel := b.limit(ctx)
+	defer cancel()
+	err := b.Runner.Run(ctx, strings.NewReader(""), "exec", name, "bash", "-c", tookJobScript)
+	var status exitStatus
+	if errors.As(err, &status) && status.ExitCode() == exitTookJob {
+		return true, nil
+	}
+	return false, err
+}
+
+func (b StdinBootstrapper) limit(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := b.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
 func (b StdinBootstrapper) Bootstrap(ctx context.Context, name string, secret *githubscaleset.JITSecret,
 	capabilities []string) error {
 	if domain.ValidateInstanceName(name) != nil || secret == nil || b.Runner == nil {
@@ -974,11 +1022,7 @@ func (b StdinBootstrapper) Bootstrap(ctx context.Context, name string, secret *g
 	if b.ContainerGuest {
 		args = append(args, guestbootstrap.ContainerFlag)
 	}
-	timeout := b.Timeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	commandCtx, cancel := context.WithTimeout(ctx, timeout)
+	commandCtx, cancel := b.limit(ctx)
 	defer cancel()
 	if err := b.selectGate(commandCtx, name); err != nil {
 		return err

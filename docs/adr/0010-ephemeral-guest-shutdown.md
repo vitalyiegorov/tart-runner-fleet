@@ -85,3 +85,22 @@ chain — the real helper starting a real runner inside a real rootless containe
 container runtime. That test is the gap this incident exposed: the smoke suite
 passed on the container node and the first real job still failed, because
 nothing in it had ever launched a runner.
+
+## Amendment 2026-12-30: a container that took a job gets no second runner (issue #617)
+
+A container stays up after its runner exits, so the one-shot rule needs a check there. The
+controller can stop between handing a guest its configuration and writing that down. If the
+runner finishes a job before the controller is back, the retried provision found a ready
+guest, registered a second runner and started it in there. GitHub can't tell the two cases
+apart: it answers the removal of a runner that is gone like that of an idle one.
+
+**The guest answers it.** After the old runner is removed, and so can't take a job any more,
+the retry looks for the log that GitHub's runner opens for each job (`_diag/Worker_*`). If
+there is one, the provision is complete: the guest waits for the job's completion, or for the
+existing limit on a stalled assignment, and is deleted. If there is none, the same guest is
+used, as before. If the guest does not answer, the provision fails and is retried; no answer
+is never read as "no job". Virtual machines are not asked, because they power off.
+
+**Rejected:** always replacing the guest on a retry. It needs no question, but a deletion has
+to be confirmed by GitHub and the job's record while the provision still runs, and a slow
+bootstrap on a busy host would throw away a good container each time.

@@ -2263,6 +2263,8 @@ func (readyProbe) Wait(context.Context, operations.Instance) error { return nil 
 
 type bootstrapProbe struct{}
 
+func (bootstrapProbe) TookJob(context.Context, string) (bool, error) { return false, nil }
+
 func (bootstrapProbe) Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error {
 	return nil
 }

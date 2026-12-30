@@ -620,6 +620,8 @@ func (portRegistration) AcquireAndGenerateJIT(context.Context, int64, string, st
 
 type portBootstrap struct{}
 
+func (portBootstrap) TookJob(context.Context, string) (bool, error) { return false, nil }
+
 func (portBootstrap) Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error {
 	return nil
 }
