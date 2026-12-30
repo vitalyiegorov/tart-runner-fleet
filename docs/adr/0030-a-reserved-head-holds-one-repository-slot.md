@@ -223,9 +223,10 @@ The head itself is protected now, and that job no longer is.
 Only a **reserved** head keeps the slot. When a macOS head starts in the very tick in which an older Linux job is first
 found not to fit, a younger macOS job of its repository can still take the slot, because the macOS pass runs before the
 Linux pass that reserves. The next Linux pass reserves: in the same tick on a node with mixed admission, unless a drain is
-planned. Keeping the slot for every aged Linux head would close it, and was tried and rejected: such a head can
-itself wait, without a reservation, behind a macOS head that does not fit the host, and then a node with room would refuse
-work for as long as that lasts.
+planned. The same can happen when another older Linux job of the repository starts in that tick and needs a slot of its
+own. Keeping the slot for every aged Linux head would close it, and was tried and rejected: such a head can itself wait,
+without a reservation, behind a macOS head that does not fit the host, and then a node with room would refuse work for as
+long as that lasts.
 
 ## Consequences
 
