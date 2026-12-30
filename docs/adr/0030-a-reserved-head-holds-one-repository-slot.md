@@ -179,6 +179,21 @@ takes the count past the cap, so nothing from that repository may be admitted.
 `reservedRepoSlack` is deleted. The rule is now stated once, in the place the
 decision is made.
 
+### Amendment 2026-12-30: the Linux backfill holds the slot too
+
+`safeBackfill`, which admits Linux work behind a Linux head, never counted the head's slot. A guest releases its
+repository's slot when it deregisters, one step before it releases its vector. In between, the head was under its cap
+and lacked only the vector, so the backfill gave its slot to a smaller job of the same repository. When that one ended,
+the same happened again. In the simulation a repository with a cap of 1 and a steady stream of small jobs kept its own
+large job waiting for 1 h 50 min, until the stream stopped (issue #625). The unit is unchanged: a second free slot of the
+repository is still lent, and so is the room, to any other repository.
+
+The price is the one of this record. A repository with one free slot starts no smaller Linux job on the node while its
+head waits for room. They wait as long as the head does, and jobs of other repositories that use the lent room can extend
+that (ADR 0017, ADR 0045). An equal node may run them meanwhile (ADR 0115). One exception stays for Linux work: the single
+small job that ADR 0005 admits before a switch to macOS may still take the slot, once per switch. Passes that start
+macOS work while a macOS job heads the queue do not keep the slot yet (issue #627).
+
 ## Consequences
 
 The pass is strictly more permissive than ADR 0029 in exactly one direction —

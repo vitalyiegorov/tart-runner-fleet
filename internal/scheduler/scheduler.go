@@ -1269,6 +1269,9 @@ func safeBackfill(in Input, demands []domain.Demand, free domain.Resources, base
 	for _, demand := range alreadySelected {
 		counts[demand.Key.Repo]++
 	}
+	// The head holds one slot of its repository, whatever it waits for (ADR 0030). A job
+	// that took it would keep it past the release of the vector the head waits for.
+	counts[reservation.Demand.Repo]++
 	remainder, fits := free.Sub(reservation.Resources)
 	excluded := map[domain.DemandKey]bool{reservation.Demand: true}
 	for _, demand := range alreadySelected {

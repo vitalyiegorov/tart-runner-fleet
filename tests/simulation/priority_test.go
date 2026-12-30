@@ -134,24 +134,22 @@ func tierInversionChecker(cfg worldConfig) checker {
 // removes was never a candidate for the slot the tick handed out, so calling the
 // admission an inversion states something false about the tick.
 //
-// This is the counterfactual question, not the feasibility question, and the two
-// are allowed to differ. `reservedResidual` deliberately does NOT charge this
-// slot, because there the answer decides whether a demand is admissible at all
-// and a narrower answer BLINDS properties (a) and (b) -- they keep reporting an
-// ADR 0030 hold that never ends, with no tolerance spent on the ticks it is
-// legitimate. Here the answer decides whether one demand could have taken
-// ANOTHER'S slot, and an un-charged written rule is simply a wrong answer: the
-// property has no repeat tolerance, so it fails the build on the first tick the
-// rule binds.
+// feasibleDemands charges the same slot since issue #625. This adds what the tick itself
+// admitted, because the question here is whether one demand could have taken ANOTHER'S
+// slot, and the property has no repeat tolerance.
 //
-// The exemption cannot hide an inverted tier, because of what the head is: a
-// reservation is only ever held for the demand `priorityOrder` ranked first in
-// the aged band, by effective tier and then by age (ADR 0037 §4), and it is
-// re-derived the moment anything outranks it. So the demand this term leaves
-// waiting is waiting for one that outranks it, and property (n) still bounds how
-// long any tier-based pass-over may last.
+// Except for an older macOS job (issue #627), the exemption cannot hide an inverted
+// tier, because of what the head is: a reservation is only ever held for the demand
+// `priorityOrder` ranked first in the aged band, by effective tier and then by age
+// (ADR 0037 §4), and it is re-derived the moment anything outranks it. So the demand
+// this term leaves waiting is waiting for one that outranks it, and property (n) still
+// bounds how long any tier-based pass-over may last.
 func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen domain.Demand) bool {
-	occupied := reservedRepoSlot(observation, waiting.Key.Repo)
+	occupied := 0
+	// The macOS remainder pass keeps the slot from an older macOS job too (issue #627).
+	if _, reserved := reservedSibling(cfg, observation, waiting); reserved {
+		occupied++
+	}
 	for _, instance := range observation.Instances {
 		if instance.ConsumesHostResources() && !instance.State.TearingDown() &&
 			instance.State != domain.InstanceOnlineIdle && instance.Repo == waiting.Key.Repo {
@@ -166,21 +164,27 @@ func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen
 	return occupied < repoCap(cfg, waiting.Key.Repo)
 }
 
-// reservedRepoSlot is the `- 1` of ADR 0030's slack arithmetic: one slot of the
-// reserved head's own repository, set aside before anything else may bid. The
-// head itself never pays it, because tierInversionChecker has already excused
-// every demand holdsReservation names before it asks this question.
-//
-// It reads the reservation from the plan's own next state -- a decision the plan
-// publishes, the same fact `holdsReservation` and `reservedResidual` already
-// read -- and never from any envelope the scheduler computed, so ADR 0031's
-// independence rule holds here exactly as it does there.
-func reservedRepoSlot(observation tickObservation, repo string) int {
-	reservation := observation.Plan.Next.Reservation
-	if reservation == nil || reservation.Demand.Repo != repo {
-		return 0
+// slotKeptFrom reports whether the reserved head holds a slot that this demand of its
+// repository may not take, the `- 1` of ADR 0030's slack. A job that ranks ahead of the head
+// goes first. Among Linux jobs of one tier the planner's own order decides, because the fair
+// share of ADR 0057 can set it against their age.
+func slotKeptFrom(cfg worldConfig, observation tickObservation, demand domain.Demand) bool {
+	head, reserved := reservedSibling(cfg, observation, demand)
+	return reserved && (outranksInAgedFIFO(cfg, observation, head, demand) || head.Platform == demand.Platform &&
+		effectiveTierOf(cfg, observation.Now, head) == effectiveTierOf(cfg, observation.Now, demand))
+}
+
+// reservedSibling is the reserved head of this demand's repository, if it is another demand
+// and still queued: a slot kept for a head that is gone is a hold that never ends. Only an
+// aged head holds one. The reservation is a decision that the plan publishes, never an
+// envelope of the scheduler, as ADR 0031 asks.
+func reservedSibling(cfg worldConfig, observation tickObservation, demand domain.Demand) (domain.Demand, bool) {
+	for _, head := range observation.Demands {
+		if holdsReservation(observation, head) {
+			return head, head.Key != demand.Key && head.Key.Repo == demand.Key.Repo && aged(cfg, observation.Now, head)
+		}
 	}
-	return 1
+	return domain.Demand{}, false
 }
 
 // sameSlot reports whether two demands compete for one identical vector on one

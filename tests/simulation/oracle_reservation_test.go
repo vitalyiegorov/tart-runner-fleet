@@ -254,3 +254,57 @@ func TestFeasibilityJudgesTheReservedHeadAgainstTheWholeEnvelope(t *testing.T) {
 		t.Fatalf("a reservation held for a head the oracle can admit, admitting nothing, is still a wedge: %v", findings)
 	}
 }
+
+// A head holds one slot of its repository (ADR 0030, issue #625), so a node that refuses
+// that slot to a smaller job of the same repository is not wedged. It is when it refuses a
+// second slot, a job of another repository, or the head itself once its room is free.
+func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
+	t.Parallel()
+	cfg := containerNodeWorld()
+	head := oracleDemand(cfg, "c/repo", 8, 25*time.Minute, "xl")
+	olderMac := oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small")
+	olderMac.Platform = domain.PlatformMacOS
+	higherTier := oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")
+	higherTier.Priority.Rank = 1
+	for name, test := range map[string]struct {
+		limit    int
+		waiting  domain.Demand
+		young    bool
+		headGone bool
+		headFits bool // but for the measured CPU, which does not bind an aged job
+		wedged   bool
+	}{
+		"the last slot":                   {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")},
+		"a second slot":                   {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
+		"the slot of a head that is gone": {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headGone: true, wedged: true},
+		"a head that could start":         {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headFits: true, wedged: true},
+		"the slot of a young head":        {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), young: true, wedged: true},
+		"an older Linux job (ADR 0057)":   {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small")},
+		"a Linux job of a higher tier":    {limit: 2, waiting: higherTier, wedged: true},
+		"an older macOS job":              {limit: 2, waiting: olderMac, wedged: true},
+		"another repository's job":        {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
+		"the head":                        {limit: 1, waiting: head, wedged: true},
+	} {
+		cfg.Scheduler.RepoCaps = map[string]int{"a/repo": 1, "c/repo": test.limit}
+		var live []domain.Instance
+		available := domain.Resources{CPU: 12, MemoryMB: 30_720, Slots: 4}
+		if test.waiting.Key != head.Key { // the head waits for room
+			live = []domain.Instance{oracleInstance(cfg, "trf-xl-1", "c/repo", "xl")}
+			available = domain.Resources{CPU: 4, MemoryMB: 10_240, Slots: 3}
+		}
+		if test.headFits {
+			available.MemoryMB = 16_384
+		}
+		demands := []domain.Demand{head, test.waiting}
+		if test.headGone {
+			demands = demands[1:]
+		}
+		if test.young {
+			demands[0].CreatedAt = oracleNow.Add(-time.Minute)
+		}
+		observation := oracleObservation(0, demands, live, available, reservationOf(cfg, head))
+		if findings := runLiveness(cfg, observation); (len(findings) > 0) != test.wedged {
+			t.Errorf("%s: %d findings, want a wedge = %t", name, len(findings), test.wedged)
+		}
+	}
+}

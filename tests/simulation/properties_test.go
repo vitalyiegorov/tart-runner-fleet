@@ -1318,17 +1318,28 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 		return nil
 	}
 	hold := reservedResidual(cfg, observation, free)
+	// The head is aged, so the measured CPU does not hold it back, only the measured
+	// memory. Judged by both, a head that could start would excuse the refusal of its
+	// whole repository.
+	headFree, _ := tickFreeEnvelope(cfg, observation, true)
+	headFree.MemoryMB = free.MemoryMB
 	var feasible []domain.Demand
 	for _, demand := range observation.Demands {
 		profile := cfg.Scheduler.Profiles[demand.Profile]
-		// The reserved head is entitled to the vector, so it is judged against the
-		// envelope that vector comes out of. Everything else is judged against what
-		// the fleet is allowed to hand out beside it.
-		envelope := hold.envelope(demand, profile.Resources)
+		// The reserved head is judged against what could start it, everything else
+		// against what the fleet is allowed to hand out beside it.
+		envelope := hold.envelope(profile.Resources)
+		if demand.Key == hold.head {
+			envelope = headFree
+		}
 		if incarnated[demand.Key] || !envelope.CanFit(profile.Resources) {
 			continue
 		}
-		if repos[demand.Key.Repo] >= repoCap(cfg, demand.Key.Repo) {
+		occupied := repos[demand.Key.Repo]
+		if slotKeptFrom(cfg, observation, demand) {
+			occupied++
+		}
+		if occupied >= repoCap(cfg, demand.Key.Repo) {
 			continue
 		}
 		key := demand.Key.Repo + "\x00" + string(demand.Profile)
@@ -1379,10 +1390,8 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 // free, aged, or remainder envelopes. So an envelope defect cannot reach this
 // oracle; only a reservation the scheduler admits to holding can.
 //
-// What is still deliberately NOT modelled is ADR 0030's repository slot as a
-// charge against OTHER demands: a head also holds one slot of its own
-// repository's cap, and the remainder passes honour it. Charging that here would
-// narrow the oracle, which is the direction that blinds a property.
+// The one capacity a head does hold is a slot of its repository's cap (ADR 0030).
+// The Linux backfill honours it since issue #625, and slotKeptFrom says from whom.
 func reservedResidual(cfg worldConfig, observation tickObservation, free domain.Resources) reservedHold {
 	reservation := observation.Plan.Next.Reservation
 	if reservation == nil {
@@ -1402,15 +1411,12 @@ type reservedHold struct {
 	holds    bool
 }
 
-// envelope names what one demand is judged against on this tick.
-//
-// The reserved head is entitled to the vector, so it is judged against the
-// envelope that vector comes out of. So is everything else -- with the single
-// exception ADR 0017 wrote down and ADR 0045 keeps: the demand that could take
-// the head's vector whole gets the residual, because nothing equal-or-larger may
-// jump the queue the reservation exists to hold.
-func (h reservedHold) envelope(demand domain.Demand, resources domain.Resources) domain.Resources {
-	if !h.holds || demand.Key == h.head || !resources.CanFit(h.vector) {
+// envelope names what one demand other than the head is judged against on this tick: the
+// free room, with the single exception ADR 0017 wrote down and ADR 0045 keeps. The demand
+// that could take the head's vector whole gets the residual, because nothing
+// equal-or-larger may jump the queue the reservation exists to hold.
+func (h reservedHold) envelope(resources domain.Resources) domain.Resources {
+	if !h.holds || !resources.CanFit(h.vector) {
 		return h.free
 	}
 	return h.residual
@@ -1961,6 +1967,11 @@ func scopeShareChecker(cfg worldConfig) checker {
 				continue
 			}
 			waiting[scope] = true
+			// The repository's only slot is kept for its own head: still waiting, but not
+			// passed over.
+			if repoCap(cfg, demand.Key.Repo) == 1 && slotKeptFrom(cfg, observation, demand) {
+				continue
+			}
 			overtaker, taken := scopeOvertaker(cfg, observation, occupancy, admitted, prior, demand)
 			if !taken {
 				continue

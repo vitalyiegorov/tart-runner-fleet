@@ -93,7 +93,7 @@ func (f *helpingFleet) queuedIn(id int64) []*simJob {
 }
 
 // queueAt gives a job to a node's set although it has no room.
-func (f *helpingFleet) queueAt(node int, repo string, profile domain.ProfileID) *simJob {
+func (f *multiNodeFleet) queueAt(node int, repo string, profile domain.ProfileID) *simJob {
 	w := f.nodes[node].world
 	binding := slices.IndexFunc(w.cfg.Bindings, func(b app.Binding) bool { return b.Profile.ID == profile && slices.Contains(b.Targets, repo) })
 	owner, name := splitRepo(repo)
