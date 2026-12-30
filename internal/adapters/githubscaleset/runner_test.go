@@ -36,12 +36,6 @@ func TestRunnerFailureDetailClassifiesRunnerAdministration(t *testing.T) {
 		{name: "instance not bound to a registration scope",
 			err:  fmt.Errorf("%w: uncertain", ErrRunnerScopeUnresolved),
 			want: ReasonRunnerScopeUnresolved},
-		{name: "unauthenticated runner administration",
-			err:  fmt.Errorf("%w: %w", ErrRunnerLookup, &APIError{Kind: Authentication, Status: http.StatusUnauthorized}),
-			want: ReasonRunnerForbidden},
-		{name: "unauthorized runner administration",
-			err:  fmt.Errorf("%w: %w", ErrRunnerRemoval, &APIError{Kind: Authorization, Status: http.StatusForbidden}),
-			want: ReasonRunnerForbidden},
 		{name: "pre-removal lookup failed",
 			err:  fmt.Errorf("%w: %w", ErrRunnerLookup, &APIError{Kind: Server, Status: http.StatusBadGateway}),
 			want: ReasonRunnerLookupFailed},
@@ -66,18 +60,11 @@ func TestRunnerFailureDetailClassifiesRunnerAdministration(t *testing.T) {
 	}
 }
 
-// An authentication or authorization failure must never be reported as an
-// absent runner: a permissions regression would then masquerade as successful
-// cleanup and release the teardown of instances the fleet cannot actually
-// deregister. Absence is proven only by a successful observation that returns no
-// runner, never inferred from any error.
-func TestRunnerFailureDetailNeverReportsAbsenceForDeniedAccess(t *testing.T) {
-	for _, kind := range []ErrorKind{Authentication, Authorization} {
-		err := fmt.Errorf("%w: %w", ErrRunnerLookup, &APIError{Kind: kind, Status: http.StatusForbidden})
-		if got := RunnerFailureDetail(err); got != ReasonRunnerForbidden {
-			t.Fatalf("RunnerFailureDetail(%s) = %q, want %q", kind, got, ReasonRunnerForbidden)
-		}
-	}
+// Absence is proven only by a successful observation that returns no runner, never
+// inferred from any error: a permissions regression would otherwise masquerade as
+// successful cleanup and release the teardown of instances the fleet cannot
+// actually deregister.
+func TestTheRunnerFailureVocabularyIsClosedAndHasNoAbsence(t *testing.T) {
 	if ValidRunnerFailureReason("runner_absent") {
 		t.Fatal("absence must not exist as a failure reason: it is a success, and only a lookup may prove it")
 	}

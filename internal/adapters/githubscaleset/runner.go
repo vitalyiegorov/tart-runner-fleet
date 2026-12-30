@@ -2,6 +2,8 @@ package githubscaleset
 
 import (
 	"errors"
+	"regexp"
+	"strings"
 
 	"github.com/actions/scaleset"
 )
@@ -47,9 +49,7 @@ const (
 
 // These sentinels mark which step of runner administration failed. The step is
 // the part an operator acts on — a failing observation points at scope or
-// permissions, a failing removal points at the runner itself — and the official
-// preview client does not classify HTTP status for these calls, so the step is
-// also the most specific fact available without parsing upstream text.
+// permissions, a failing removal points at the runner itself.
 var (
 	ErrRunnerAdminUnavailable = errors.New("runner administration is unavailable")
 	ErrRunnerLookup           = errors.New("scale-set runner observation failed")
@@ -102,10 +102,15 @@ func RunnerFailureDetail(err error) string {
 	}
 }
 
+// deniedCall is how the pinned official client renders a call GitHub answered with
+// 401 or 403, the same rendering heldSessionCreate reads. It matches the calls that
+// fetch a token too: that is where a missing permission of the App shows first.
+// runnerdenied_test.go drives the real client.
+var deniedCall = regexp.MustCompile(`request \S+ \S+ failed\(status="40[13] `)
+
+// runnerAccessDenied leaves a throttled call out: GitHub answers that with 403 as
+// well, and only the text of the answer tells the two apart.
 func runnerAccessDenied(err error) bool {
-	var api *APIError
-	if !errors.As(err, &api) {
-		return false
-	}
-	return api.Kind == Authentication || api.Kind == Authorization
+	text := err.Error()
+	return deniedCall.MatchString(text) && !strings.Contains(text, "rate limit")
 }

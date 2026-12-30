@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"testing"
 
 	"github.com/actions/scaleset"
@@ -35,7 +34,7 @@ func TestDrainDeregisterFailurePersistsClosedVocabularyReason(t *testing.T) {
 			failure: fmt.Errorf("remove scale-set runner: %w", scaleset.JobStillRunningError),
 			want:    "runner lifecycle failed at deregister (runner_busy)"},
 		{name: "runner administration denied",
-			failure: fmt.Errorf("%w: %w", githubscaleset.ErrRunnerLookup, &githubscaleset.APIError{Kind: githubscaleset.Authorization, Status: http.StatusForbidden}),
+			failure: fmt.Errorf("%w: %w", githubscaleset.ErrRunnerLookup, errors.New(`request GET https://api.test/agents failed(status="403 Forbidden"): unexpected status code: 403`)),
 			want:    "runner lifecycle failed at deregister (runner_forbidden)"},
 		{name: "runner administration unavailable",
 			failure: githubscaleset.ErrRunnerAdminUnavailable,

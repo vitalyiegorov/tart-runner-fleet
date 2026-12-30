@@ -85,3 +85,12 @@ instance whose cleanup failed as consuming no CPU or memory, which is false
 whenever the VM still exists and would over-commit the host. Reclaiming a
 genuinely dead registration therefore remains an explicit operator action, now
 taken with the cause in hand rather than from an unlabelled retry count.
+
+## Amendment, 2026-12-30: a denied call is read from the client's text
+
+Runner administration goes through the official client, which reports the HTTP status only
+as text. The classifier looked for this repository's own error type, so `runner_forbidden`
+was never reported (issue #622). It now matches the client's text for a 401 or 403, as
+`session_held` does (ADR 0063), and leaves out a 403 that names a rate limit. The text
+itself still reaches no log, stored operation or API. A test drives the real client, so an
+update that changes the text fails there.
