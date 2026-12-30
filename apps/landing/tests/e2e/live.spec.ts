@@ -74,6 +74,66 @@ test('at every resting place exactly one scene can be read, on the way down and 
     expect(wrong).toEqual([]);
 });
 
+test.describe('with a finger', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test('a swipe ends at the next scene, and the page after the story rests anywhere', async ({ page }) => {
+        /* Nine swipes, and each has to run out. */
+        test.slow();
+        await page.addInitScript(() => {
+            WebGL2RenderingContext.prototype.drawElementsInstanced = () => {};
+        });
+        await openLive(page);
+        const finger = await page.context().newCDPSession(page);
+        const at = () => page.evaluate(() => Math.round(window.scrollY));
+        /** A quick push of the page by `distance`; returns where it comes to rest. */
+        const swipe = async (distance: number) => {
+            const start = Date.now() / 1000;
+            const from = distance > 0 ? 600 : 100;
+            /* Says itself when it happened: a busy machine would make a slow push of it. */
+            const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step: number) =>
+                finger.send('Input.dispatchTouchEvent', {
+                    type,
+                    touchPoints: type === 'touchEnd' ? [] : [{ x: 100, y: from - (distance * step) / 6 }],
+                    timestamp: start + step * 0.016
+                });
+            await touch('touchStart', 0);
+            for (const step of [1, 2, 3, 4, 5, 6]) {
+                await touch('touchMove', step);
+            }
+            await touch('touchEnd', 6);
+            let place = NaN;
+            const still = async () => {
+                const before = place;
+                place = await at();
+                return place === before;
+            };
+            await expect.poll(still, { intervals: [250] }).toBe(true);
+            return place;
+        };
+        const tops = (marks: string) =>
+            page
+                .locator(marks)
+                .evaluateAll(all => all.map(mark => Math.round(mark.getBoundingClientRect().top + window.scrollY)));
+        const [, ...rests] = await tops('.scene-rest');
+        const [sheet = 0] = await tops('.sheet');
+
+        const down: number[] = [];
+        for (const _ of rests) {
+            down.push(await swipe(450));
+        }
+        expect(down).toEqual(rests);
+
+        const inside = await swipe(450);
+        expect(inside).toBeGreaterThanOrEqual(sheet);
+        expect(await swipe(200)).toBeGreaterThan(inside + 100);
+        await page.evaluate(top => {
+            window.scrollTo({ top, behavior: 'instant' });
+        }, sheet);
+        expect(await swipe(-450)).toBe(rests.at(-1));
+    });
+});
+
 test('stands where it will stay before the live picture arrives', async ({ page }) => {
     await page.addInitScript({ content: HIDE_RENDERER });
     const scripts = Promise.withResolvers<void>();
@@ -129,7 +189,7 @@ test('a window that becomes too short for the words gets the prints', async ({ p
 
 test('the focus can move along the header without moving the page', async ({ page }) => {
     await openLive(page, '#queue');
-    const before = await page.evaluate(() => window.scrollY);
+    const before = await page.evaluate(() => Math.round(window.scrollY));
     expect(before).toBeGreaterThan(0);
     await page.getByRole('button', { name: 'Pause the animation' }).focus();
     await page.keyboard.press('Shift+Tab');

@@ -132,9 +132,26 @@
         --gone: hidden;
     }
 
-    /* Only while a strong swipe is under way; see `lib/swipe.ts`. */
-    :root[data-swiped] {
-        scroll-snap-type: y mandatory;
+    /*
+     * One swipe never skips a scene: the browser ends it at the next place of rest. The parts after the story are taller
+     * than the window, and inside one of those the page still rests anywhere.
+     */
+    @media (pointer: coarse) {
+        :root:has(.story:not([data-still])) {
+            scroll-snap-type: y mandatory;
+        }
+
+        .sheet,
+        .closing {
+            scroll-snap-align: start;
+        }
+    }
+
+    /* It would pull the page back after every notch of a mouse wheel, so here only for a strong swipe; see `lib/swipe.ts`. */
+    @media (pointer: fine) {
+        :root[data-swiped] {
+            scroll-snap-type: y mandatory;
+        }
     }
 
     .story:not([data-still]) .scene {
