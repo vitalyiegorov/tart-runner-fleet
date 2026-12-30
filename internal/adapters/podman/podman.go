@@ -16,6 +16,9 @@
 //	Running  podman ps --all --format json     (through List)
 //	List     podman ps --all --format json
 //
+// Delete and Reap first empty the container's layer with `podman unshare ... find
+// <layer> ... -delete` (ADR 0107).
+//
 // Three things are true here that are not true of Tart, and each one is a
 // deliberate choice rather than an omission.
 //
@@ -143,9 +146,6 @@ func (r ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	// #nosec G204 -- Binary is a trusted adapter dependency; every external name
 	// in args is validated before it gets here and nothing passes through a shell.
 	command := exec.CommandContext(ctx, binary, args...)
-	// A killed podman can leave a child that keeps the output open. The caller's
-	// deadline still counts.
-	command.WaitDelay = 2 * time.Second
 	var output []byte
 	var err error
 	if r.OutputLimit > 0 {
@@ -811,27 +811,29 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 	return a.remove(ctx, "rm", name, "rm", "--force", name)
 }
 
-// writableLayer is the only directory empty may be pointed at: one container's
-// own files in podman's overlay store.
-var writableLayer = regexp.MustCompile(`^/.+/overlay/[0-9a-f]{64}/diff$`)
+// exitedLayer matches a container whose processes and mounts are gone, and takes
+// the directory with its own files from podman's overlay store. Nothing else may
+// be emptied.
+var exitedLayer = regexp.MustCompile(`^exited (/.+/overlay/[0-9a-f]{64}/diff)$`)
 
-// empty deletes a stopped container's files. `podman rm` would delete them under
+// empty deletes an exited container's files. `podman rm` would delete them under
 // the container's lock, and `podman ps` waits for that lock, so one big layer
 // used to stop the controller's tick (issue #568). Here no lock is held, and a
 // deletion that is cut short has still made progress.
 //
 // It returns no error: what it leaves behind, `podman rm` deletes.
 func (a *Adapter) empty(ctx context.Context, name string) {
-	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
-	output, err := a.runner().Run(commandCtx, "container", "inspect", "--format", "{{.GraphDriver.Data.UpperDir}}", name)
-	cancel()
-	layer := strings.TrimSpace(string(output))
-	if err != nil || !writableLayer.MatchString(layer) {
+	output, err := a.runner().Run(ctx, "container", "inspect",
+		"--format", "{{.State.Status}} {{.GraphDriver.Data.UpperDir}}", name)
+	exited := exitedLayer.FindStringSubmatch(strings.TrimSpace(string(output)))
+	if err != nil || exited == nil {
 		return
 	}
 	// The files belong to the user namespace's IDs, so the daemon's own user cannot
-	// delete them.
-	_, _ = a.runner().Run(ctx, "unshare", "find", layer, "-xdev", "-mindepth", "1", "-delete")
+	// delete them. setpriv ends find when podman is killed at the deadline;
+	// otherwise a retry would run beside it.
+	_, _ = a.runner().Run(ctx, "unshare", "setpriv", "--pdeathsig", "KILL",
+		"find", exited[1], "-xdev", "-mindepth", "1", "-delete")
 }
 
 // remove runs one podman removal and re-observes the host when it fails, so a

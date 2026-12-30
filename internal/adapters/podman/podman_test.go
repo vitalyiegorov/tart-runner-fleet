@@ -40,8 +40,8 @@ type fakePodman struct {
 	onFailure  func(*fakePodman)
 	info       string
 	infoError  error
-	// layer is what podman says holds a container's own files.
-	layer string
+	// inspected is a container's state and the directory with its own files.
+	inspected string
 	// deadlines is the last deadline each verb ran under; zero is none.
 	deadlines map[string]time.Time
 }
@@ -97,7 +97,7 @@ func (f *fakePodman) Run(ctx context.Context, args ...string) ([]byte, error) {
 		return []byte(err.Error()), err
 	}
 	if verb == "container" {
-		return []byte(f.layer + "\n"), nil
+		return []byte(f.inspected + "\n"), nil
 	}
 	if !f.inert[verb] {
 		f.apply(verb, args)
@@ -1116,8 +1116,8 @@ var testLayer = "/home/ci/.local/share/containers/storage/overlay/" + strings.Re
 // controller's `podman ps` waits for that lock, so a big layer stopped the tick.
 func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
 	const instance = "trf-small-abc"
-	inspect := "container inspect --format {{.GraphDriver.Data.UpperDir}} " + instance
-	empty := "unshare find " + testLayer + " -xdev -mindepth 1 -delete"
+	inspect := "container inspect --format {{.State.Status}} {{.GraphDriver.Data.UpperDir}} " + instance
+	empty := "unshare setpriv --pdeathsig KILL find " + testLayer + " -xdev -mindepth 1 -delete"
 	verbs := map[string]struct {
 		remove func(*Adapter, context.Context) error
 		rm     string
@@ -1126,29 +1126,32 @@ func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
 		"Reap":   {func(a *Adapter, ctx context.Context) error { return a.Reap(ctx, instance, testOwnership) }, "rm " + instance},
 	}
 	for name, testCase := range map[string]struct {
-		layer string
-		fail  string
+		inspected string
+		fail      string
 		// cutShort ends the caller's deadline while the files are being deleted.
 		cutShort bool
 		want     []string
 	}{
-		"the files go first": {layer: testLayer, want: []string{inspect, empty, "rm"}},
+		"the files go first": {inspected: "exited " + testLayer, want: []string{inspect, empty, "rm"}},
 		// podman rm deletes what is left, as it always did.
-		"files that cannot be deleted":   {layer: testLayer, fail: "unshare", want: []string{inspect, empty, "rm"}},
-		"a layer podman cannot name":     {layer: testLayer, fail: "container", want: []string{inspect, "rm"}},
-		"a storage driver without one":   {layer: "<no value>", want: []string{inspect, "rm"}},
-		"an empty answer":                {want: []string{inspect, "rm"}},
-		"the root directory":             {layer: "/", want: []string{inspect, "rm"}},
-		"a directory above the layers":   {layer: "/home/ci/.local/share/containers/storage/overlay", want: []string{inspect, "rm"}},
-		"a path that climbs out":         {layer: testLayer + "/../../..", want: []string{inspect, "rm"}},
-		"an answer with a second line":   {layer: "warning\n" + testLayer, want: []string{inspect, "rm"}},
-		"a relative path":                {layer: testLayer[1:], want: []string{inspect, "rm"}},
-		"a deletion cut by its deadline": {layer: testLayer, fail: "unshare", cutShort: true, want: []string{inspect, empty}},
+		"files that cannot be deleted":    {inspected: "exited " + testLayer, fail: "unshare", want: []string{inspect, empty, "rm"}},
+		"a container that cannot be read": {inspected: "exited " + testLayer, fail: "container", want: []string{inspect, "rm"}},
+		"a container that runs after all": {inspected: "running " + testLayer, want: []string{inspect, "rm"}},
+		"a container still being mounted": {inspected: "initialized " + testLayer, want: []string{inspect, "rm"}},
+		"a mount not yet cleaned up":      {inspected: "stopped " + testLayer, want: []string{inspect, "rm"}},
+		"a storage driver without layers": {inspected: "exited <no value>", want: []string{inspect, "rm"}},
+		"an empty answer":                 {want: []string{inspect, "rm"}},
+		"the root directory":              {inspected: "exited /", want: []string{inspect, "rm"}},
+		"a directory above the layers":    {inspected: "exited /home/ci/.local/share/containers/storage/overlay", want: []string{inspect, "rm"}},
+		"a path that climbs out":          {inspected: "exited " + testLayer + "/../../..", want: []string{inspect, "rm"}},
+		"an answer with a second line":    {inspected: "warning\nexited " + testLayer, want: []string{inspect, "rm"}},
+		"a relative path":                 {inspected: "exited " + testLayer[1:], want: []string{inspect, "rm"}},
+		"a deletion cut by its deadline":  {inspected: "exited " + testLayer, fail: "unshare", cutShort: true, want: []string{inspect, empty}},
 	} {
 		for verb, tested := range verbs {
 			t.Run(verb+"/"+name, func(t *testing.T) {
 				host := newFakePodman().with(instance, "exited")
-				host.layer = testCase.layer
+				host.inspected = testCase.inspected
 				ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Hour))
 				defer cancel()
 				if testCase.fail != "" {
@@ -1178,11 +1181,10 @@ func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
 					t.Errorf("commands = %q, want %q", got, want)
 				}
 				callers, _ := ctx.Deadline()
-				if inspected := host.deadlines["container"]; inspected.IsZero() || !inspected.Before(callers) {
-					t.Errorf("inspect deadline = %v, want CommandTimeout to bound it", inspected)
-				}
-				if emptied, ran := host.deadlines["unshare"]; ran && !emptied.Equal(callers) {
-					t.Errorf("deletion deadline = %v, want the caller's %v", emptied, callers)
+				for _, verb := range []string{"container", "unshare"} {
+					if deadline, ran := host.deadlines[verb]; ran && !deadline.Equal(callers) {
+						t.Errorf("%s deadline = %v, want the caller's %v", verb, deadline, callers)
+					}
 				}
 			})
 		}
@@ -1380,23 +1382,6 @@ func TestExecRunnerShellsThePodmanBinaryDirectly(t *testing.T) {
 	// unhealthy classification rather than a successful command.
 	if _, err := (ExecRunner{}).Run(context.Background(), "info"); err == nil {
 		t.Skip("this machine has podman on PATH; the default-binary path is covered by the live smoke test")
-	}
-}
-
-// TestACommandsChildDoesNotHoldItsCaller: podman runs `find` as a child that
-// outlives a killed podman and keeps its output open.
-func TestACommandsChildDoesNotHoldItsCaller(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	started := time.Now()
-	_, err := ExecRunner{Binary: "/bin/sh"}.Run(ctx, "-c", "sleep 8 & wait")
-	var adapterError *Error
-	if !errors.As(err, &adapterError) || adapterError.Kind != ErrorTimeout {
-		t.Fatalf("a command cut short classified as %#v", err)
-	}
-	if took := time.Since(started); took > 6*time.Second {
-		t.Fatalf("Run returned after %v, when the child ended", took)
 	}
 }
 

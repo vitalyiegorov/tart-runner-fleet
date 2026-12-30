@@ -33,7 +33,7 @@ the controller without a successful tick for 2 min 47 s, and another stopped it 
 over five minutes. Neither had been killed at that point.
 
 The adapter now deletes a stopped container's files itself, with `podman unshare
-find <layer> -delete`, and then runs `podman rm`, which has only an empty
+... find <layer> ... -delete`, and then runs `podman rm`, which has only an empty
 directory left. No podman lock is held meanwhile. With 400,000 small files on
 podman 5.7, the slowest `podman ps` took 2.67 s during a plain `podman rm`, as long
 as the removal itself, and 0.03 s while the files were deleted first. The `podman rm`
@@ -41,9 +41,11 @@ after that took 0.26 s.
 
 - The files are deleted only after everything `podman rm` needs is confirmed:
   ownership, the runner and job evidence, and a stopped container.
-- The path comes from podman and must be one container's `overlay/<id>/diff`
-  directory. Anything else is left to `podman rm`.
-- If it is cut short, no `podman rm` starts, and the retry has less to delete.
+- One `podman container inspect` gives the state and the path. The state must be
+  `exited`, so no process and no mount is left, and the path must be one
+  container's `overlay/<id>/diff` directory. Anything else is left to `podman rm`.
+- If it is cut short, `find` ends with it (`setpriv --pdeathsig`), no `podman rm`
+  starts, and the retry has less to delete.
 - If it fails, `podman rm` deletes what is left, as before.
 
 ## Consequences

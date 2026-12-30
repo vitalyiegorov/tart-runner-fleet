@@ -104,7 +104,7 @@ func (e *emptiedLayer) Run(ctx context.Context, args ...string) ([]byte, error) 
 	}
 	output, err := e.ExecRunner.Run(ctx, args...)
 	if args[0] == "container" {
-		e.layer = strings.TrimSpace(string(output))
+		_, e.layer, _ = strings.Cut(strings.TrimSpace(string(output)), " ")
 	}
 	return output, err
 }
@@ -203,7 +203,7 @@ func TestPodmanBackendAgainstARealRootlessPodman(t *testing.T) {
 
 	// A read-only directory inside another one is what a job's caches leave behind.
 	if _, err := (podman.ExecRunner{}).Run(ctx, "exec", liveInstance, "sh", "-c",
-		"mkdir -p /work/cache && echo x > /work/cache/file && chmod 500 /work/cache"); err != nil {
+		"mkdir -p /tmp/work/cache && echo x > /tmp/work/cache/file && chmod 500 /tmp/work/cache"); err != nil {
 		t.Fatalf("write files for Delete to remove: %v", err)
 	}
 	if err := adapter.Stop(ctx, liveInstance, ownership); err != nil {
