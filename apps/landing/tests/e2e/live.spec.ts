@@ -85,9 +85,17 @@ test.describe('with a finger', () => {
         });
         await openLive(page);
         const finger = await page.context().newCDPSession(page);
-        const at = () => page.evaluate(() => Math.round(window.scrollY));
         /** A quick push of the page by `distance`; returns where it comes to rest. */
         const swipe = async (distance: number) => {
+            const ended = page.evaluate(
+                () =>
+                    new Promise<number>(resolve => {
+                        const end = () => {
+                            resolve(Math.round(window.scrollY));
+                        };
+                        document.addEventListener('scrollend', end, { once: true });
+                    })
+            );
             const start = Date.now() / 1000;
             const from = distance > 0 ? 600 : 100;
             /* Says itself when it happened: a busy machine would make a slow push of it. */
@@ -102,14 +110,7 @@ test.describe('with a finger', () => {
                 await touch('touchMove', step);
             }
             await touch('touchEnd', 6);
-            let place = NaN;
-            const still = async () => {
-                const before = place;
-                place = await at();
-                return place === before;
-            };
-            await expect.poll(still, { intervals: [250] }).toBe(true);
-            return place;
+            return ended;
         };
         const tops = (marks: string) =>
             page

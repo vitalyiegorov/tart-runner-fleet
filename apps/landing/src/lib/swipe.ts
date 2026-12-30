@@ -1,10 +1,12 @@
 /** A page that is let go glides on for about this many milliseconds of its speed. */
-const GLIDE = 500;
+const GLIDE = 330;
 /** Speed is taken over this many milliseconds: from one frame to the next it jumps about. */
 const SPAN = 100;
 const LEAST_SPAN = 40;
-/** A glide this much longer than the way to the next rest is caught. The words change half way to the one after it. */
-const TOO_FAR = 1.3;
+/** A shorter glide, in windows, is no swipe but reading on, or one notch of a wheel. */
+const LEAST_GLIDE = 0.5;
+/** The next swipe may start in the tail of the last one. A rest this near, in windows, is where it starts from. */
+const NEAR = 0.2;
 /** Longer than the longest pause between two frames of one swipe. */
 const PAUSE = 250;
 
@@ -14,10 +16,11 @@ interface Place {
 }
 
 /**
- * One swipe on a trackpad never skips a scene. While the page moves so fast that it would glide past the next place of
- * rest, the browser's own snapping is on, and it ends there. At any other time it is off: it would pull the page back
- * after every notch of a mouse wheel. A touch screen has no notches, so there `story.css` leaves it on: iOS 26 jumps
- * back to its last stop when snapping is switched on under a finger.
+ * One swipe on a trackpad is one scene. While the page moves so fast that it would glide more than half way to the next
+ * place of rest, or past it, the browser's own snapping is on, and it ends there: ended short of it, the next swipe
+ * would seem to do nothing. At any other time it is off: it would pull the page back after every notch of a mouse
+ * wheel. A touch screen has no notches, so there `story.css` leaves it on: iOS 26 jumps back to its last stop when
+ * snapping is switched on under a finger.
  */
 export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
     const { dataset } = document.documentElement;
@@ -48,11 +51,18 @@ export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
             return;
         }
         const glide = ((now.top - from.top) / span) * GLIDE;
-        const next = Math.min(...rests.map(rest => rest.getBoundingClientRect().top * Math.sign(glide)).filter(way => way > 1));
-        if (next * TOO_FAR < Math.abs(glide)) {
-            dataset.swiped = '';
-        } else if (next === Infinity && Math.abs(glide) > window.innerHeight / 4) {
+        const ways = rests.map(rest => rest.getBoundingClientRect().top * Math.sign(glide));
+        const next = Math.min(...ways.filter(way => way > 1));
+        const behind = Math.max(...ways.filter(way => way <= 1));
+        const middle = behind === -Infinity ? next : (next + behind) / 2;
+        const reach = Math.abs(glide);
+        if (reach < window.innerHeight * LEAST_GLIDE) {
+            return;
+        }
+        if (next === Infinity) {
             release();
+        } else if (reach > middle && next > window.innerHeight * NEAR) {
+            dataset.swiped = '';
         }
     };
     window.addEventListener('wheel', push, { passive: true, signal });
