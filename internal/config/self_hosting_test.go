@@ -121,6 +121,8 @@ func TestSuccessfulMainCIBuildPublishesItsVerifiedArtifact(t *testing.T) {
 	}
 	for _, required := range []string{
 		"needs: verify",
+		// Any Linux node: a finished release must not wait for a PC (issue #644).
+		"runs-on: [self-hosted, linux-go-2x4]",
 		"github.repository == 'vitalyiegorov/tart-runner-fleet'",
 		"github.event_name == 'push'",
 		"github.ref == 'refs/heads/main'",
