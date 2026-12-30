@@ -231,6 +231,35 @@ func TestWorkThatFitsBesideACapHeldHeadIsNeverRefused(t *testing.T) {
 	}
 }
 
+// A head that waits for room holds one slot of its repository (ADR 0030). A smaller job of
+// that repository may use the room only while another slot is left (issue #625). The guest
+// that deregisters has released its slot, but not yet its room.
+func TestAHeadThatWaitsForRoomKeepsItsRepositorySlot(t *testing.T) {
+	cfg := capHeldConfig()
+	head := capHeldDemand(cfg, "c/repo", 9, 13*time.Minute, "xl")
+	sibling := capHeldDemand(cfg, "c/repo", 10, 12*time.Minute, "small")
+	other := capHeldDemand(cfg, "a/repo", 11, 11*time.Minute, "small")
+	ending := liveInstance(cfg, "trf-xl-ending", "c/repo", "xl")
+	ending.State = domain.InstanceDeregistering
+	full := []domain.Instance{ending, liveInstance(cfg, "trf-large-b", "b/repo", "large")}
+	held := State{Reservation: &domain.Reservation{Demand: head.Key, Profile: head.Profile,
+		Resources: cfg.Profiles["xl"].Resources, Since: testNow.Add(-time.Minute)}}
+
+	for _, prior := range []State{{}, held} {
+		for limit, siblingRuns := range map[int]bool{1: false, 2: true} {
+			cfg.RepoCaps["c/repo"] = limit
+			plan := PlanTick(capHeldInput(cfg, []domain.Demand{head, sibling, other}, full, prior))
+			spawned := spawnedKeys(plan)
+			if plan.ReservationAxis != ReservationAxisVector || !containsDemandKey(spawned, other.Key) {
+				t.Fatalf("cap %d: axis %q, spawned %v: the room is lent to another repository", limit, plan.ReservationAxis, spawned)
+			}
+			if containsDemandKey(spawned, sibling.Key) != siblingRuns {
+				t.Errorf("cap %d: a job of the head's own repository started = %t", limit, !siblingRuns)
+			}
+		}
+	}
+}
+
 // TestTakesTheReservedVectorIsTheNoJumpRuleItself holds ADR 0017's guarantee at
 // the level of the predicate, so it survives whatever a future change decides a
 // reservation should lend.
