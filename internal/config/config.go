@@ -206,6 +206,9 @@ type Executor struct {
 	// profile and to no other, so this is a list an operator writes down rather
 	// than a fleet-wide switch.
 	KVMProfiles []string
+	// GPUProfiles are the profile IDs whose containers are granted the host's
+	// graphics device (ADR 0116), for browser tests that draw with it.
+	GPUProfiles []string
 	// EmulatorSlotsDir is a dedicated local directory of shared slot-* locks.
 	// Only KVM profiles receive its writable bind mount. Empty disables it.
 	EmulatorSlotsDir string
@@ -664,6 +667,7 @@ type wireExecutor struct {
 	Image            string          `json:"image,omitempty"`
 	Binary           string          `json:"binary,omitempty"`
 	KVMProfiles      []string        `json:"kvmProfiles,omitempty"`
+	GPUProfiles      []string        `json:"gpuProfiles,omitempty"`
 	EmulatorSlotsDir string          `json:"emulatorSlotsDir,omitempty"`
 	HoldCommand      []string        `json:"holdCommand,omitempty"`
 	YieldMemory      bool            `json:"yieldMemory,omitempty"`
@@ -1005,6 +1009,7 @@ func Encode(w io.Writer, cfg Config) error {
 	if cfg.Executor.Backend != ExecutorNone {
 		wire.Executor = &wireExecutor{Backend: cfg.Executor.Backend, Image: cfg.Executor.Image,
 			Binary: cfg.Executor.Binary, KVMProfiles: append([]string(nil), cfg.Executor.KVMProfiles...),
+			GPUProfiles:      append([]string(nil), cfg.Executor.GPUProfiles...),
 			EmulatorSlotsDir: cfg.Executor.EmulatorSlotsDir, YieldMemory: cfg.Executor.YieldMemory,
 			HoldCommand: append([]string(nil), cfg.Executor.HoldCommand...)}
 	}
@@ -1260,6 +1265,7 @@ func decodeExecutor(w *wireExecutor) Executor {
 	}
 	return Executor{Backend: w.Backend, Image: w.Image, Binary: w.Binary, EmulatorSlotsDir: w.EmulatorSlotsDir, YieldMemory: w.YieldMemory,
 		KVMProfiles: append([]string(nil), w.KVMProfiles...),
+		GPUProfiles: append([]string(nil), w.GPUProfiles...),
 		HoldCommand: append([]string(nil), w.HoldCommand...)}
 }
 
@@ -1299,6 +1305,7 @@ func Default() Config {
 func (c Config) Clone() Config {
 	out := c
 	out.Executor.KVMProfiles = append([]string(nil), c.Executor.KVMProfiles...)
+	out.Executor.GPUProfiles = append([]string(nil), c.Executor.GPUProfiles...)
 	out.Executor.HoldCommand = append([]string(nil), c.Executor.HoldCommand...)
 	out.Linux.Profiles = append([]Profile(nil), c.Linux.Profiles...)
 	for i := range out.Linux.Profiles {
@@ -1495,10 +1502,10 @@ func (c Config) Validate() error {
 		if p.Resources.CPU > c.Linux.Capacity.CPU || p.Resources.MemoryMiB > c.Linux.Capacity.MemoryMiB {
 			return fmt.Errorf("profile %s exceeds capacity", p.ID)
 		}
-		if _, ok := seenProfiles[p.ID]; ok {
+		if _, ok := seenProfiles[folded(p.ID)]; ok {
 			return fmt.Errorf("duplicate profile %s", p.ID)
 		}
-		seenProfiles[p.ID] = struct{}{}
+		seenProfiles[folded(p.ID)] = struct{}{}
 	}
 	seenTargets := map[string]struct{}{}
 	for _, target := range c.Targets {
@@ -1607,17 +1614,17 @@ func (c Config) budgetedProfiles() []Profile {
 // profile of each scale set, in the legacy flat list and in every scope.
 // validateExecutor checks the container backend the way a file can be checked:
 // the backend is one this build implements, an image is present and cannot be
-// read as a command-line option, and every profile granted /dev/kvm is a profile
+// read as a command-line option, and every profile granted a device is a profile
 // this node actually declares.
 //
-// The last rule is the one worth having. ADR 0034 gives the device to the
+// The last rule is the one worth having. ADR 0034 gives /dev/kvm to the
 // Android emulator profile alone, and a typo in that list would silently grant
 // nothing -- a workflow that fails deep inside an emulator boot rather than at
 // the configuration that caused it.
 func (c Config) validateExecutor() error {
 	if c.Executor.Backend == ExecutorNone {
 		if c.Executor.Image != "" || c.Executor.Binary != "" ||
-			len(c.Executor.KVMProfiles) > 0 || len(c.Executor.HoldCommand) > 0 || c.Executor.EmulatorSlotsDir != "" || c.Executor.YieldMemory {
+			len(c.Executor.KVMProfiles) > 0 || len(c.Executor.GPUProfiles) > 0 || len(c.Executor.HoldCommand) > 0 || c.Executor.EmulatorSlotsDir != "" || c.Executor.YieldMemory {
 			return errors.New("executor settings require an executor backend")
 		}
 		return nil
@@ -1640,9 +1647,14 @@ func (c Config) validateExecutor() error {
 	for _, profile := range c.Linux.Profiles {
 		declared[profile.normalized().ID] = struct{}{}
 	}
-	for _, profile := range c.Executor.KVMProfiles {
-		if _, ok := declared[profile]; !ok {
-			return fmt.Errorf("executor grants /dev/kvm to undeclared profile %q", profile)
+	for _, grant := range []struct {
+		device   string
+		profiles []string
+	}{{"/dev/kvm", c.Executor.KVMProfiles}, {"the graphics device", c.Executor.GPUProfiles}} {
+		for _, profile := range grant.profiles {
+			if _, ok := declared[profile]; !ok {
+				return fmt.Errorf("executor grants %s to undeclared profile %q", grant.device, profile)
+			}
 		}
 	}
 	for _, argument := range c.Executor.HoldCommand {
