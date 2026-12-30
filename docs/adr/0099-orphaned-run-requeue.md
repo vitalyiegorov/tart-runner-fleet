@@ -161,6 +161,6 @@ The findings were logged at a level the daemon never prints (issue #624), so a r
 fleet cancelled and started again left no line. Now a finding is printed as a warning
 (`orphan recovery`) when the reading before did not have it. Printing every reading would
 repeat the last ten recoveries for as long as they are in the history. Readings start at
-least 30 seconds apart, so one that comes and goes is printed about once a minute at most.
+least 30 seconds apart, and one that comes and goes is printed at every second reading at most.
 There is no limit per scope on top: it would drop a finding that only one reading has. After a
 restart, and after an hour's pause for a missing permission, the daemon prints the history once.
