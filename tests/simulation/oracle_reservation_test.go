@@ -254,3 +254,34 @@ func TestFeasibilityJudgesTheReservedHeadAgainstTheWholeEnvelope(t *testing.T) {
 		t.Fatalf("a reservation held for a head the oracle can admit, admitting nothing, is still a wedge: %v", findings)
 	}
 }
+
+// A head holds one slot of its repository (ADR 0030, issue #625), so a node that refuses
+// that slot to a smaller job of the same repository is not wedged. It is when it refuses a
+// second slot, a job of another repository, or the head itself once its room is free.
+func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
+	t.Parallel()
+	cfg := containerNodeWorld()
+	head := oracleDemand(cfg, "c/repo", 8, 25*time.Minute, "xl")
+	for name, test := range map[string]struct {
+		limit   int
+		waiting domain.Demand
+		wedged  bool
+	}{
+		"the last slot":            {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")},
+		"a second slot":            {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
+		"another repository's job": {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
+		"the head":                 {limit: 1, waiting: head, wedged: true},
+	} {
+		cfg.Scheduler.RepoCaps = map[string]int{"a/repo": 1, "c/repo": test.limit}
+		var live []domain.Instance
+		available := domain.Resources{CPU: 12, MemoryMB: 30_720, Slots: 4}
+		if test.waiting.Key != head.Key { // the head waits for room
+			live = []domain.Instance{oracleInstance(cfg, "trf-xl-1", "c/repo", "xl")}
+			available = domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 3}
+		}
+		observation := oracleObservation(0, []domain.Demand{head, test.waiting}, live, available, reservationOf(cfg, head))
+		if findings := runLiveness(cfg, observation); (len(findings) > 0) != test.wedged {
+			t.Errorf("%s: %d findings, want a wedge = %t", name, len(findings), test.wedged)
+		}
+	}
+}
