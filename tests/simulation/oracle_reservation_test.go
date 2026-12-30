@@ -263,14 +263,16 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 	cfg := containerNodeWorld()
 	head := oracleDemand(cfg, "c/repo", 8, 25*time.Minute, "xl")
 	for name, test := range map[string]struct {
-		limit   int
-		waiting domain.Demand
-		wedged  bool
+		limit    int
+		waiting  domain.Demand
+		headGone bool
+		wedged   bool
 	}{
-		"the last slot":            {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")},
-		"a second slot":            {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
-		"another repository's job": {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
-		"the head":                 {limit: 1, waiting: head, wedged: true},
+		"the last slot":                   {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")},
+		"a second slot":                   {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
+		"the slot of a head that is gone": {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headGone: true, wedged: true},
+		"another repository's job":        {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
+		"the head":                        {limit: 1, waiting: head, wedged: true},
 	} {
 		cfg.Scheduler.RepoCaps = map[string]int{"a/repo": 1, "c/repo": test.limit}
 		var live []domain.Instance
@@ -279,7 +281,11 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 			live = []domain.Instance{oracleInstance(cfg, "trf-xl-1", "c/repo", "xl")}
 			available = domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 3}
 		}
-		observation := oracleObservation(0, []domain.Demand{head, test.waiting}, live, available, reservationOf(cfg, head))
+		demands := []domain.Demand{head, test.waiting}
+		if test.headGone {
+			demands = demands[1:]
+		}
+		observation := oracleObservation(0, demands, live, available, reservationOf(cfg, head))
 		if findings := runLiveness(cfg, observation); (len(findings) > 0) != test.wedged {
 			t.Errorf("%s: %d findings, want a wedge = %t", name, len(findings), test.wedged)
 		}

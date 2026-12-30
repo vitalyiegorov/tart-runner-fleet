@@ -134,15 +134,9 @@ func tierInversionChecker(cfg worldConfig) checker {
 // removes was never a candidate for the slot the tick handed out, so calling the
 // admission an inversion states something false about the tick.
 //
-// This is the counterfactual question, not the feasibility question, and the two
-// are allowed to differ. `reservedResidual` deliberately does NOT charge this
-// slot, because there the answer decides whether a demand is admissible at all
-// and a narrower answer BLINDS properties (a) and (b) -- they keep reporting an
-// ADR 0030 hold that never ends, with no tolerance spent on the ticks it is
-// legitimate. Here the answer decides whether one demand could have taken
-// ANOTHER'S slot, and an un-charged written rule is simply a wrong answer: the
-// property has no repeat tolerance, so it fails the build on the first tick the
-// rule binds.
+// feasibleDemands charges the same slot since issue #625. This adds what the tick itself
+// admitted, because the question here is whether one demand could have taken ANOTHER'S
+// slot, and the property has no repeat tolerance.
 //
 // The exemption cannot hide an inverted tier, because of what the head is: a
 // reservation is only ever held for the demand `priorityOrder` ranked first in
