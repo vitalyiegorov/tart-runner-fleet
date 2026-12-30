@@ -171,6 +171,22 @@ func TestIssue520RESTIngestPublishesDoctorFindingWithoutDemand(t *testing.T) {
 			if got := health.Ingest(); !got.OK || (!strings.HasPrefix(scenario, "recover ") && len(got.Reasons) != 0) {
 				t.Fatalf("resolved finding persisted: %v", got)
 			}
+			if strings.HasPrefix(scenario, "recover ") {
+				for range 3 {
+					now = now.Add(2 * time.Minute)
+					if _, err = r.IngestChanged(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for _, finding := range findings {
+					if strings.Contains(finding, "unassigned job candidate") {
+						continue // the diagnosis, not the recovery
+					}
+					if got := strings.Count(reported.String(), fmt.Sprintf("finding=%q", finding)); got != 1 {
+						t.Errorf("%q is in the log %d times, want once:\n%s", finding, got, reported.String())
+					}
+				}
+			}
 		})
 	}
 }
