@@ -68,7 +68,8 @@ own and carries the demand key, which the operator's log line names.
 no runner on this instance's name is executing a job. A stalled provisioning
 could have started a runner on its last attempt just as the plan committed. If
 that runner is busy, or busy evidence cannot be read, the guard fails and the
-drain retries.
+drain retries. Since 2026-12-30 an instance with a runner ID skips this check:
+GitHub's answer to the removal by that ID decides (ADR 0010, issue #617).
 
 It never aborts to Running, which is what every other runner-premise phase does
 on busy evidence. The instance never reached Running, and returning it there

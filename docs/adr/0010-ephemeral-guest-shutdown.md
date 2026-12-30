@@ -96,11 +96,13 @@ an unused one: it answers the removal of a runner that is gone like that of an i
 
 **The fleet's own row decides.** The runner ID is stored before the guest gets its
 configuration (ADR 0115). A retry that finds one in a container, and gets that runner removed,
-drains the container and lets its job have a new one. It uses the drain for a stalled provision
-(ADR 0067), which asks GitHub once more before it stops anything. The one exception is a guest
-that refused its capability check: it did so before it read the configuration, so its ID is
-cleared and it is used again. Virtual machines are used again as before, because they power off
-with their runner.
+drains the container and lets its job have a new one. The one exception is a guest that refused
+its capability check: it did so before it read the configuration, so its ID is cleared and it is
+used again. Virtual machines are used again as before, because they power off with their runner.
+
+**The drain** is the one for a stalled provision (ADR 0067), and it asks GitHub again before it
+stops anything. With a runner ID only that answer counts: the fleet's record may still name a
+job whose completion was lost, and would hold the container for hours.
 
 **The price** is a new container after each bootstrap that failed or got no answer in time.
 A container starts in seconds, and its job waited for a new registration before too. Each one

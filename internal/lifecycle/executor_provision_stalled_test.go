@@ -17,6 +17,7 @@ import (
 func stalledProvisionDrain() (DrainExecutor, *memoryState, *fakeVM, *fakeDrainControl) {
 	executor, state, vm, control := drainFixture(operations.StateDraining)
 	state.instance.DrainPhase = operations.DrainPhaseProvisionStalled
+	state.instance.RunnerID = 0 // with an ID, GitHub's removal decides instead of the guard
 	return executor, state, vm, control
 }
 

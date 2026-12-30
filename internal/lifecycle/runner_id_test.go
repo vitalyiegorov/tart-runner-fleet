@@ -99,6 +99,21 @@ func TestARetryReplacesAContainerThatMayHaveRunAJob(t *testing.T) {
 	}
 }
 
+// GitHub's removal decides, not the fleet's record: that may still name a job whose
+// completion was lost, and would hold the used container for hours.
+func TestAStaleJobDoesNotKeepAUsedContainer(t *testing.T) {
+	executor, state, _, control := stalledProvisionDrain()
+	state.instance.RunnerID, control.busy, control.deregisterErr = 41, true, scaleset.JobStillRunningError
+	drain := operations.Operation{Kind: OperationDrain, ResourceID: "trf-small-1"}
+	if err := executor.Execute(context.Background(), drain); err == nil || state.instance.State != operations.StateDraining {
+		t.Fatalf("a working runner: %v, state = %s", err, state.instance.State)
+	}
+	control.deregisterErr = nil
+	if err := executor.Execute(context.Background(), drain); err != nil || state.instance.State != operations.StateDeleted {
+		t.Fatalf("a removed runner: %v, state = %s", err, state.instance.State)
+	}
+}
+
 // The guest checks its capabilities before it reads the configuration, so a refusal
 // proves that no runner started there.
 func TestAContainerThatRefusedItsCapabilitiesIsUsedAgain(t *testing.T) {

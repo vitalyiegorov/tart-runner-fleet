@@ -620,10 +620,14 @@ func (e DrainExecutor) Execute(ctx context.Context, operation operations.Operati
 				// is a runner the stalled provisioning started after all, executing a
 				// job. That fails the guard and retries until the job is over; it never
 				// aborts, because an abort would mark a VM that never registered as
-				// busy (ADR 0067).
-				busy, busyErr := e.Control.RunnerBusy(ctx, instance)
-				if busyErr != nil || busy {
-					return e.fail(ctx, instance, StageGuard)
+				// busy (ADR 0067). With a runner ID only the removal below decides: GitHub
+				// refuses it during a job, while the fleet's record may still name a job
+				// whose completion was lost.
+				if instance.RunnerID == 0 {
+					busy, busyErr := e.Control.RunnerBusy(ctx, instance)
+					if busyErr != nil || busy {
+						return e.fail(ctx, instance, StageGuard)
+					}
 				}
 			case operations.DrainPhaseOccupancyBudget:
 				// The occupancy budget planned this reclaim from a fact no fresh
