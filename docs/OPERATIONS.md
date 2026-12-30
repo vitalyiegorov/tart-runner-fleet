@@ -2444,27 +2444,37 @@ with the scale set but without the grant would run the jobs on the CPU.
    sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
    ```
 
-2. **The driver.** `Containerfile.runner` installs it. `scripts/check-runner-image.sh` fails on an image without it.
-   From inside a container the chip must appear by its name, `AMD Radeon ... (RADV ...)`; `llvmpipe` alone is the CPU:
+2. **The driver.** `Containerfile.runner` installs it, but only builds on an unpatched base. Add it to the image a node
+   already runs as one layer, under the next number:
+
+   ```sh
+   printf 'FROM %s\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers && rm -rf /var/lib/apt/lists/*\nUSER runner\n' \
+     "$BASE" | podman build --pull=never -t "$IMAGE" -
+   ```
+
+   `scripts/check-runner-image.sh` fails on an image without the driver. From inside a container the chip must appear by its name, `AMD Radeon ... (RADV ...)`; `llvmpipe` alone is the CPU:
 
    ```sh
    podman run --rm --device /dev/dri/renderD128 --user root "$IMAGE" \
      sh -c 'apt-get update -qq && apt-get install -y -qq vulkan-tools >/dev/null && runuser -u runner -- vulkaninfo --summary' | grep deviceName
    ```
 
-3. **The profile and its grant**, once the node runs a release that knows `gpuProfiles`. An older one refuses the
-   key, so put it in a copy of the active configuration and activate that with
-   `fleet update apply-latest --config`, which goes back to the old file by itself if the node does not get ready:
+3. **The configuration**, once the node runs a release that knows `gpuProfiles`; an older one refuses the key. Put
+   everything into one copy of the active configuration: the image, the profile, its grant, and a scale set in the
+   scope of the one repository whose jobs need it. Name the set after the node, with `sharedLabels: true` when
+   another node serves the label too, and a truthful `maxCapacity`:
 
    ```json
    "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": 6144, "diskGb": 50}],
-   "executor": {"gpuProfiles": ["linux-gpu"]}
+   "executor": {"image": "<the image of step 2>", "gpuProfiles": ["linux-gpu"]}
    ```
 
-4. **A scale set** with this profile, only in the scope of the repository whose jobs need it. Its workflows also
-   reach it by the label of its shape, here `trf-linux-amd64-4x6`.
+4. **Activation.** Provision the set with `fleet scale-sets provision --config <the copy>`, which writes its ID into the
+   copy, validate the copy, and only then activate it, once, with `fleet update apply-latest --config`. The updater
+   goes back to the old file by itself if the node does not get ready, and skips a path that is already active.
 
-A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`. To take the chip away again, or before a rollback
+A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`. The label of the shape, here
+`trf-linux-amd64-4x6`, reaches the set too. To take the chip away again, or before a rollback
 to a release without `gpuProfiles`, remove the scale set, the profile and the grant together.
 
 ### Byte counters (ADR 0080)
