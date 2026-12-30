@@ -84,20 +84,3 @@ func TestIssue625AKeptSlotKeepsTheCount(t *testing.T) {
 		t.Fatalf("%+v, want one finding, for the second pass-over", findings)
 	}
 }
-
-// The macOS remainder pass keeps the slot from an older macOS job as well. That is issue
-// #627, and until it is fixed this check must not report it as an inverted tier.
-func TestIssue625AKeptSlotIsNoTierInversion(t *testing.T) {
-	t.Parallel()
-	for limit, want := range map[int]int{2: 0, 3: 1} {
-		cfg := tieredWorld()
-		cfg.Scheduler.RepoCaps["c/repo"] = limit
-		live := []domain.Instance{oracleInstance(cfg, "trf-small-1", "c/repo", "small")}
-		head := oracleDemand(cfg, "c/repo", 3, 13*time.Minute, "xl")
-		older, younger := oracleDemand(cfg, "c/repo", 6, 19*time.Minute, "maestro"), oracleDemand(cfg, "a/repo", 2, 7*time.Minute, "maestro")
-		observation := oracleObservation(0, []domain.Demand{head, older, younger}, live, domain.Resources{CPU: 5, MemoryMB: 14_336, Slots: 3}, reservationOf(cfg, head))
-		if findings := tierInversionChecker(cfg)(&world{}, admitting(observation, younger)); len(findings) != want {
-			t.Errorf("cap %d: %d findings, want %d", limit, len(findings), want)
-		}
-	}
-}

@@ -29,9 +29,9 @@ import (
 // judged the head at all — it carried the prior reservation through a tick that
 // planned another platform.
 //
-// That carried reservation is not inert. `fillMacRemainder` and
-// `planMacHandoff` charge it through `chargeReservedHead`, whose withhold branch
-// binds exactly when the head FITS and is under its cap — the state `planLinux`
+// That carried reservation was not inert. `fillMacRemainder` and
+// `planMacHandoff` charged it through a function whose withhold branch
+// bound exactly when the head FITS and is under its cap — the state `planLinux`
 // can never produce, because it would have admitted such a head. After ADR 0038
 // taught both axes to lend, the withhold branch became reachable only for a head
 // no plan judged, and it sterilized that head's vector against the only pass
@@ -181,31 +181,6 @@ func TestIssue235ACarriedReservationIsJudgedBeforeItIsPublished(t *testing.T) {
 	if plan.ReservationAxis != ReservationAxisNone {
 		t.Fatalf("a carried reservation for an admissible head names no axis: got %q want %q",
 			plan.ReservationAxis, ReservationAxisNone)
-	}
-}
-
-// TestIssue235ACarriedReservationWithholdsNoVector is the fleet half, and it is
-// the capacity the issue is about. The macOS remainder pass is the only pass
-// running on this tick, and it was charged the reserved head's whole 2 CPU /
-// 4096 MiB on behalf of a head that no plan had judged and that `planLinux`
-// would have admitted outright.
-//
-// ADR 0045 deletes that charge: a reservation withholds order and one repository
-// slot, never a vector. What the head still holds is its slot, so this asserts
-// both — the vector is lent, and the slot is not.
-func TestIssue235ACarriedReservationWithholdsNoVector(t *testing.T) {
-	cfg := studioConfig()
-	in := studioCarriedInput(cfg)
-	charged := chargeReservedHead(in, in.Prior.Reservation)
-	reserved := charged.Instances.Value[len(charged.Instances.Value)-1]
-	if reserved.Resources != (domain.Resources{}) {
-		t.Fatalf("a reservation charges no vector to a complementary pass: got %v", reserved.Resources)
-	}
-	if reserved.Repo != in.Prior.Reservation.Demand.Repo {
-		t.Fatalf("a reservation still charges its repository slot: got %q", reserved.Repo)
-	}
-	if got := linuxFreeAged(charged); got != linuxFreeAged(in) {
-		t.Fatalf("a charged reservation narrowed the envelope: got %v want %v", got, linuxFreeAged(in))
 	}
 }
 

@@ -1,0 +1,71 @@
+package scheduler
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/vitalyiegorov/tart-runner-fleet/internal/domain"
+)
+
+// A Linux job of c/repo is reserved, and c/repo may run one more job. Whichever pass
+// starts macOS work, a younger macOS job of c/repo leaves that slot alone, and an older
+// one takes it, because it goes first (issue #627).
+func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
+	base := oversizedRemainderConfig()
+	job := func(repo string, id int64, age time.Duration, profile domain.ProfileID) domain.Demand {
+		return profileDemand(base, repo, id, age, profile)
+	}
+	live := func(repo string, profile domain.ProfileID, state domain.InstanceState) []domain.Instance {
+		guest := liveInstance(base, "live", repo, profile)
+		guest.State = state
+		return []domain.Instance{guest}
+	}
+	for name, test := range map[string]struct {
+		head     domain.Demand
+		reserved domain.ProfileID
+		live     []domain.Instance
+		free     domain.Resources
+		// limit leaves c/repo one slot beside its guest, or beside the head if that is its own.
+		limit int
+	}{
+		"behind a macOS head that does not fit": {job("a/repo", 1, 20*time.Minute, "builder"), "large",
+			live("c/repo", "builder", domain.InstanceRunning), domain.Resources{CPU: 4, MemoryMB: 7_500, Slots: 4}, 2},
+		"beside a handoff to macOS": {job("a/repo", 1, 20*time.Minute, "builder"), "large",
+			live("c/repo", "xl", domain.InstanceRunning), domain.Resources{CPU: 4, MemoryMB: 7_500, Slots: 4}, 2},
+		"with a macOS head that starts": {job("a/repo", 1, 20*time.Minute, "maestro"), "xl",
+			live("c/repo", "small", domain.InstanceRunning), domain.Resources{CPU: 9, MemoryMB: 15_500, Slots: 4}, 2},
+		"after a drain of idle Linux guests": {job("a/repo", 1, 20*time.Minute, "maestro"), "xl",
+			live("a/repo", "small", domain.InstanceOnlineIdle), domain.Resources{CPU: 9, MemoryMB: 15_500, Slots: 4}, 1},
+		"beside a Linux head that starts": {job("c/repo", 1, 20*time.Minute, "xl"), "xl",
+			nil, domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4}, 2},
+	} {
+		for age, admitted := range map[time.Duration]bool{12 * time.Minute: false, 18 * time.Minute: true} {
+			cfg := oversizedRemainderConfig()
+			cfg.RepoCaps["c/repo"] = test.limit
+			reserved := job("c/repo", 2, 15*time.Minute, test.reserved)
+			macJob := job("c/repo", 3, age, "maestro")
+			in := oversizedRemainderInput(cfg, []domain.Demand{test.head, reserved, macJob}, test.live)
+			in.Host.Value.Available = test.free
+			in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: reserved.Profile, Resources: cfg.Profiles[reserved.Profile].Resources}
+			plan := PlanTick(in)
+			if got := slices.Contains(spawnedKeys(plan), macJob.Key); got != admitted {
+				t.Errorf("%s: a macOS job of %s beside a reserved one of 15m was admitted = %t, want %t: %v, reservation %v",
+					name, age, got, admitted, spawnedKeys(plan), plan.Next.Reservation)
+			}
+		}
+	}
+}
+
+// Under macOS-exclusive admission a reserved Linux job waits until no macOS job is left. A
+// slot kept for it would stop both.
+func TestIssue627ExclusiveMacWorkIsNotStoppedByAReservedLinuxJob(t *testing.T) {
+	cfg := oversizedRemainderConfig()
+	cfg.MacOSExclusive, cfg.RepoCaps["c/repo"] = true, 1
+	reserved, macJob := profileDemand(cfg, "c/repo", 2, 15*time.Minute, "large"), profileDemand(cfg, "c/repo", 3, 12*time.Minute, "maestro")
+	in := oversizedRemainderInput(cfg, []domain.Demand{reserved, macJob}, nil)
+	in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: reserved.Profile, Resources: cfg.Profiles["large"].Resources}
+	if plan := PlanTick(in); !slices.Contains(spawnedKeys(plan), macJob.Key) {
+		t.Fatalf("admitted %v, want the macOS job", spawnedKeys(plan))
+	}
+}
