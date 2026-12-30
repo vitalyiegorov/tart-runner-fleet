@@ -329,9 +329,9 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 				"--device /dev/kvm ghcr.io/example/runner:1 sleep infinity",
 		},
 		{
-			name: "the browser profile gets the graphics device and nothing else", instance: "trf-browser-abc",
-			kvm: []string{"trf-android-"}, gpu: []string{"trf-browser-"},
-			want: "create --name trf-browser-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
+			name: "the browser profile gets the graphics device and nothing else", instance: "trf-linux-gpu-abc",
+			kvm: []string{"trf-android-"}, gpu: []string{"trf-linux-gpu-"},
+			want: "create --name trf-linux-gpu-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
 				jobOOMEnv + vectorEnv +
 				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
 				"--device /dev/dri/renderD128 ghcr.io/example/runner:1 sleep infinity",

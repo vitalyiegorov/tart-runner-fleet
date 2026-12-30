@@ -4,7 +4,8 @@
 # It is the node's existing runner image plus four things, and nothing else:
 #   * runner-tools.txt, the tool set the arm64 Tart base installs too (zstd
 #     among them, which @actions/cache prefers over single-threaded gzip);
-#   * mesa-vulkan-drivers, for browser tests that draw on the node's graphics chip;
+#   * mesa-vulkan-drivers, for browser tests that draw on the node's graphics chip
+#     (ADR 0116); the arm64 guests have none, so it is not in runner-tools.txt;
 #   * Runner.Worker.dll patched so the job message's ACTIONS_RESULTS_URL is
 #     written to an unused name (ACTIONS_RESULTS_ORL) and the value below
 #     survives into every step;
@@ -26,11 +27,7 @@ USER root
 COPY runner-tools.txt install-runner-tools.sh /usr/local/libexec/trf-runner-tools/
 RUN sh /usr/local/libexec/trf-runner-tools/install-runner-tools.sh \
     < /usr/local/libexec/trf-runner-tools/runner-tools.txt \
-    && rm -rf /var/lib/apt/lists/*
-
-# The driver of the nodes' graphics chips, for the profile that is granted one
-# (ADR 0116). The arm64 guests have no such chip, so it is not in runner-tools.txt.
-RUN apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers \
+    && apt-get install -y --no-install-recommends mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/*
 
 # The build fails unless the stock name occurs and the patch removes every

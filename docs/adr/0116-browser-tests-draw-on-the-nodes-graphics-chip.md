@@ -48,7 +48,8 @@ executor port.
   one udev rule (`docs/OPERATIONS.md`, "Browser tests on the graphics chip").
 - An older release refuses the new key. Before rolling back past this change, remove the scale set, the
   profile and the grant together.
-- The policy document lists `gpuProfiles` only on a node that has some, so other nodes' digests stay as they are.
+- The policy document gains `gpuProfiles`, so `fleet config policy` shows two nodes that differ in the grant.
+  Every digest changes once with the release.
 
 ## Not built
 

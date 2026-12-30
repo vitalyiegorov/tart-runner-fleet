@@ -102,8 +102,9 @@ type Policy struct {
 	// acceleration, which is the same silent per-node divergence as #304's.
 	KVMProfiles []string `json:"kvmProfiles"`
 	// GPUProfiles are the profile IDs whose containers are granted the graphics
-	// device, sorted. It is absent on a node that grants none.
-	GPUProfiles []string `json:"gpuProfiles,omitempty"`
+	// device, sorted. A node without the grant that serves the same label draws on
+	// the CPU.
+	GPUProfiles []string `json:"gpuProfiles"`
 	// EmulatorSlotsEnabled reports the shared cap without publishing a host path.
 	EmulatorSlotsEnabled bool `json:"emulatorSlotsEnabled,omitempty"`
 	// BaseImageCapabilities is what each of the node's two guest images declares
