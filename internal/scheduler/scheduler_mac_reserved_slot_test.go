@@ -111,6 +111,20 @@ func TestIssue627NoRunnerIsDrainedForAJobThatLeavesTheSlot(t *testing.T) {
 	}
 }
 
+// The large job reserved after this tick's spawn still needs its room, so the builder has to
+// wait for it. It must not end the pass for the smaller maestro.
+func TestIssue627AJobThatWaitsForTheReservedRoomStopsNobodyElse(t *testing.T) {
+	cfg := oversizedRemainderConfig()
+	cfg.RepoCaps = map[string]int{"a/repo": 1, "b/repo": 4, "c/repo": 4}
+	first, maestro := profileDemand(cfg, "a/repo", 1, 25*time.Minute, "large"), profileDemand(cfg, "c/repo", 4, 12*time.Minute, "maestro")
+	in := oversizedRemainderInput(cfg, []domain.Demand{first, profileDemand(cfg, "a/repo", 2, 20*time.Minute, "large"),
+		profileDemand(cfg, "b/repo", 3, 15*time.Minute, "builder"), maestro}, nil)
+	in.Host.Value.Available = domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4}
+	if got, want := spawnedKeys(PlanTick(in)), []domain.DemandKey{first.Key, maestro.Key}; !slices.Equal(got, want) {
+		t.Fatalf("spawned %v, want %v", got, want)
+	}
+}
+
 // Under macOS-exclusive admission a reserved Linux job waits until no macOS job is left. A
 // slot kept for it would stop both.
 func TestIssue627ExclusiveMacWorkIsNotStoppedByAReservedLinuxJob(t *testing.T) {

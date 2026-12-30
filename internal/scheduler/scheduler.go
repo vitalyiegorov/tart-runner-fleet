@@ -2334,14 +2334,17 @@ func reservedRemainderDemands(in Input, plan Plan, demands []domain.Demand) []do
 // release of the vector that the reserved job waits for.
 //
 // Every macOS admission passes through appendMacSpawns, which asks here, so no pass can
-// forget the rule or apply it to a job that goes first itself (issue #627). A reserved job that no longer waits is no head
-// here, and keeps nothing. Under macOS-exclusive admission none does: Linux waits there until no macOS job is left, and a
-// slot kept for it would stop both.
+// forget the rule or apply it to a job that goes first itself (issue #627). Under
+// macOS-exclusive admission nothing is kept: Linux waits there until no macOS job is left,
+// and a kept slot would stop both.
 func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
-	head, _ := reservedDemand(plan.Next.Reservation, foreignQueue(in, plan, domain.PlatformLinux))
+	head, held := reservedDemand(plan.Next.Reservation, foreignQueue(in, plan, domain.PlatformLinux))
+	if in.Config.MacOSExclusive || !held {
+		return func(domain.Demand) int { return 0 }
+	}
 	rank := priorityRank(in)
 	return func(demand domain.Demand) int {
-		if !in.Config.MacOSExclusive && demand.Key.Repo == head.Key.Repo && rank[head.Key] < rank[demand.Key] {
+		if demand.Key.Repo == head.Key.Repo && rank[head.Key] < rank[demand.Key] {
 			return 1
 		}
 		return 0
@@ -2408,7 +2411,10 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 	if !ok {
 		return plan
 	}
-	macos = belowRepositoryCap(augmented, plan, macos)
+	// Every veto of appendMacSpawns applies before the profile is chosen: a job that has to
+	// wait must not end the pass for one of another profile that can start.
+	macos = besideAgedForeignHead(augmented, belowRepositoryCap(augmented, plan, macos),
+		foreignQueue(augmented, plan, domain.PlatformLinux))
 	target, admissible := remainderMacProfile(augmented, macos)
 	if !admissible {
 		return plan
@@ -2452,7 +2458,8 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 // "Cannot be admitted" is every veto `appendMacSpawns` will apply, read against
 // the same inputs it reads — profile `maxActive` and the aged-or-throttled
 // envelope for that demand here, and the repository cap over live instances plus
-// this tick's planned spawns in belowRepositoryCap, which the caller applies first. Naming the target on `maxActive` alone was the third
+// this tick's planned spawns in belowRepositoryCap, which the caller applies first,
+// together with besideAgedForeignHead. Naming the target on `maxActive` alone was the third
 // instance of this seam's one bug: a `builder` (6 CPU / 12288 MB) with no
 // sibling live has `maxActive` room in a four-core residual it cannot fit, so it
 // won the target, was refused on the envelope, and the pass returned having

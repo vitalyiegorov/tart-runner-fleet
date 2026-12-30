@@ -206,9 +206,15 @@ macOS job leaves the slot if the reserved head goes before it in the queue. `cha
 as an instance that does not exist, is deleted. Under macOS-exclusive admission nothing is kept: Linux waits there until
 no macOS job is left, so a kept slot would stop both.
 
-A pass admits one macOS profile and may drain idle macOS runners for it. A job without a free slot in its repository is
-therefore dropped before the profile is chosen (`belowRepositoryCap`). Otherwise it could end the pass for a job of another
-profile that fits, or drain a runner although no drain frees its slot.
+The macOS pass can run before the Linux pass judges the reservation of the tick before. It trusts that reservation. If
+another Linux job has overtaken the reserved one, an older macOS job of the reserved job's repository therefore waits until
+the Linux pass has judged again: one tick on a node with mixed admission. Checking the order of the queue here was tried
+and rejected, because in random plans it gave the slot away in other ticks.
+
+A pass admits one macOS profile and may drain idle macOS runners for it. The passes that choose among jobs **behind** a
+head therefore drop a job without a free slot in its repository before they choose (`belowRepositoryCap`). Otherwise it
+could end the pass for a job of another profile that fits, or drain a runner although no drain frees its slot. Beside a
+Linux head, a job that would take the room of that head is dropped at the same point (ADR 0049).
 
 Only a **reserved** head keeps the slot. When a macOS head starts in the very tick in which an older Linux job is first
 found not to fit, a younger macOS job of its repository can still take the slot, because the macOS pass runs before the

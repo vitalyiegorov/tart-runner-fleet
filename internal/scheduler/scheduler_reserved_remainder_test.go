@@ -418,7 +418,7 @@ func TestASameRepositoryCandidateThatCannotFitDoesNotSpendTheHeadsSpareSlot(t *t
 	otherRepo := profileDemand(cfg, "mac-a", 4, 30*time.Minute, "maestro")
 	demands := []domain.Demand{unfitting, sameRepo, otherRepo}
 
-	in := reservedRemainderInput(cfg, demands, nil, State{})
+	in := reservedRemainderInput(cfg, append([]domain.Demand{head}, demands...), nil, State{})
 	plan := Plan{Status: PlanReady, Next: State{Reservation: &domain.Reservation{
 		Demand: head.Key, Profile: "xl", Resources: cfg.Profiles["xl"].Resources}}}
 

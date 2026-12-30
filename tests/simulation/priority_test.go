@@ -129,8 +129,8 @@ func tierInversionChecker(cfg worldConfig) checker {
 // A held reservation charges one more slot of its OWN repository, and that term
 // is issue #255. ADR 0030 sets the head's future slot aside before anything else
 // may bid -- `slack = cap - occupied - 1` -- and its `slack <= 0` clause is a
-// wholesale exclusion in as many words: "the head is waiting for the last free
-// slot ... nothing from its repository may be admitted". A demand that exclusion
+// wholesale exclusion of whatever goes behind the head in its repository: the head is
+// waiting for the last free slot. A demand that exclusion
 // removes was never a candidate for the slot the tick handed out, so calling the
 // admission an inversion states something false about the tick.
 //
