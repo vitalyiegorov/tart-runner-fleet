@@ -289,10 +289,11 @@ harness already states that contract itself, far more cheaply and far more
 precisely than a repeat count can: `TestSimIsDeterministic` replays one trace
 twice and compares the history, and `TestSimCorpusIsIdenticalAcrossRuns` sweeps
 every arm three times and compares a digest folded over every plan identity and
-application outcome in tick order. So the nightly runs this package once, with
-an explicit budget of its own, and keeps `-count=10` for the four suites that
-genuinely need it. Volume for this harness has its own workflow, which explores
-500 seeds at 320 ticks.
+application outcome in tick order. So the nightly runs this package once, and keeps
+`-count=10` for the four suites that genuinely need it. Its limit is the one of
+`make race-simulation`, which CI runs too: a copy in the nightly stayed at 15 minutes
+when CI moved to 30, and the nightly of 2026-12-30 reached it (issue #629). Volume for
+this harness has its own workflow, which explores 500 seeds at 320 ticks.
 
 That is a re-partitioning, so the budget was also genuinely cut, because a
 budget re-partitioned and not reduced is a budget that grows back. Measured
@@ -653,7 +654,7 @@ into a smoke test, so the required event vocabulary is asserted directly.
   #208, pinned as the traces delta debugging reduced them to: the remainder-pass
   wedge of property (a) in four events, and the stale-reservation pass-over of
   property (b) in twenty-six.
-- `.github/workflows/nightly.yml` -- the long sweep.
+- `.github/workflows/nightly-simulation.yml` -- the long sweep.
 
 ## Not addressed here
 
