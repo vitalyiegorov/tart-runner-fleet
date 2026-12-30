@@ -22,16 +22,15 @@
 //
 // Free disk is the one measurement `/proc` does not carry: the kernel exposes
 // per-filesystem free space only through `statfs(2)`, whose struct differs by
-// platform. `df -P -k` is asked for it instead, through the same injected
+// platform. GNU `df` is asked for it instead, through the same injected
 // argument-vector runner every other adapter uses, so this package needs no
 // build tags and no per-platform syscall shim, and the whole probe stays
 // testable on any machine.
 //
-// Free inodes come from the same `df`, asked `df -P -i` for the same mount.
-// They are a capacity fact like free bytes: on 2026-10-25 a node with 29 GiB
-// free had no inode left and every guest it started failed with ENOSPC (issue
-// #423, ADR 0083), so an unreadable inode count degrades the observation exactly
-// as an unreadable byte count does.
+// Free inodes come from the same call. They are a capacity fact like free bytes:
+// on 2026-10-25 a node with 29 GiB free had no inode left and every guest it
+// started failed with ENOSPC (issue #423, ADR 0083), so an unreadable inode count
+// degrades the observation exactly as an unreadable byte count does.
 //
 // A node that runs containers asks about two paths, the system disk and the one
 // its container runtime stores images and containers on, and reports the tighter
@@ -85,19 +84,7 @@ func (r DiskRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	// #nosec G204 -- the binary is fixed configuration and the arguments are an
 	// argument vector, never shell text.
-	command := exec.CommandContext(ctx, binary, args...)
-	// parseFreeDisk locates the free-space column by its header name, and `df`
-	// translates that header. A node whose operator's locale is not English would
-	// otherwise report an unreadable disk, which fails the whole host observation
-	// closed and leaves the daemon permanently unready — a machine-specific
-	// failure that no amount of testing on an English host would ever surface.
-	//
-	// All three variables are needed and all three are appended, because
-	// exec.Cmd keeps the last occurrence of a duplicated key: LC_ALL outranks
-	// LANG in POSIX, and GNU gettext's LANGUAGE outranks both, so clearing it is
-	// what actually stops the translation.
-	command.Env = append(os.Environ(), "LANG=C", "LC_ALL=C", "LANGUAGE=")
-	return command.CombinedOutput()
+	return exec.CommandContext(ctx, binary, args...).Output()
 }
 
 // Probe reads one Linux machine. The zero value reads the real `/proc` and the
@@ -105,8 +92,7 @@ func (r DiskRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 type Probe struct {
 	// FS is the filesystem `/proc` is read from. Nil means the real root.
 	FS fs.FS
-	// Disk answers `df -P -k <path>...` and `df -P -i <path>...`. Nil means the real
-	// `df`.
+	// Disk answers `df -k --output=... <path>...`. Nil means the real `df`.
 	Disk executor.CommandRunner
 	// Timeout bounds the one command this probe runs.
 	Timeout time.Duration
@@ -143,11 +129,7 @@ func (p *Probe) Snapshot(ctx context.Context) executor.HostSnapshot {
 	if err != nil {
 		return p.degraded(now, err)
 	}
-	disk, err := p.freeDisk(ctx)
-	if err != nil {
-		return p.degraded(now, err)
-	}
-	inodes, err := p.inodes(ctx)
+	disk, err := p.tightestDisk(ctx)
 	if err != nil {
 		return p.degraded(now, err)
 	}
@@ -162,9 +144,9 @@ func (p *Probe) Snapshot(ctx context.Context) executor.HostSnapshot {
 		AvailableMemoryMB:    memory.availableMB,
 		FreeDiskGB:           disk.freeGB,
 		DiskMount:            disk.mount,
-		FreeInodes:           inodes.free,
-		TotalInodes:          inodes.total,
-		InodeMount:           inodes.mount,
+		FreeInodes:           disk.freeInodes,
+		TotalInodes:          disk.totalInodes,
+		InodeMount:           disk.inodeMount,
 		SwapUsedMB:           memory.swapUsedMB,
 		SwapTotalMB:          memory.swapTotalMB,
 		SwapOuts:             pageOuts,
@@ -292,34 +274,19 @@ func (p *Probe) processorTime() (processorTime, error) {
 	return parseProcessorTime(string(body))
 }
 
-func (p *Probe) freeDisk(ctx context.Context) (freeDisk, error) {
-	output, err := p.df(ctx, "-k")
-	if err != nil {
-		return freeDisk{}, err
-	}
-	return parseFreeDisk(string(output))
-}
-
-func (p *Probe) inodes(ctx context.Context) (inodeCount, error) {
-	output, err := p.df(ctx, "-i")
-	if err != nil {
-		return inodeCount{}, err
-	}
-	return parseInodes(string(output))
-}
-
-// df runs `df -P <unit> <path>...` under the probe's deadline.
-func (p *Probe) df(ctx context.Context, unit string) ([]byte, error) {
-	args := []string{"-P", unit, p.diskPath()}
+// tightestDisk runs `df` once, for every path that guards admission, under the
+// probe's deadline.
+func (p *Probe) tightestDisk(ctx context.Context) (diskFacts, error) {
+	paths := []string{p.diskPath()}
 	if p.Storage != nil {
 		if p.storagePath == "" {
 			path, err := p.Storage(ctx)
 			if err != nil {
-				return nil, fmt.Errorf("container storage: %w", err)
+				return diskFacts{}, fmt.Errorf("container storage: %w", err)
 			}
 			p.storagePath = path
 		}
-		args = append(args, p.storagePath)
+		paths = append(paths, p.storagePath)
 	}
 	deadline := p.Timeout
 	if deadline <= 0 {
@@ -327,14 +294,14 @@ func (p *Probe) df(ctx context.Context, unit string) ([]byte, error) {
 	}
 	commandCtx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
-	output, err := p.disk().Run(commandCtx, args...)
+	output, err := p.disk().Run(commandCtx, append([]string{"-k", "--output=avail,itotal,iavail,target"}, paths...)...)
 	if err != nil {
 		if errors.Is(commandCtx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("df %s timeout: %w", unit, context.DeadlineExceeded)
+			return diskFacts{}, fmt.Errorf("df timeout: %w", context.DeadlineExceeded)
 		}
-		return nil, fmt.Errorf("df %s probe: %w", unit, err)
+		return diskFacts{}, fmt.Errorf("df probe: %w", err)
 	}
-	return output, nil
+	return parseDisks(string(output), len(paths))
 }
 
 func (p *Probe) read(name string) ([]byte, error) {
@@ -530,112 +497,50 @@ func parseLoadAverage(body string) (float64, error) {
 	return load, nil
 }
 
-// dfRows returns the header of `df` output and one data row for each path asked
-// about.
-func dfRows(body string) ([]string, [][]string, error) {
-	var rows [][]string
-	for line := range strings.Lines(body) {
-		if fields := strings.Fields(line); len(fields) > 0 {
-			rows = append(rows, fields)
-		}
-	}
-	if len(rows) < 2 {
-		return nil, nil, errors.New("df output has no data row")
-	}
-	return rows[0], rows[1:], nil
+type diskFacts struct {
+	freeGB, freeInodes, totalInodes int64
+	mount, inodeMount               string
 }
 
-// dfColumn reads one non-negative count from a data row by its header name.
-func dfColumn(header, row []string, name string) (int64, error) {
-	column := slices.Index(header, name)
-	if column < 0 {
-		return 0, fmt.Errorf("df output has no %s column", name)
+// parseDisks reads the columns tightestDisk asks `df` for, one row for each path
+// after the header. The least free space and the lowest share of free inodes each
+// decide, and can come from different rows. The mount is last because it is the
+// only column that can hold spaces.
+//
+// A zero inode total is a filesystem with no fixed inode limit, such as btrfs, and
+// never the tighter one. A `-` count is statfs saying it does not know, which is an
+// unread value and an error, never a filesystem with nothing to run out of.
+func parseDisks(body string, paths int) (diskFacts, error) {
+	rows := strings.Split(strings.TrimSpace(body), "\n")[1:]
+	if len(rows) != paths {
+		return diskFacts{}, fmt.Errorf("df printed %d rows for %d paths", len(rows), paths)
 	}
-	if column >= len(row) {
-		return 0, fmt.Errorf("df data row has no %s value", name)
-	}
-	value, err := strconv.ParseInt(row[column], 10, 64)
-	if err != nil || value < 0 {
-		return 0, fmt.Errorf("df %s is not a count", name)
-	}
-	return value, nil
-}
-
-// dfMount reads where a row's filesystem is mounted: the last column, whose name
-// and value can both hold spaces. A row without one has no name to report.
-func dfMount(header, row []string) string {
-	column := slices.Index(header, "Mounted")
-	if column < 0 || column >= len(row) {
-		return ""
-	}
-	return strings.Join(row[column:], " ")
-}
-
-type inodeCount struct {
-	free, total int64
-	mount       string
-}
-
-// tighterThan compares the free share, as the guard does. A filesystem without an
-// inode limit is never the tighter one.
-func (c inodeCount) tighterThan(other inodeCount) bool {
-	return c.total > 0 && (other.total == 0 ||
-		float64(c.free)*float64(other.total) < float64(other.free)*float64(c.total))
-}
-
-// parseInodes reads GNU `df -P -i` output and returns the row with the lowest
-// share of free inodes, locating `Inodes` and `IFree` by name for the same reason
-// parseFreeDisk does. A zero total is a filesystem with no fixed inode limit —
-// btrfs prints `0 0 0 -` — and is reported as such. A `-` count is statfs saying
-// it does not know, which is an unread value and an error, never a filesystem
-// with nothing to run out of.
-func parseInodes(body string) (inodeCount, error) {
-	header, rows, err := dfRows(body)
-	if err != nil {
-		return inodeCount{}, err
-	}
-	var tightest inodeCount
-	for _, row := range rows {
-		total, err := dfColumn(header, row, "Inodes")
-		if err != nil {
-			return inodeCount{}, err
-		}
-		free, err := dfColumn(header, row, "IFree")
-		if err != nil {
-			return inodeCount{}, err
-		}
-		if free > total {
-			return inodeCount{}, errors.New("df reports more free inodes than inodes")
-		}
-		if count := (inodeCount{free, total, dfMount(header, row)}); count.tighterThan(tightest) {
-			tightest = count
-		}
-	}
-	return tightest, nil
-}
-
-type freeDisk struct {
-	freeGB int64
-	mount  string
-}
-
-// parseFreeDisk reads POSIX `df` output and returns the row with the least free
-// space. The available column is located by name rather than by position: `df`
-// implementations disagree about how many columns precede it, and reading the
-// wrong one would report a mount's used space as its free space.
-func parseFreeDisk(body string) (freeDisk, error) {
-	header, rows, err := dfRows(body)
-	if err != nil {
-		return freeDisk{}, err
-	}
-	var tightest freeDisk
+	var tightest diskFacts
+	var leastFree int64
 	for index, row := range rows {
-		blocks, err := dfColumn(header, row, "Available")
-		if err != nil {
-			return freeDisk{}, err
+		fields := strings.Fields(row)
+		if len(fields) < 4 {
+			return diskFacts{}, errors.New("df data row is truncated")
 		}
-		if free := blocks / kibibytesPerGB; index == 0 || free < tightest.freeGB {
-			tightest = freeDisk{free, dfMount(header, row)}
+		var counts [3]int64
+		for column := range counts {
+			count, err := strconv.ParseInt(fields[column], 10, 64)
+			if err != nil || count < 0 {
+				return diskFacts{}, errors.New("df data row carries a non-count")
+			}
+			counts[column] = count
+		}
+		free, total, freeInodes := counts[0], counts[1], counts[2]
+		if freeInodes > total {
+			return diskFacts{}, errors.New("df reports more free inodes than inodes")
+		}
+		mount := strings.Join(fields[3:], " ")
+		if index == 0 || free < leastFree {
+			leastFree, tightest.freeGB, tightest.mount = free, free/kibibytesPerGB, mount
+		}
+		if total > 0 && (tightest.totalInodes == 0 ||
+			float64(freeInodes)*float64(tightest.totalInodes) < float64(tightest.freeInodes)*float64(total)) {
+			tightest.freeInodes, tightest.totalInodes, tightest.inodeMount = freeInodes, total, mount
 		}
 	}
 	return tightest, nil

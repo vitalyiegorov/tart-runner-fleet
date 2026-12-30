@@ -13,41 +13,34 @@ import (
 // be on another disk than `/`.
 const (
 	containerDisk = "/srv/containers"
-	kiHeader      = "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
-	inodeHeader   = "Filesystem Inodes IUsed IFree IUse% Mounted on\n"
-	rootRoomy     = "/dev/sda1 104857600 20971520 83886080 20% /\n"
-	rootFull      = "/dev/sda1 104857600 99614720 5242880 95% /\n"
-	storeRoomy    = "/dev/sdb1 524288000 104857600 419430400 20% /srv\n"
-	storeFull     = "/dev/sdb1 524288000 520093696 4194304 99% /srv\n"
-	rootInodes    = "/dev/sda1 1000 100 900 10% /\n"
-	rootNoLimit   = "/dev/sda1 0 0 0 - /\n"
-	storeInodes   = "/dev/sdb1 1000 990 10 99% /srv\n"
-	storeNoLimit  = "/dev/sdb1 0 0 0 - /srv\n"
+	rootRoomy     = "83886080 1000 900 /\n"
+	rootFull      = "5242880 1000 900 /\n"
+	rootNoLimit   = "83886080 0 0 /\n"
+	storeRoomy    = "419430400 0 0 /srv/ci disk\n"
+	storeFull     = "5242879 0 0 /srv/ci disk\n"
+	storeNoInodes = "419430400 100 1 /srv/ci disk\n"
+	storeMount    = "/srv/ci disk"
 )
 
-// twoDisks answers like df: the header, and one row for each path it was given.
-type twoDisks struct {
-	blocks, inodes map[string]string
-	err            error
+// disks answers like df: the header, and one row for each path it was given.
+type disks struct {
+	rows map[string]string
+	err  error
 }
 
-func (d *twoDisks) Run(_ context.Context, args ...string) ([]byte, error) {
-	output, rows := kiHeader, d.blocks
-	if args[1] == "-i" {
-		output, rows = inodeHeader, d.inodes
-	}
+func (d *disks) Run(_ context.Context, args ...string) ([]byte, error) {
+	output := dfHeader
 	for _, path := range args[2:] {
-		output += rows[path]
+		output += d.rows[path]
 	}
 	return []byte(output), d.err
 }
 
-func disks(root, store, rootInodes, storeInodes string) *twoDisks {
-	return &twoDisks{blocks: map[string]string{"/": root, containerDisk: store},
-		inodes: map[string]string{"/": rootInodes, containerDisk: storeInodes}}
+func twoDisks(root, store string) *disks {
+	return &disks{rows: map[string]string{"/": root, containerDisk: store}}
 }
 
-func containerProbe(disk *twoDisks, storage func(context.Context) (string, error)) *Probe {
+func containerProbe(disk *disks, storage func(context.Context) (string, error)) *Probe {
 	probe := newProbe(fixture(), disk, fixedClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)))
 	probe.Storage = storage
 	return probe
@@ -59,23 +52,22 @@ func at(path string) func(context.Context) (string, error) {
 
 func TestTheTighterOfTwoDisksDecides(t *testing.T) {
 	for name, test := range map[string]struct {
-		disk         *twoDisks
+		root, store  string
 		reason       string
 		freeGB       int64
 		freeInodes   int64
 		bytes, files string
 	}{
-		"the container disk is full": {disks(rootRoomy, storeFull, rootInodes, storeNoLimit), "disk reserve", 4, 900, "/srv", "/"},
-		"the system disk is full":    {disks(rootFull, storeRoomy, rootInodes, storeNoLimit), "disk reserve", 5, 900, "/", "/"},
-		"the container disk is out of inodes": {disks(rootRoomy, storeRoomy, rootInodes, storeInodes),
-			"inode reserve", 80, 10, "/", "/srv"},
-		"only the container disk has an inode limit": {disks(rootRoomy, storeRoomy, rootNoLimit, storeInodes),
-			"inode reserve", 80, 10, "/", "/srv"},
-		"both have room":    {disks(rootRoomy, storeRoomy, rootInodes, storeNoLimit), "capacity available", 80, 900, "/", "/"},
-		"both are one disk": {disks(rootRoomy, rootRoomy, rootInodes, rootInodes), "capacity available", 80, 900, "/", "/"},
+		"the container disk is full":              {rootRoomy, storeFull, "disk reserve", 4, 900, storeMount, "/"},
+		"the system disk is full":                 {rootFull, storeRoomy, "disk reserve", 5, 900, "/", "/"},
+		"both are full to the same gibibyte":      {"5242881 1000 900 /\n", "5242880 0 0 /srv/ci disk\n", "disk reserve", 5, 900, storeMount, "/"},
+		"the container disk is out of inodes":     {rootRoomy, storeNoInodes, "inode reserve", 80, 1, "/", storeMount},
+		"only the container disk has inode limit": {rootNoLimit, storeNoInodes, "inode reserve", 80, 1, "/", storeMount},
+		"both have room":                          {rootRoomy, storeRoomy, "capacity available", 80, 900, "/", "/"},
+		"both are one disk":                       {rootRoomy, rootRoomy, "capacity available", 80, 900, "/", "/"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			snapshot := containerProbe(test.disk, at(containerDisk)).Snapshot(context.Background())
+			snapshot := containerProbe(twoDisks(test.root, test.store), at(containerDisk)).Snapshot(context.Background())
 			guards := executor.Guardrails{MinFreeDiskGB: 20, MinFreeInodePercent: 5}
 			if got := guards.Evaluate(snapshot, executor.AdmissionRequest{}); got.Reason != test.reason {
 				t.Errorf("admission = %#v, want %q", got, test.reason)
@@ -94,7 +86,7 @@ func TestTheTighterOfTwoDisksDecides(t *testing.T) {
 func TestAStorageThatCannotBeReadIsUnavailable(t *testing.T) {
 	broken := errors.New("podman info: exit status 125")
 	calls := 0
-	disk := disks(rootRoomy, storeRoomy, rootInodes, storeNoLimit)
+	disk := twoDisks(rootRoomy, storeRoomy)
 	probe := containerProbe(disk, func(context.Context) (string, error) {
 		calls++
 		if calls == 1 {

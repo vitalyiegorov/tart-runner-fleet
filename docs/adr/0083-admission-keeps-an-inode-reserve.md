@@ -101,4 +101,7 @@ could fill up while the node kept taking jobs (issue #616; no incident is known)
   container node already depends on `podman info` (issue #139).
 - **`fleet doctor` names the mount**: `disk 4 GiB free on /srv, floor 20`. `fleet.v1` keeps its
   fields; they carry the tighter values.
+- **One `df -k --output=avail,itotal,iavail,target <path>...` replaces the two calls of point 1.**
+  Its columns are named in the command, so there is no header to find or translate, and a row
+  that is missing is an error. It needs GNU df, as `df -P -i` with its column names already did.
 - On a node with one disk `df` prints the same row twice, and every figure stays as it was.

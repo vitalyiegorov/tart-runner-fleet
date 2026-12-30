@@ -43,8 +43,8 @@ type HostSnapshot struct {
 	TotalInodes int64
 	// DiskMount and InodeMount are where the measured filesystems are mounted. A
 	// Linux node measures the system disk and the one that holds its containers,
-	// and reports the tighter for bytes and for inodes (issue #616). Empty is a
-	// probe that measures one disk.
+	// and reports the tighter for bytes and for inodes (issue #616). The macOS probe
+	// leaves them empty.
 	DiskMount  string
 	InodeMount string
 	SwapUsedMB int64
