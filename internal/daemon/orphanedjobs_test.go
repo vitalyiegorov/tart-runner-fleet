@@ -191,6 +191,39 @@ func TestIssue520RESTIngestPublishesDoctorFindingWithoutDemand(t *testing.T) {
 	}
 }
 
+// Every reading repeats the recent history of recovery. The log gets each finding
+// when it is new, however often the reading holds it, and a failed reading, which
+// has no history, does not make the old ones new again.
+func TestRecoveryFindingsAreLoggedWhenTheyAreNew(t *testing.T) {
+	const history, gate, unavailable = "run 1: rerun", "run 2: awaiting open gate", "unavailable"
+	failed := errors.New("ledger is busy")
+	var reported bytes.Buffer
+	r := restQueueIngester{reporter: newFailureReporter(&reported, nil)}
+	for step, reading := range []struct {
+		findings []string
+		err      error
+		printed  []string
+	}{
+		{[]string{history}, nil, []string{history}},
+		{[]string{unavailable}, failed, []string{unavailable}},
+		{[]string{unavailable}, failed, nil},
+		{[]string{history, gate, gate}, nil, []string{gate}},
+		{[]string{history}, nil, nil},
+		{[]string{history, gate}, nil, []string{gate}},
+	} {
+		reported.Reset()
+		r.logRecovery(reading.findings, reading.err)
+		if got := strings.Count(reported.String(), "\n"); got != len(reading.printed) {
+			t.Errorf("reading %d printed %d lines, want %v:\n%s", step, got, reading.printed, reported.String())
+		}
+		for _, finding := range reading.printed {
+			if !strings.Contains(reported.String(), finding) {
+				t.Errorf("reading %d did not print %q:\n%s", step, finding, reported.String())
+			}
+		}
+	}
+}
+
 type diagnosticReadErrorStore struct {
 	*sqlite.Store
 	committed bool

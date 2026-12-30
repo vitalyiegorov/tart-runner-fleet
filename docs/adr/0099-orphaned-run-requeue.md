@@ -158,7 +158,8 @@ node boundary remain unchanged.
 ## Amendment, 2026-12-30: the log says what recovery does
 
 The findings were logged at a level the daemon never prints (issue #624), so a run the
-fleet cancelled and started again left no line. Now each finding is printed as a warning
-(`orphan recovery`) once, when it is new, at most once a minute for each scope. Printing
-every reading would repeat the last ten recoveries every minute for as long as they are in
-the history. After a restart the daemon prints that history once.
+fleet cancelled and started again left no line. Now a finding is printed as a warning
+(`orphan recovery`) when the reading before did not have it. Printing every reading would
+repeat the last ten recoveries for as long as they are in the history. Readings are at least
+30 seconds apart, so no finding is printed more than once a minute. After a restart the daemon
+prints the history once.

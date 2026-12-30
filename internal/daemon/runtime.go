@@ -2116,7 +2116,7 @@ type restQueueIngester struct {
 	previous      *githubscaleset.Snapshot
 	next          time.Time
 	reporter      *failureReporter
-	// loggedRecovery is what the log last said about orphan recovery.
+	// loggedRecovery is what the log already says about orphan recovery.
 	loggedRecovery []string
 	// help is told which jobs wait at equal sets of other nodes (ADR 0115). Nil in
 	// every mode but authority.
@@ -2135,19 +2135,20 @@ type runnerLister interface {
 	Runners(context.Context, githubscaleset.Repository) ([]githubscaleset.Runner, error)
 }
 
-// logRecovery prints the findings of orphan recovery that are new. Every reading
-// repeats the recent history, so a line per reading would bury the log.
-func (r *restQueueIngester) logRecovery(findings []string) {
-	fresh := slices.DeleteFunc(slices.Clone(findings), func(finding string) bool {
-		return slices.Contains(r.loggedRecovery, finding)
-	})
-	if r.reporter == nil || len(fresh) > 0 && !r.reporter.admit("orphan-requeue\x00"+r.observation) {
-		return
+// logRecovery prints each finding of orphan recovery that the last reading did not
+// have. Every reading repeats the recent history, so a line per reading would bury
+// the log, and readings are at least 30 seconds apart, so no finding is printed
+// more than once a minute. A failed reading lacks the history and only adds to it.
+func (r *restQueueIngester) logRecovery(findings []string, err error) {
+	for _, finding := range findings {
+		if r.reporter != nil && !slices.Contains(r.loggedRecovery, finding) {
+			r.reporter.logger.Warn("orphan recovery", "finding", finding)
+			r.loggedRecovery = append(r.loggedRecovery, finding)
+		}
 	}
-	for _, finding := range fresh {
-		r.reporter.logger.Warn("orphan recovery", "finding", finding)
+	if err == nil {
+		r.loggedRecovery = findings
 	}
-	r.loggedRecovery = findings
 }
 
 func (r *restQueueIngester) Ingest(ctx context.Context) error {
@@ -2250,7 +2251,7 @@ func (r *restQueueIngester) IngestChanged(ctx context.Context) (bool, error) {
 				recoveryFindings = append(recoveryFindings, "orphan requeue unavailable; inspect recovery history before retrying")
 			}
 			findings = append(findings, recoveryFindings...)
-			r.logRecovery(recoveryFindings)
+			r.logRecovery(recoveryFindings, recoveryErr)
 		}
 		r.health.SetUndeliveredJobs(r.observation, findings)
 	}
