@@ -519,10 +519,11 @@
     }
 }
 
-@media (min-width: 900px) and (min-height: 641px) {
+/* Below 60rem the words beside the picture run so long that nothing fits under them. */
+@media (min-width: 60rem) and (min-height: 42rem) {
     .story:not([data-still]) .scroll-cue {
         display: flex;
-        inset: auto var(--side) 1.5rem;
+        inset-inline: var(--side);
         justify-content: flex-start;
     }
 }
