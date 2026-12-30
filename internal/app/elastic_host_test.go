@@ -160,3 +160,12 @@ func TestHostObservationCarriesTheSwapTotal(t *testing.T) {
 		t.Fatalf("pressure = %+v, want swap 574 of 8191 MiB", observation.Value.Pressure)
 	}
 }
+
+func TestHostObservationCarriesTheMeasuredMounts(t *testing.T) {
+	snapshot := productionSnapshot()
+	snapshot.DiskMount, snapshot.InodeMount = "/srv", "/home"
+	pressure := hostObservation(snapshot, configuredCapacity(), productionGuards(), true, domain.Resources{}, "").Value.Pressure
+	if pressure.DiskMount != "/srv" || pressure.InodeMount != "/home" {
+		t.Fatalf("pressure = %+v, want the mounts of both figures", pressure)
+	}
+}

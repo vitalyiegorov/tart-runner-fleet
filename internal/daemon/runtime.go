@@ -3402,6 +3402,7 @@ func (e engineTicker) recordMetrics(result app.TickResult) {
 			FreeDiskGiB: pressure.FreeDiskGB, SwapUsedMiB: pressure.SwapUsedMB, SwapTotalMiB: pressure.SwapTotalMB,
 			SwapOuts:   pressure.SwapOuts,
 			FreeInodes: pressure.FreeInodes, TotalInodes: pressure.TotalInodes,
+			DiskMount: pressure.DiskMount, InodeMount: pressure.InodeMount,
 			SwapOutRatePerSecond: pressure.SwapOutRatePerSecond, SwapOutRateObserved: pressure.SwapOutRateObserved,
 			MemoryStallPercent: pressure.MemoryStallPercent, MemoryStallObserved: pressure.MemoryStallObserved,
 			CPUIdlePercent: pressure.CPUIdlePercent, LoadAverage: pressure.LoadAverage,

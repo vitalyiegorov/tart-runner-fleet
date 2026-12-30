@@ -175,6 +175,21 @@ func TestANodeOutOfInodesNamesInodes(t *testing.T) {
 	}
 }
 
+// TestAShortDiskIsNamed is issue #616: a node can measure more than one disk.
+func TestAShortDiskIsNamed(t *testing.T) {
+	pressure := HostPressureMetric{FreeDiskGiB: 4, DiskMount: "/srv", FreeInodes: 1, TotalInodes: 100, InodeMount: "/home"}
+	floors := AdmissionFloors{MinFreeDiskGiB: 20, MinFreeInodePercent: 5}
+	for reason, want := range map[string]string{
+		"disk reserve":  "disk 4 GiB free on /srv, floor 20",
+		"inode reserve": "inodes 1 free of 100 (1.0%) on /home, floor 5%",
+	} {
+		pressure.AdmissionReason = reason
+		if got := admissionMargin(pressure, floors); got != want {
+			t.Errorf("margin = %q, want %q", got, want)
+		}
+	}
+}
+
 // TestAnInodeFloorIsTheNearestWhenItIsTightest shows the slide toward the inode
 // floor before it arrives, and never measures a filesystem with no inode limit.
 func TestAnInodeFloorIsTheNearestWhenItIsTightest(t *testing.T) {

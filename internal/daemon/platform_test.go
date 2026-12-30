@@ -124,8 +124,11 @@ func TestAConfiguredContainerNodeWiresPodmanEverywhere(t *testing.T) {
 	if node.linuxImage(cfg) != cfg.Executor.Image {
 		t.Errorf("linux image = %q, want the configured OCI reference", node.linuxImage(cfg))
 	}
-	if _, ok := node.host(cfg).(*linux.Probe); !ok {
-		t.Errorf("host probe = %T; measuring the machine never depended on the backend", node.host(cfg))
+	if probe, ok := node.host(cfg).(*linux.Probe); !ok || probe.Storage == nil {
+		t.Errorf("host probe = %#v, want one that also measures the disk podman stores on", node.host(cfg))
+	}
+	if probe, ok := node.host(config.Default()).(*linux.Probe); !ok || probe.Storage != nil {
+		t.Errorf("host probe = %#v; a node without containers has no storage to ask podman about", node.host(config.Default()))
 	}
 	if _, ok := node.executor(cfg).(*podman.Adapter); !ok {
 		t.Errorf("executor inventory = %T", node.executor(cfg))

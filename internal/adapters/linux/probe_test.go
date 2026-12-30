@@ -40,12 +40,8 @@ ctxt 998877
 `
 	loadAverageBody = `1.75 2.10 2.35 3/1024 88123
 `
-	dfBody = `Filesystem     1024-blocks      Used  Available Capacity Mounted on
-/dev/nvme0n1p2   982940334 120000000  810000000      13% /
-`
-	dfInodeBody = `Filesystem       Inodes   IUsed    IFree IUse% Mounted on
-/dev/nvme0n1p2 61054976 4123456 56931520    7% /
-`
+	dfHeader = "    Avail   Inodes    IFree Mounted on\n"
+	dfBody   = dfHeader + "810000000 61054976 56931520 /\n"
 )
 
 func fixture() fstest.MapFS {
@@ -57,33 +53,16 @@ func fixture() fstest.MapFS {
 	}
 }
 
-// diskStub answers `df -P -k` with body and `df -P -i` with inodes, which
-// defaults to dfInodeBody. args and inodeArgs record the last call of each.
+// diskStub answers `df` with body and records the last call.
 type diskStub struct {
-	body      string
-	inodes    string
-	err       error
-	inodeErr  error
-	args      []string
-	inodeArgs []string
+	body string
+	err  error
+	args []string
 }
 
 func (d *diskStub) Run(_ context.Context, args ...string) ([]byte, error) {
-	if slices.Contains(args, "-i") {
-		d.inodeArgs = args
-		if d.inodeErr != nil {
-			return nil, d.inodeErr
-		}
-		if d.inodes == "" {
-			return []byte(dfInodeBody), nil
-		}
-		return []byte(d.inodes), nil
-	}
 	d.args = args
-	if d.err != nil {
-		return nil, d.err
-	}
-	return []byte(d.body), nil
+	return []byte(d.body), d.err
 }
 
 func fixedClock(times ...time.Time) func() time.Time {
@@ -125,14 +104,11 @@ func TestFirstObservationReportsTheWholeMachine(t *testing.T) {
 	if snapshot.PhysicalCPU != 2 {
 		t.Errorf("processors = %d", snapshot.PhysicalCPU)
 	}
-	if want := []string{"-P", "-k", "/"}; !slices.Equal(disk.args, want) {
+	if want := []string{"-k", "--output=avail,itotal,iavail,target", "/"}; !slices.Equal(disk.args, want) {
 		t.Errorf("df arguments = %v, want %v", disk.args, want)
 	}
 	if snapshot.FreeInodes != 56_931_520 || snapshot.TotalInodes != 61_054_976 {
 		t.Errorf("inodes free=%d total=%d", snapshot.FreeInodes, snapshot.TotalInodes)
-	}
-	if want := []string{"-P", "-i", "/"}; !slices.Equal(disk.inodeArgs, want) {
-		t.Errorf("df inode arguments = %v, want %v", disk.inodeArgs, want)
 	}
 }
 
@@ -208,8 +184,7 @@ func TestUnreadableCapacityFactsDegradeTheObservation(t *testing.T) {
 		"df":      func(_ fstest.MapFS, disk *diskStub) { disk.err = errors.New("df: no such mount") },
 		// Inodes are a capacity fact like bytes (issue #423): a node whose inode
 		// count cannot be read must not be admitted as if it had inodes to spare.
-		"df -i":       func(_ fstest.MapFS, disk *diskStub) { disk.inodeErr = errors.New("df: no such mount") },
-		"df -i parse": func(_ fstest.MapFS, disk *diskStub) { disk.inodes = "garbage\n" },
+		"inodes": func(_ fstest.MapFS, disk *diskStub) { disk.body = dfHeader + "810000000 - - /\n" },
 	}
 	for name, breakIt := range broken {
 		t.Run("unavailable without a prior reading/"+name, func(t *testing.T) {
@@ -354,68 +329,34 @@ func TestParseLoadAverageRejectsUnusableContent(t *testing.T) {
 	}
 }
 
-func TestParseFreeDiskRejectsUnusableContent(t *testing.T) {
+func TestParseDisksRejectsUnusableContent(t *testing.T) {
 	for name, body := range map[string]string{
-		"header only":         "Filesystem 1024-blocks Used Available Capacity Mounted on\n",
-		"no available column": "Filesystem Blocks Used Free Capacity Mounted on\n/dev/sda1 1 2 3 4% /\n",
-		"short data row":      "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 2\n",
-		"non-numeric":         "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 2 lots 4% /\n",
-		"negative":            "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 2 -9 4% /\n",
-	} {
-		if _, err := parseFreeDiskGB(body); err == nil {
-			t.Errorf("%s was accepted", name)
-		}
-	}
-}
-
-func TestParseInodesRejectsUnusableContent(t *testing.T) {
-	header := "Filesystem Inodes IUsed IFree IUse% Mounted on\n"
-	for name, body := range map[string]string{
-		"header only":     header,
-		"no inode column": "Filesystem Blocks IUsed IFree IUse% Mounted on\n/dev/sda1 1 0 1 0% /\n",
-		"no free column":  "Filesystem Inodes IUsed Avail IUse% Mounted on\n/dev/sda1 1 0 1 0% /\n",
-		"short data row":  header + "/dev/sda1 10 2\n",
+		"nothing":          "",
+		"header only":      dfHeader,
+		"a missing row":    dfHeader + "9 9 9 /\n",
+		"a row too many":   dfHeader + "9 9 9 /\n9 9 9 /srv\n9 9 9 /home\n",
+		"short data row":   dfHeader + "9 9 9 /\n9 9 9\n",
+		"non-numeric free": dfHeader + "9 9 9 /\nlots 9 9 /srv\n",
+		"negative free":    dfHeader + "9 9 9 /\n-9 9 9 /srv\n",
 		// GNU df prints `-` where statfs reports an unknown count. That is not
 		// "no inode limit", it is an unread value, and it must fail closed.
-		"unknown total":      header + "/dev/sda1 - - - - /\n",
-		"non-numeric free":   header + "/dev/sda1 10 2 lots 20% /\n",
-		"negative total":     header + "/dev/sda1 -10 2 3 20% /\n",
-		"negative free":      header + "/dev/sda1 10 2 -3 20% /\n",
-		"more free than all": header + "/dev/sda1 10 0 11 0% /\n",
+		"unknown inodes":     dfHeader + "9 9 9 /\n9 - - /srv\n",
+		"more free than all": dfHeader + "9 9 9 /\n9 10 11 /srv\n",
 	} {
-		if _, err := parseInodes(body); err == nil {
+		if _, err := parseDisks(body, 2); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
 }
 
-// TestParseInodesReadsAFilesystemWithNoInodeLimit is the btrfs row Omarchy's
-// root prints: every count zero and no use percentage. It is a filesystem that
-// allocates inodes on demand, reported as a zero total so the floor does not
-// apply, never as zero free inodes.
-func TestParseInodesReadsAFilesystemWithNoInodeLimit(t *testing.T) {
-	inodes, err := parseInodes("Filesystem     Inodes IUsed IFree IUse% Mounted on\n/dev/nvme0n1p2      0     0     0     - /\n")
-	if err != nil || inodes != (inodeCount{}) {
-		t.Fatalf("inodes = %#v, %v", inodes, err)
-	}
-}
-
-// TestInodeColumnsAreFoundByNameNotPosition mirrors the byte parser.
-func TestInodeColumnsAreFoundByNameNotPosition(t *testing.T) {
-	inodes, err := parseInodes("Filesystem Type Inodes IUsed IFree IUse% Mounted on\n/dev/sda1 ext4 100 60 40 60% /\n")
-	if err != nil || inodes.free != 40 || inodes.total != 100 {
-		t.Fatalf("inodes = %#v, %v", inodes, err)
-	}
-}
-
-// TestAvailableColumnIsFoundByNameNotPosition is why the header is parsed at
-// all: a `df` that prints an extra column before the free-space one would
-// otherwise have its used space reported as its free space.
-func TestAvailableColumnIsFoundByNameNotPosition(t *testing.T) {
-	body := "Filesystem Type 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 ext4 100 1048576 2097152 1% /\n"
-	free, err := parseFreeDiskGB(body)
-	if err != nil || free != 2 {
-		t.Fatalf("free = %d GB, %v", free, err)
+// TestParseDisksReadsAFilesystemWithNoInodeLimit is the row Omarchy's btrfs root
+// prints: both inode counts zero. It is a filesystem that allocates inodes on
+// demand, reported as a zero total so the floor does not apply, never as zero
+// free inodes.
+func TestParseDisksReadsAFilesystemWithNoInodeLimit(t *testing.T) {
+	disk, err := parseDisks(dfHeader+"219925364 0 0 /\n", 1)
+	if want := (diskFacts{freeGB: 209, mount: "/"}); err != nil || disk != want {
+		t.Fatalf("disk = %#v, %v, want %#v", disk, err, want)
 	}
 }
 
@@ -511,36 +452,6 @@ func TestDiskRunnerExecutesTheRealBinary(t *testing.T) {
 	}
 	if _, err := (DiskRunner{}).Run(context.Background(), "--tart-runner-fleet-not-a-flag"); err == nil {
 		t.Fatal("the default binary accepted an invalid argument")
-	}
-}
-
-// TestDiskRunnerForcesTheCLocale is a machine-specific failure caught by
-// reasoning rather than by a test host: parseFreeDiskGB finds the free-space
-// column by its header name, and `df` translates that header, so on an operator
-// whose locale is not English the disk would read as unreadable — which fails
-// the whole host observation closed and leaves the daemon permanently unready.
-// The inherited environment must not be able to win.
-func TestDiskRunnerForcesTheCLocale(t *testing.T) {
-	t.Setenv("LC_ALL", "fr_FR.UTF-8")
-	t.Setenv("LANG", "fr_FR.UTF-8")
-	t.Setenv("LANGUAGE", "fr")
-	output, err := DiskRunner{Binary: "/usr/bin/env"}.Run(context.Background())
-	if err != nil {
-		t.Fatalf("env: %v", err)
-	}
-	locale := map[string]string{}
-	for _, line := range strings.Split(string(output), "\n") {
-		name, value, found := strings.Cut(line, "=")
-		if found {
-			locale[name] = value
-		}
-	}
-	// exec.Cmd keeps the last occurrence of a duplicated key, so the inherited
-	// French values must have been superseded rather than merely accompanied.
-	for name, want := range map[string]string{"LC_ALL": "C", "LANG": "C", "LANGUAGE": ""} {
-		if locale[name] != want {
-			t.Errorf("%s=%q, want %q", name, locale[name], want)
-		}
 	}
 }
 

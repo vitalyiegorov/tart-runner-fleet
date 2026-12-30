@@ -475,9 +475,11 @@ is not zero GiB away from one.
 
 `freeInodes` and `totalInodes` are additive `fleet.v1` fields (issue #423,
 [ADR 0083](adr/0083-admission-keeps-an-inode-reserve.md)). They describe the same
-filesystem that `freeDiskGiB` measures. A refusal for lack of inodes reads
-`node is admitting no work: inode reserve (inodes 0 free of 60850176 (0.0%),
-floor 5%)`. A `totalInodes` of 0 means the filesystem has no fixed inode limit
+storage that `freeDiskGiB` measures. On a Linux container node that is `/` and the disk
+podman stores on: each value comes from the tighter one, and the reason names its mount
+(`disk 4 GiB free on /srv, floor 20`). A refusal for lack of inodes reads
+`node is admitting no work: inode reserve (inodes 0 free of 60850176 (0.0%)
+on /, floor 5%)`. A `totalInodes` of 0 means the filesystem has no fixed inode limit
 (btrfs). The inode floor does not apply to it, and no inode margin is rendered.
 It is not an unread value. A daemon older than this field also reports 0.
 
