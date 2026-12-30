@@ -3284,7 +3284,8 @@ workflows can legitimately wait in `concurrency: queue: max`; REST cannot identi
 that hold. Add exclusions before considering act mode.
 
 Use `fleet doctor --output json` to inspect the ingest detail: mode, intended
-actions, recent outcomes and permission remedy. Recovery requires canonical REST
+actions, recent outcomes and permission remedy. The log keeps each finding from the
+moment it is new: `grep 'orphan recovery' fleet-authority.stderr.log`. Recovery requires canonical REST
 inventory, configured scopes and the existing fresh scale-set audit. The node at rank k among matching scale-set IDs becomes eligible at threshold +
 k × cooldown, so an offline/off lowest owner cannot veto recovery forever.
 Threshold is never smaller than the queue SLO and must cover the audit interval.
