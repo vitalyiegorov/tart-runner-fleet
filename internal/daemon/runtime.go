@@ -1141,7 +1141,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					Registration: control, Bootstrap: withCacheGate(d.bootstrap(cfg),
 						newCacheGate(ctx, cfg, health, d.now, d.gateFetch, d.after, reporter.logger.Warn), newNPMRoute(ctx, cfg, health, d.now, d.gateFetch), cfg.CacheGate), Bases: map[domain.Platform]string{
 						domain.PlatformLinux: d.linuxImage(cfg), domain.PlatformMacOS: cfg.MacOS.BaseVM}, DiskGiB: diskGiB,
-					Capabilities: profileCapabilities(cfg), ContainerGuest: runsContainers(cfg)},
+					Capabilities: profileCapabilities(cfg), ContainerGuest: runsContainers(cfg), OnReplace: reporter.reportReplacement},
 				lifecycle.OperationDrain: lifecycle.DrainExecutor{State: store, VM: vm, Control: control,
 					ConfirmationMaxAge: deletionConfirmationMaxAge, Guest: guestProbe(d.guestExec, cfg), Now: d.now,
 					OnAbort: reporter.reportDrainAbort, OnStop: reporter.reportGuestStop, Traffic: traffic, Refusal: d.runnerRefusalReader(cfg, store, refusals)},
@@ -2937,6 +2937,18 @@ func (r *failureReporter) reportGuestStop(stop lifecycle.GuestStop) {
 		"cause", stop.Phase, "rung", stop.Rung, "state", string(stop.Instance.State),
 		"memoryMiB", stop.Instance.Resources.MemoryMB,
 		"runId", stop.Instance.Demand.RunID, "jobId", stop.Instance.Demand.JobID)
+}
+
+// reportReplacement names every container that a retry of its provision replaced, and
+// the failure that led there. An empty one means that the controller stopped before the
+// first attempt ended. It is never rate limited, for reportGuestStop's reason.
+func (r *failureReporter) reportReplacement(instance operations.Instance, failure string) {
+	cause := "unfinished"
+	if failure != "" {
+		cause = lifecycle.FailureCode(failure)
+	}
+	r.logger.Warn("instance container replaced", "instance", instance.ID, "profile", string(instance.Profile),
+		"repo", instance.Repo, "cause", cause, "runId", instance.Demand.RunID, "jobId", instance.Demand.JobID)
 }
 
 // reportRetractedPremise says out loud that the fleet has contradicted itself

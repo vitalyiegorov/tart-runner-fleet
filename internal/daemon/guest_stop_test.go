@@ -110,3 +110,17 @@ func TestPublishedHostPressureNamesTheMeasuredMounts(t *testing.T) {
 		t.Fatalf("published host pressure = %+v, want the mounts of both figures", published)
 	}
 }
+
+// The provision of a replaced container completes, so this line is all that keeps the
+// reason (issue #617).
+func TestAReplacedContainerIsNamedWithItsFailure(t *testing.T) {
+	reporter, logged := silenceReporter()
+	instance := operations.Instance{ID: "trf-small-1", Profile: "small", Repo: "owner/repo", Demand: domain.DemandKey{RunID: 17, JobID: 41}}
+	reporter.reportReplacement(instance, "runner lifecycle failed at bootstrap")
+	reporter.reportReplacement(instance, "")
+	for _, cause := range []string{"bootstrap", "unfinished"} {
+		if line := `msg="instance container replaced" instance=trf-small-1 profile=small repo=owner/repo cause=` + cause + " runId=17 jobId=41"; !strings.Contains(logged.String(), line) {
+			t.Errorf("no line %q in:\n%s", line, logged.String())
+		}
+	}
+}

@@ -237,6 +237,9 @@ type ProvisionExecutor struct {
 	WorkFolder   string
 	// ContainerGuest is StdinBootstrapper's: this node's guests outlive their runner.
 	ContainerGuest bool
+	// OnReplace, when set, is told about every container a retry replaces, with what
+	// failed before it: the provision then completes and keeps no failure.
+	OnReplace func(instance operations.Instance, failure string)
 }
 
 func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Operation) error {
@@ -327,6 +330,9 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			if instance.RunnerID > 0 && e.ContainerGuest {
 				if err := e.State.ReplaceGuest(ctx, instance); err != nil {
 					return safeError(StagePersist)
+				}
+				if e.OnReplace != nil {
+					e.OnReplace(instance, operation.LastError)
 				}
 				return nil
 			}

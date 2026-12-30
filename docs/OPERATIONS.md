@@ -1256,6 +1256,11 @@ demand the VM was spawned for; GitHub may have brokered another job to it
 with no line naming it was not stopped by this fleet: look at the host and the
 guest.
 
+On a Linux node, `instance container replaced` names a container whose first
+bootstrap did not succeed, so its job gets a new one (ADR 0010). `cause=` is what
+failed, such as `bootstrap`, or `unfinished` when the controller stopped before the
+attempt ended. The stop that follows has `cause=provision_stalled`.
+
 ### A completed job drain re-derived on the tick
 
 When GitHub reports a job completed, the message path drains the runner

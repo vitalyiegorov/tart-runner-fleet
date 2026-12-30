@@ -90,12 +90,16 @@ func TestARetryReplacesAContainerThatMayHaveRunAJob(t *testing.T) {
 	executor.ContainerGuest, state.instance.RunnerID, state.recordErr = true, 41, operations.ErrConflict
 	expectStage(t, executor.Execute(context.Background(), provisionSmall), StagePersist, state, operations.StateReachable)
 	state.recordErr = nil
-	if err := executor.Execute(context.Background(), provisionSmall); err != nil {
+	replaced := ""
+	executor.OnReplace = func(instance operations.Instance, failure string) { replaced = instance.ID + ": " + failure }
+	retry := provisionSmall
+	retry.LastError = "bootstrap failed"
+	if err := executor.Execute(context.Background(), retry); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"remove:trf-small-1:41", "remove:trf-small-1:41"}
-	if !reflect.DeepEqual(*registration.calls, want) || state.instance.State != operations.StateDraining || state.instance.RunnerID != 41 {
-		t.Fatalf("calls=%#v state=%s runner=%d", *registration.calls, state.instance.State, state.instance.RunnerID)
+	if !reflect.DeepEqual(*registration.calls, want) || state.instance.State != operations.StateDraining || state.instance.RunnerID != 41 || replaced != "trf-small-1: bootstrap failed" {
+		t.Fatalf("calls=%#v state=%s runner=%d reported=%q", *registration.calls, state.instance.State, state.instance.RunnerID, replaced)
 	}
 }
 
