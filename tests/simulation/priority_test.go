@@ -146,7 +146,8 @@ func tierInversionChecker(cfg worldConfig) checker {
 // long any tier-based pass-over may last.
 func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen domain.Demand) bool {
 	occupied := 0
-	if slotKeptFrom(cfg, observation, waiting) {
+	// The macOS remainder pass keeps the slot from an older macOS job too (issue #627).
+	if _, reserved := reservedSibling(cfg, observation, waiting); reserved {
 		occupied++
 	}
 	for _, instance := range observation.Instances {
@@ -164,17 +165,25 @@ func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen
 }
 
 // slotKeptFrom reports whether the reserved head holds a slot that this demand of its
-// repository may not take, the `- 1` of ADR 0030's slack. The head must still be queued and
-// rank ahead: a slot kept for a head that is gone is a hold that never ends, and an older
-// macOS job goes first. The reservation is a decision that the plan publishes, never an
-// envelope of the scheduler, as ADR 0031 asks.
+// repository may not take, the `- 1` of ADR 0030's slack. Only a macOS job that ranks ahead
+// of the head goes first. Linux jobs behind it are the planner's own order, which the fair
+// share of ADR 0057 can set against their age.
 func slotKeptFrom(cfg worldConfig, observation tickObservation, demand domain.Demand) bool {
+	head, reserved := reservedSibling(cfg, observation, demand)
+	return reserved && (head.Platform == demand.Platform || outranksInAgedFIFO(cfg, observation, head, demand))
+}
+
+// reservedSibling is the reserved head of this demand's repository, if it is another demand
+// and still queued: a slot kept for a head that is gone is a hold that never ends. Only an
+// aged head holds one. The reservation is a decision that the plan publishes, never an
+// envelope of the scheduler, as ADR 0031 asks.
+func reservedSibling(cfg worldConfig, observation tickObservation, demand domain.Demand) (domain.Demand, bool) {
 	for _, head := range observation.Demands {
 		if holdsReservation(observation, head) {
-			return head.Key != demand.Key && head.Key.Repo == demand.Key.Repo && outranksInAgedFIFO(cfg, observation, head, demand)
+			return head, head.Key != demand.Key && head.Key.Repo == demand.Key.Repo && aged(cfg, observation.Now, head)
 		}
 	}
-	return false
+	return domain.Demand{}, false
 }
 
 // sameSlot reports whether two demands compete for one identical vector on one

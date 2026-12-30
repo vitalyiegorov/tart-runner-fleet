@@ -262,9 +262,12 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 	t.Parallel()
 	cfg := containerNodeWorld()
 	head := oracleDemand(cfg, "c/repo", 8, 25*time.Minute, "xl")
+	olderMac := oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small")
+	olderMac.Platform = domain.PlatformMacOS
 	for name, test := range map[string]struct {
 		limit    int
 		waiting  domain.Demand
+		young    bool
 		headGone bool
 		headFits bool // but for the measured CPU, which does not bind an aged job
 		wedged   bool
@@ -273,7 +276,9 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 		"a second slot":                   {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
 		"the slot of a head that is gone": {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headGone: true, wedged: true},
 		"a head that could start":         {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headFits: true, wedged: true},
-		"the slot, for an older job":      {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small"), wedged: true},
+		"the slot of a young head":        {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), young: true, wedged: true},
+		"an older Linux job (ADR 0057)":   {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small")},
+		"an older macOS job":              {limit: 2, waiting: olderMac, wedged: true},
 		"another repository's job":        {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
 		"the head":                        {limit: 1, waiting: head, wedged: true},
 	} {
@@ -290,6 +295,9 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 		demands := []domain.Demand{head, test.waiting}
 		if test.headGone {
 			demands = demands[1:]
+		}
+		if test.young {
+			demands[0].CreatedAt = oracleNow.Add(-time.Minute)
 		}
 		observation := oracleObservation(0, demands, live, available, reservationOf(cfg, head))
 		if findings := runLiveness(cfg, observation); (len(findings) > 0) != test.wedged {
