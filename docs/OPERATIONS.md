@@ -1962,8 +1962,8 @@ be ended: GitHub neither removed its runner nor called it busy, or the guest's
 ownership record is incomplete. No job is touched. The guest keeps its room, and the
 question repeats on every tick. For `runner_scope_unresolved` check that the scope
 and profile are still configured, for `deregister_failed` the guest's ownership
-record, for `runner_forbidden` the App's key, installation and permissions, and
-otherwise whether GitHub is reachable or limits the rate. `peer_survey_failed` is the start
+record, for `runner_forbidden` the App's key and permissions, and otherwise whether
+the App is still installed and GitHub is reachable or limits the rate. `peer_survey_failed` is the start
 instead: this node could not read its own job rows, or its own set or an equal set of another
 node at GitHub, and starts no guest there until it can
 ([ADR 0115](adr/0115-a-free-node-runs-a-job-that-waits-at-an-equal-node.md)).
