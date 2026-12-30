@@ -2138,8 +2138,8 @@ type runnerLister interface {
 // logRecovery prints each finding of orphan recovery that the last reading did not
 // have. Every reading repeats the recent history, so a line per reading would bury
 // the log. One that comes and goes is printed at every second reading at most, and
-// readings start at least 30 seconds apart. A failed reading lacks the history and
-// only adds to it.
+// readings start at least 30 seconds apart. A failed reading may lack
+// the history, so it only adds to it.
 func (r *restQueueIngester) logRecovery(findings []string, err error) {
 	for _, finding := range findings {
 		if r.reporter != nil && !slices.Contains(r.loggedRecovery, finding) {
