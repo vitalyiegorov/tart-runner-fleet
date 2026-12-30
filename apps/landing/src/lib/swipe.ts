@@ -3,8 +3,8 @@ const GLIDE = 330;
 /** Speed is taken over this many milliseconds: from one frame to the next it jumps about. */
 const SPAN = 100;
 const LEAST_SPAN = 40;
-/** Less than this many pixels within that time is no swipe but reading on. One notch of a wheel is at most 120. */
-const LEAST_WAY = 125;
+/** A trackpad pushes in every frame. The notches of a wheel come further apart, however fast it is turned. */
+const LEAST_PUSHES = 5;
 /** The next swipe may start in the tail of the last one. A rest this near, in windows, is where it starts from. */
 const NEAR = 0.2;
 /** Longer than the longest pause between two frames of one swipe. */
@@ -41,7 +41,7 @@ export const judgeGlide = (glide: number, tops: readonly number[], height: numbe
 export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
     const { dataset } = document.documentElement;
     const rests = [...story.querySelectorAll('.scene-rest')];
-    let pushed = -Infinity;
+    let pushes: readonly number[] = [];
     let places: readonly Place[] = [];
     let end: ReturnType<typeof setTimeout> | undefined;
     const release = () => {
@@ -52,8 +52,8 @@ export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
         clearTimeout(end);
         end = setTimeout(release, PAUSE);
     };
-    const push = () => {
-        pushed = performance.now();
+    const push = ({ timeStamp }: WheelEvent) => {
+        pushes = [...pushes.filter(at => timeStamp - at < SPAN), timeStamp];
         wait();
     };
     const follow = () => {
@@ -63,11 +63,10 @@ export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
         const [from = now] = places;
         const span = now.at - from.at;
         wait();
-        const way = now.top - from.top;
-        if (now.at - pushed > SPAN || span < LEAST_SPAN || Math.abs(way) < LEAST_WAY) {
+        if (span < LEAST_SPAN || pushes.filter(at => now.at - at < SPAN).length < LEAST_PUSHES) {
             return;
         }
-        const glide = (way / span) * GLIDE;
+        const glide = ((now.top - from.top) / span) * GLIDE;
         const tops = rests.map(rest => rest.getBoundingClientRect().top);
         const verdict = judgeGlide(glide, tops, window.innerHeight);
         if (verdict === 'catch') {

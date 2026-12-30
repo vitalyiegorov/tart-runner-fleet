@@ -143,4 +143,22 @@ test.describe('with a wheel', () => {
         const notch = (distance: number) => restAfter(page, () => page.mouse.wheel(0, distance));
         expect(await inTurn([100, 100, 100, -100], notch)).toEqual([100, 200, 300, 200]);
     });
+
+    test('nor is a quick turn of it', async ({ page }) => {
+        await openLiveUndrawn(page);
+        await page.mouse.move(240, 300);
+        const turn = (distance: number) =>
+            inTurn([1, 2, 3], async () => {
+                await page.mouse.wheel(0, distance);
+                await page.waitForTimeout(30);
+            });
+        const place = () => page.evaluate(() => Math.round(window.scrollY));
+        await turn(100);
+        await page.waitForTimeout(400);
+        expect(await place()).toBe(300);
+        await turn(100);
+        await turn(-100);
+        await page.waitForTimeout(600);
+        expect(await place()).toBe(300);
+    });
 });
