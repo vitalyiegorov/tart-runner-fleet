@@ -188,8 +188,10 @@ the same happened again. In the simulation a repository with a cap of 1 and a st
 large job waiting for 1 h 50 min, until the stream stopped (issue #625). The unit is unchanged: a second free slot of the
 repository is still lent, and so is the room, to any other repository.
 
-The price is the one of this record. While another repository's job keeps the head waiting for room, a repository with
-one free slot starts no smaller job there.
+The price is the one of this record. A repository with one free slot starts no smaller job on the node while its head
+waits for room. They wait as long as the head does, and jobs of other repositories that use the lent room can extend that
+(ADR 0017, ADR 0045). An equal node may run them meanwhile (ADR 0115). One exception stays: the single small job that ADR
+0005 admits before a switch to macOS may still take the slot, once per switch.
 
 ## Consequences
 

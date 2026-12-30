@@ -1328,7 +1328,11 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 		if incarnated[demand.Key] || !envelope.CanFit(profile.Resources) {
 			continue
 		}
-		if repos[demand.Key.Repo]+hold.slot(demand) >= repoCap(cfg, demand.Key.Repo) {
+		occupied := repos[demand.Key.Repo]
+		if demand.Key != hold.head {
+			occupied += reservedRepoSlot(observation, demand.Key.Repo)
+		}
+		if occupied >= repoCap(cfg, demand.Key.Repo) {
 			continue
 		}
 		key := demand.Key.Repo + "\x00" + string(demand.Profile)
@@ -1380,7 +1384,7 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 // oracle; only a reservation the scheduler admits to holding can.
 //
 // The one capacity a head does hold is a slot of its repository's cap (ADR 0030).
-// Every pass honours it since issue #625, so reservedHold.slot charges it, to the
+// Every pass honours it since issue #625, so feasibleDemands charges it to the
 // other demands of that repository and to nobody else.
 func reservedResidual(cfg worldConfig, observation tickObservation, free domain.Resources) reservedHold {
 	reservation := observation.Plan.Next.Reservation
@@ -1399,14 +1403,6 @@ type reservedHold struct {
 	free     domain.Resources
 	residual domain.Resources
 	holds    bool
-}
-
-// slot is what the head holds of the repository cap that one demand is judged by.
-func (h reservedHold) slot(demand domain.Demand) int {
-	if h.holds && demand.Key != h.head && demand.Key.Repo == h.head.Repo {
-		return 1
-	}
-	return 0
 }
 
 // envelope names what one demand is judged against on this tick.
