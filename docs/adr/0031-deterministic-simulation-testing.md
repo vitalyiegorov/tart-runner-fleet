@@ -407,6 +407,11 @@ repository's cap -- is deliberately NOT modelled. Charging it would narrow the
 oracle further, and narrowing is the direction that blinds a property; leaving it
 out can only produce a report the scheduler must then justify.
 
+**Since issue #625 the slot is modelled.** The Linux backfill keeps it now, so the
+oracle would report that correct refusal as a wedge. It is charged only while the
+head is queued, and only to a demand that the head outranks. The head itself is judged
+without the measured CPU, as an aged head is planned, so one that could start is reported.
+
 **Independence.** The rule below the property set says the feasibility oracle
 reads physical facts and configured caps and never the scheduler's envelope
 arithmetic. It still holds, and the two inputs here are why. The reservation is

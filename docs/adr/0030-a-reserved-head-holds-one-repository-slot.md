@@ -191,8 +191,8 @@ repository is still lent, and so is the room, to any other repository.
 The price is the one of this record. A repository with one free slot starts no smaller Linux job on the node while its
 head waits for room. They wait as long as the head does, and jobs of other repositories that use the lent room can extend
 that (ADR 0017, ADR 0045). An equal node may run them meanwhile (ADR 0115). One exception stays for Linux work: the single
-small job that ADR 0005 admits before a switch to macOS may still take the slot, once per switch. Two passes that start
-macOS work behind a waiting macOS head do not keep the slot yet (issue #627).
+small job that ADR 0005 admits before a switch to macOS may still take the slot, once per switch. Passes that start
+macOS work while a macOS job heads the queue do not keep the slot yet (issue #627).
 
 ## Consequences
 
