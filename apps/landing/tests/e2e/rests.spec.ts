@@ -56,8 +56,8 @@ const restAfter = async (page: Page, act: () => Promise<unknown>) => {
     return next.evaluate(({ rest }) => rest);
 };
 
-/** A quick push of the page by `distance`; returns where it comes to rest. */
-const swipe = async (page: Page, distance: number) => {
+/** Moves the page by `distance` with a finger that takes `frames` for it; returns where it comes to rest. */
+const swipe = async (page: Page, distance: number, frames = 6) => {
     const finger = await page.context().newCDPSession(page);
     const from = distance > 0 ? 600 : 100;
     return restAfter(page, async () => {
@@ -67,7 +67,7 @@ const swipe = async (page: Page, distance: number) => {
             finger.send('Input.dispatchTouchEvent', {
                 type,
                 touchPoints: type === 'touchEnd' ? [] : [{ x: 100, y: from - (distance * step) / 6 }],
-                timestamp: start + step * 0.016
+                timestamp: start + (step * frames * 0.016) / 6
             });
         await touch('touchStart', 0);
         await inTurn([1, 2, 3, 4, 5, 6], step => touch('touchMove', step));
@@ -90,6 +90,22 @@ test('at every resting place exactly one scene can be read, on the way down and 
 
 test.describe('with a finger', () => {
     test.use({ hasTouch: true, isMobile: true });
+
+    test('scenes stand close enough for a slow finger, and everything after them is one place', async ({ page }) => {
+        await openLiveUndrawn(page);
+        const rests = await topsOf(page, '.scene-rest');
+        const [sheet] = await topsOf(page, '.sheet');
+        const ways = rests.slice(1).map((rest, index) => rest - (rests[index] ?? 0));
+        expect(Math.max(...ways)).toBeLessThan(640 * 1.15);
+        const [start, end, bottom] = await page.evaluate(() => {
+            const { top, height } = getComputedStyle(document.body, '::after');
+            return [parseFloat(top), parseFloat(top) + parseFloat(height), document.documentElement.scrollHeight].map(Math.round);
+        });
+        expect([start, end]).toEqual([sheet, bottom]);
+        expect(await page.locator('.closing').evaluate(part => getComputedStyle(part, '::after').scrollSnapAlign)).toBe('end');
+        /* Two thirds of the window, in more than a second. */
+        expect(await swipe(page, 430, 80)).toBe(rests[1]);
+    });
 
     test('a swipe ends at a scene, and the page after the story rests anywhere', async ({ page }) => {
         /* Each swipe has to run out. */

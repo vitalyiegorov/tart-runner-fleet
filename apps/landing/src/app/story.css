@@ -1,8 +1,26 @@
 /* The scroll story: one picture behind the words, native scrolling only. */
+:root {
+    /* From one scene to the next, and from the top to the second. */
+    --apart: 150lvh;
+    --first: 118lvh;
+    /* Where a scene rests: in the middle of its length. */
+    --rest: calc((var(--apart) - 100lvh) / 2);
+    /* All seven scenes. */
+    --story: calc(var(--first) + 6 * var(--apart));
+}
+
 .story {
     position: relative;
     isolation: isolate;
     margin-top: -4.5rem;
+}
+
+/* A finger that has moved half a window on lands on the next scene. Further apart, a slow one would always fall back. */
+@media (pointer: coarse) {
+    :root {
+        --apart: 110lvh;
+        --first: 105lvh;
+    }
 }
 
 .story-stage {
@@ -27,11 +45,11 @@
 
 .scene {
     position: relative;
-    height: 150lvh;
+    height: var(--apart);
 }
 
 .scene-hero {
-    height: 118lvh;
+    height: var(--first);
 }
 
 /* The length over which the words stand still. */
@@ -108,7 +126,7 @@
 
 /* Right from the first paint, so that a link into the story need not be corrected later. */
 .story:not([data-still]) .scene {
-    scroll-margin-top: -25lvh;
+    scroll-margin-top: calc(-1 * var(--rest));
 }
 
 .story:not([data-still]) .scene-hero {
@@ -133,17 +151,35 @@
     }
 
     /*
-     * One swipe never skips a scene: the browser ends it at the next place of rest. The parts after the story are taller
-     * than the window, and inside one of those the page still rests anywhere.
+     * One swipe never skips a scene: the browser ends it at the next place of rest. Everything after the story is one
+     * more such place, taller than the window, and inside it the page rests anywhere. It has to be a single one: Safari
+     * 26 flies over the whole of a second one, or never gets to the last lines of the page.
      */
     @media (pointer: coarse) {
         :root:has(.story:not([data-still])) {
             scroll-snap-type: y mandatory;
         }
 
-        .sheet,
-        .closing {
+        body {
+            position: relative;
+        }
+
+        body::after {
+            content: '';
+            position: absolute;
+            inset: var(--story) auto 0 0;
+            width: 1px;
+            pointer-events: none;
             scroll-snap-align: start;
+        }
+
+        /* A swipe that would go past the end of the page stops there. Safari 26 threw it back to the start of that part. */
+        .closing::after {
+            content: '';
+            position: absolute;
+            inset: auto 0 0;
+            height: 1px;
+            scroll-snap-align: end;
         }
     }
 
@@ -156,7 +192,7 @@
 
     .story:not([data-still]) .scene {
         position: static;
-        padding-top: 25lvh;
+        padding-top: var(--rest);
     }
 
     .story:not([data-still]) .scene-hero {

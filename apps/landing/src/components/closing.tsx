@@ -1,6 +1,7 @@
 import { GitHubIcon } from '@/components/icons';
 import { PrintBox, YourLine } from '@/components/your-size';
 import { repoFile, site } from '@/lib/site';
+import { CLOSING_SCRIPT } from '@/lib/theme';
 
 const links = [
     { label: 'AGPL-3.0 licence', href: repoFile('LICENSE') },
@@ -52,5 +53,6 @@ export const Closing = () => (
                 </p>
             </div>
         </div>
+        <script dangerouslySetInnerHTML={{ __html: CLOSING_SCRIPT }} />
     </footer>
 );

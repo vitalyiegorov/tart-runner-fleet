@@ -31,3 +31,7 @@ export const flipLights = () => {
         /* Private windows may refuse storage; the switch still works for this page. */
     }
 };
+
+/** Runs at the end of the last section: while that can be seen, the page's own ground has its colour. */
+export const CLOSING_SCRIPT = `new IntersectionObserver(moves=>{
+document.documentElement.toggleAttribute('data-closing',moves.at(-1).isIntersecting)}).observe(document.currentScript.parentElement)`;
