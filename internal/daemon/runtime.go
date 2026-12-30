@@ -3206,7 +3206,7 @@ func (e engineTicker) applySessionYield(ctx context.Context, result app.TickResu
 	}
 	pressure := result.Host.Pressure
 	facts := sessionYieldFacts{At: result.At, AdmissionAllowed: pressure.AdmissionAllowed,
-		LiveInstances: live, BusyOperations: busy}
+		LiveInstances: live, BusyOperations: busy, InstancesUnread: result.InstancesUnread}
 	// The ladder decides before the yield controller reconciles, so an exclusion
 	// and the release it asks for land in the same tick.
 	if e.membership != nil {
