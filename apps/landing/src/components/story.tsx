@@ -20,6 +20,9 @@ const Still = ({ name }: { name: SceneName }) => (
     </div>
 );
 
+/** Where the page stands when it rests in a scene. A mark of its own, because a scene is taller than the window. */
+const Rest = () => <span className="scene-rest" />;
+
 interface SceneProps {
     name: SceneName;
     title: ReactNode;
@@ -29,6 +32,7 @@ interface SceneProps {
 
 const Scene = ({ name, title, still, children }: SceneProps) => (
     <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`} suppressHydrationWarning>
+        <Rest />
         <div className="scene-track">
             <div className="scene-hold">
                 <div className="scene-copy" data-copy>
@@ -45,6 +49,7 @@ const Scene = ({ name, title, still, children }: SceneProps) => (
 
 const Hero = () => (
     <section id="top" aria-labelledby="hero" data-scene="hero" data-now="" className="scene scene-hero" suppressHydrationWarning>
+        <Rest />
         <div className="scene-track">
             <div className="scene-hold">
                 <div className="scene-copy" data-copy>

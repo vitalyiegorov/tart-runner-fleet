@@ -132,8 +132,25 @@
         --gone: hidden;
     }
 
+    /* Only while a strong swipe is under way; see `lib/swipe.ts`. */
+    :root[data-swiped] {
+        scroll-snap-type: y mandatory;
+    }
+
     .story:not([data-still]) .scene {
         position: static;
+        padding-top: 25lvh;
+    }
+
+    .story:not([data-still]) .scene-hero {
+        padding-top: 0;
+    }
+
+    .story:not([data-still]) .scene-rest {
+        display: block;
+        height: 1px;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
     }
 
     .story:not([data-still]) .scene-track {
