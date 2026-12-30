@@ -117,66 +117,57 @@
 
 /*
  * The words stand still and trade places, like captions under one picture. The
- * browser holds all of them for the length of the story, and only their fading
- * follows the scroll. Moved against the scroll instead, they shake: Safari may do
- * that a frame late. Held for less, they enter from below, seen or not, and Safari
- * paints its lower bar in the colour of the first button or panel to pass it.
+ * browser holds all of them for the length of the story. Moved against the scroll
+ * instead, they shake: Safari may do that a frame late. Held for less, they enter
+ * from below, seen or not, and Safari paints its lower bar in the colour of the
+ * first button or panel to pass it.
+ *
+ * `lib/words.ts` says whose words are due. The fading runs on time: tied to the
+ * scroll, it rests half way where the reader stops, and Safari keeps old words on
+ * screen after a fast swipe.
  */
 @media (prefers-reduced-motion: no-preference) {
-    @supports (animation-timeline: view()) {
-        @keyframes word-in {
-            from {
-                opacity: 0;
-                pointer-events: none;
-                translate: 0 1rem;
-            }
-        }
+    /* Until the scripts can bring a scene back for a link that takes the focus, none of its links takes it. */
+    .story:not([data-ready]) {
+        --gone: hidden;
+    }
 
-        @keyframes word-out {
-            to {
-                visibility: var(--gone, visible);
-                opacity: 0;
-                pointer-events: none;
-                translate: 0 -1rem;
-            }
-        }
+    .story:not([data-still]) .scene {
+        position: static;
+    }
 
-        /* Until the scripts can bring a scene back for a link that takes the focus, none of its links takes it. */
-        .story:not([data-ready]) {
-            --gone: hidden;
-        }
+    .story:not([data-still]) .scene-track {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
 
-        .story:not([data-still]) .scene {
-            view-timeline: --scene block;
-            position: static;
-        }
+    /* A layer each: words that change in one place would otherwise leave parts of the old ones behind. */
+    .story:not([data-still]) .scene-copy {
+        visibility: var(--gone, visible);
+        opacity: 0;
+        translate: 0 1rem;
+        will-change: opacity;
+        transition:
+            opacity 120ms ease-in,
+            translate 0s 120ms,
+            visibility 0s 120ms;
+    }
 
-        .story:not([data-still]) .scene-track {
-            position: absolute;
-            inset: 0;
-            pointer-events: none;
-        }
+    /* The old words are gone before these arrive. */
+    .story:not([data-still]) .scene[data-now] .scene-copy {
+        visibility: visible;
+        opacity: 1;
+        translate: none;
+        pointer-events: auto;
+        transition:
+            opacity 320ms ease-out 120ms,
+            translate 420ms ease-out 120ms,
+            visibility 0s;
+    }
 
-        .story:not([data-still]) .scene-copy {
-            pointer-events: auto;
-            animation:
-                word-in 1ms linear both,
-                word-out 1ms linear forwards;
-            animation-timeline: --scene;
-            animation-range:
-                entry 48% entry 50%,
-                exit 46% exit 48%;
-        }
-
-        .story:not([data-still]) .scene-hero :is(.scene-copy, .still) {
-            animation: word-out 1ms linear forwards;
-            animation-timeline: --scene;
-            animation-range: exit 46% exit 48%;
-        }
-
-        .story:not([data-still]) .scene-queue .scene-copy {
-            animation-name: word-in, none;
-        }
+    .story:not([data-still]) .scene-hero:not([data-now]) .still {
+        opacity: 0;
     }
 }
 

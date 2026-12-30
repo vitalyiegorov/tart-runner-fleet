@@ -25,9 +25,8 @@ const revealFocus = (signal: AbortSignal) => {
     document.addEventListener(
         'focusin',
         ({ target }) => {
-            const copy = target instanceof Element && target.matches(':focus-visible') ? target.closest('.scene-copy') : null;
-            if (target !== left && copy !== null && getComputedStyle(copy).opacity !== '1') {
-                copy.closest('.scene')?.scrollIntoView({ behavior: 'instant' });
+            if (target !== left && target instanceof Element && target.matches(':focus-visible')) {
+                target.closest('.scene:not([data-now])')?.scrollIntoView({ behavior: 'instant' });
             }
         },
         { signal }

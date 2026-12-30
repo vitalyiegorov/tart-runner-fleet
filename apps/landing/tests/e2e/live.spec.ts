@@ -31,6 +31,49 @@ test('every scene can be read and reached while the picture is live', async ({ p
     await expect(page.locator('#label .scene-copy')).toHaveCSS('opacity', '1');
 });
 
+/* Rests on either side of the place where the words change, in parts of the window. */
+const AROUND_A_CHANGE = [-0.05, -0.03, -0.01, 0.01];
+
+test('at every resting place exactly one scene can be read, on the way down and back', async ({ page }) => {
+    /* This is about the words, and drawing every picture without a GPU takes longer than the test may. */
+    await page.addInitScript(() => {
+        WebGL2RenderingContext.prototype.drawElementsInstanced = () => {};
+    });
+    await openLive(page);
+    const wrong = await page.evaluate(async around => {
+        const scenes = [...document.querySelectorAll('.scene')];
+        const copies = scenes.map(scene => scene.querySelector('.scene-copy') ?? scene);
+        const changes = scenes.slice(1).map(scene => scene.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2);
+        const places = changes.flatMap(change => around.map(part => change + part * window.innerHeight));
+        const frame = () =>
+            new Promise(resolve => {
+                requestAnimationFrame(resolve);
+            });
+        const isChanging = () => document.getAnimations().some(change => change instanceof CSSTransition);
+        const found: string[] = [];
+        for (const top of [...places, ...places.toReversed()]) {
+            window.scrollTo({ top, behavior: 'instant' });
+            await frame();
+            await frame();
+            await frame();
+            const read = () => copies.map(copy => Number(getComputedStyle(copy).opacity));
+            /* What has started ends by itself, without another scroll, and never shows two at a time. */
+            while (isChanging()) {
+                if (read().filter(opacity => opacity > 0).length > 1) {
+                    found.push(`${Math.round(top)}, changing: ${read().join(' ')}`);
+                }
+                await frame();
+            }
+            const now = changes.filter(change => change <= window.scrollY).length;
+            if (read().some((opacity, index) => opacity !== (index === now ? 1 : 0))) {
+                found.push(`${Math.round(top)}, at rest: ${read().join(' ')}`);
+            }
+        }
+        return found;
+    }, AROUND_A_CHANGE);
+    expect(wrong).toEqual([]);
+});
+
 test('stands where it will stay before the live picture arrives', async ({ page }) => {
     await page.addInitScript({ content: HIDE_RENDERER });
     const scripts = Promise.withResolvers<void>();
@@ -263,16 +306,19 @@ test('a paused picture still follows the controls', async ({ page }) => {
 });
 
 test.describe('the words are held by the browser, not moved against the scroll', () => {
-    test('nothing but their fading follows the scroll', async ({ page }) => {
+    /* Since 26.4 Safari fades what follows the scroll in another process, which can keep an old value for good. */
+    test('nothing about them follows the scroll', async ({ page }) => {
         await openLive(page);
-        const moved = await page.evaluate(() =>
-            document
-                .getAnimations()
-                .filter(({ timeline }) => timeline instanceof ViewTimeline)
-                .flatMap(({ effect }) => (effect instanceof KeyframeEffect ? effect.getKeyframes() : []))
-                .filter(frame => 'transform' in frame)
-        );
-        expect(moved).toEqual([]);
+        const following = await page
+            .locator('.story')
+            .evaluate(story =>
+                story
+                    .getAnimations({ subtree: true })
+                    .flatMap(({ timeline, effect }) =>
+                        timeline instanceof ViewTimeline && effect instanceof KeyframeEffect ? [effect.target?.className] : []
+                    )
+            );
+        expect(following).toEqual([]);
     });
 
     test('nothing clips what is held, or Safari would hold it a frame late', async ({ page }) => {

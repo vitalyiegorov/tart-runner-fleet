@@ -8,6 +8,7 @@ import { StoryStage } from '@/components/story-stage';
 import { YourSize } from '@/components/your-size';
 import { site } from '@/lib/site';
 import { WAIT_SCRIPT } from '@/lib/wait';
+import { WORDS_SCRIPT } from '@/lib/words';
 
 const steps = ['plan', 'clone', 'boot', 'register', 'assign', 'drain', 'deregister', 'stop', 'delete'];
 
@@ -27,7 +28,7 @@ interface SceneProps {
 }
 
 const Scene = ({ name, title, still, children }: SceneProps) => (
-    <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`}>
+    <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`} suppressHydrationWarning>
         <div className="scene-track">
             <div className="scene-hold">
                 <div className="scene-copy" data-copy>
@@ -43,7 +44,7 @@ const Scene = ({ name, title, still, children }: SceneProps) => (
 );
 
 const Hero = () => (
-    <section id="top" aria-labelledby="hero" data-scene="hero" className="scene scene-hero">
+    <section id="top" aria-labelledby="hero" data-scene="hero" data-now="" className="scene scene-hero" suppressHydrationWarning>
         <div className="scene-track">
             <div className="scene-hold">
                 <div className="scene-copy" data-copy>
@@ -113,5 +114,6 @@ export const Story = () => (
         <Scene name="queue" title="Now you run it." still={<QueuePlan />}>
             <QueueDemo />
         </Scene>
+        <script dangerouslySetInnerHTML={{ __html: WORDS_SCRIPT }} />
     </div>
 );
