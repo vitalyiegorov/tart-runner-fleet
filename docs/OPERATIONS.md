@@ -2432,34 +2432,40 @@ podman build --build-arg BASE="$BASE" \
 ### Browser tests on the graphics chip
 
 [ADR 0116](adr/0116-browser-tests-draw-on-the-nodes-graphics-chip.md) gives the node's graphics chip
-to one runner profile. A node needs four things, in this order:
+to one runner profile. Every node that serves the label needs all four things below, in this order. A node
+with the scale set but without the grant would run the jobs on the CPU.
 
 1. **Access.** The container's user has no groups of the host, so everyone must be able to open the
-   render node. `ls -l /dev/dri/renderD128` shows `crw-rw-rw-` on Arch Linux. On Ubuntu, add a rule once:
+   render node. `ls -l /dev/dri/renderD128` shows `crw-rw-rw-` on Arch Linux. On Ubuntu, add a rule once. It lets
+   every account of the machine compute and draw with the chip, but not reach the screen:
 
    ```sh
-   echo 'SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
+   echo 'SUBSYSTEM=="drm", KERNEL=="renderD128", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
    sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
    ```
 
 2. **The driver.** `Containerfile.runner` installs it. `scripts/check-runner-image.sh` fails on an image without it.
-   To see the chip from inside a container:
+   From inside a container the chip must appear by its name, `AMD Radeon ... (RADV ...)`; `llvmpipe` alone is the CPU:
 
    ```sh
    podman run --rm --device /dev/dri/renderD128 --user root "$IMAGE" \
      sh -c 'apt-get update -qq && apt-get install -y -qq vulkan-tools >/dev/null && runuser -u runner -- vulkaninfo --summary' | grep deviceName
    ```
 
-3. **The profile and its grant**, in the file that the daemon's `--config=` names:
+3. **The profile and its grant**, once the node runs a release that knows `gpuProfiles`. An older one refuses the
+   key, so put it in a copy of the active configuration and activate that with
+   `fleet update apply-latest --config`, which goes back to the old file by itself if the node does not get ready:
 
    ```json
    "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": 6144, "diskGb": 50}],
    "executor": {"gpuProfiles": ["linux-gpu"]}
    ```
 
-4. **A scale set** with this profile, only in the scope of the repository whose jobs need it.
+4. **A scale set** with this profile, only in the scope of the repository whose jobs need it. Its workflows also
+   reach it by the label of its shape, here `trf-linux-amd64-4x6`.
 
-A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`.
+A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`. To take the chip away again, or before a rollback
+to a release without `gpuProfiles`, remove the scale set, the profile and the grant together.
 
 ### Byte counters (ADR 0080)
 

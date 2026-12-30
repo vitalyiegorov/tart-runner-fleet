@@ -75,7 +75,7 @@ fi
 # /dev/kvm is the Android profile's device grant (ADR 0034). It exists on the
 # container node and does not exist in a nested CI guest, so the KVM assertions
 # are enabled by its presence rather than assumed.
-if [ -c /dev/kvm ] && podman run --rm --device /dev/kvm "$image" test -c /dev/kvm >/dev/null 2>&1; then
+if [ -c /dev/kvm ] && podman run --rm --device /dev/kvm "$image" sh -c 'exec 3<>/dev/kvm' >/dev/null 2>&1; then
   printf 'kvm:    /dev/kvm is grantable\n'
   TRF_PODMAN_KVM=1
   export TRF_PODMAN_KVM
@@ -84,7 +84,7 @@ else
 fi
 
 # The graphics chip of the browser profile (ADR 0116), on the same terms.
-if [ -c /dev/dri/renderD128 ] && podman run --rm --device /dev/dri/renderD128 "$image" test -c /dev/dri/renderD128 >/dev/null 2>&1; then
+if [ -c /dev/dri/renderD128 ] && podman run --rm --device /dev/dri/renderD128 "$image" sh -c 'exec 3<>/dev/dri/renderD128' >/dev/null 2>&1; then
   printf 'gpu:    /dev/dri/renderD128 is grantable\n'
   TRF_PODMAN_GPU=1
   export TRF_PODMAN_GPU

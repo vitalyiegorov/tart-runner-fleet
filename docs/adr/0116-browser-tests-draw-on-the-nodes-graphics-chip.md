@@ -28,26 +28,30 @@ executor port.
   need it ask for, not to `4x8`. The render node cannot reach a screen, but it opens the
   kernel's graphics driver to whatever runs in the job. The profile's shape must differ from
   every other profile's, because the canonical label is derived from the shape (ADR 0032),
-  and its `label` says what it is for: `trf-linux-amd64-gpu`.
+  and its `label` says what it is for: `trf-linux-amd64-gpu`. A label only routes: every workflow of a
+  repository with this scale set can ask for it, so only that repository's scope has the set.
 - **The scheduler learns nothing.** CPU and memory stay the only budget. Browsers on the chip
-  still spend most of their time on the CPU, and the profile's `maxCapacity` caps how
-  many share the chip.
+  still spend most of their time on the CPU. How many share the chip follows from the node's CPU
+  and memory and the repository's `maxActive`; there is no separate cap.
 - **The image carries the driver** (`mesa-vulkan-drivers`). Without the device it does nothing.
 - **A grant is for exactly one profile.** Until now a grant matched the beginning of the instance
   name, so a grant to `linux-4x8` also reached a profile called `linux-4x8-web`. No node has
-  such a pair. The whole profile name must match now, for both devices.
+  such a pair. The whole profile name must match now, for both devices, and two profile IDs may not
+  differ only in case, because instance names are lower case.
 
 ## Consequences
 
-- A node whose render node is missing fails to create the container: the job waits for another node,
-  and nothing falls back to the CPU unseen.
+- A node whose render node is missing fails to create the container, and the job waits for another node.
+- **Every node that serves the label must have the grant.** Without it the profile is still valid, and
+  its jobs, also those it takes over from another node (ADR 0115), draw on the CPU.
 - A node must let the container's user open the device. Arch Linux does by default. Ubuntu needs
   one udev rule (`docs/OPERATIONS.md`, "Browser tests on the graphics chip").
-- An older release refuses the new key. Remove it before rolling back past this change.
+- An older release refuses the new key. Before rolling back past this change, remove the scale set, the
+  profile and the grant together.
 - The policy document lists `gpuProfiles` only on a node that has some, so other nodes' digests stay as they are.
 
 ## Not built
 
-- **A graphics budget in the scheduler.** One profile with a cap on its count is enough for one project.
+- **A graphics budget in the scheduler.** The node's CPU runs out first, and one project uses the chip.
 - **The device path as a setting.** Both nodes have one chip. A node with two needs it.
-- **A health check for the device.** A job that asks for the chip and cannot use it fails by itself.
+- **A health check for the device.** The game's tests fail without a usable adapter, and the rollout checks it once per node.

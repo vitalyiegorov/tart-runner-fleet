@@ -306,12 +306,9 @@ func deviceGrant(t *testing.T, enabled, granted, device string) {
 	removeLeftovers(t, granted, liveInstance)
 	t.Cleanup(func() { removeLeftovers(t, granted, liveInstance) })
 
-	for _, testCase := range []struct {
-		instance string
-		want     bool
-	}{
-		{instance: granted, want: true},
-		{instance: liveInstance, want: false},
+	for _, testCase := range []struct{ instance, want string }{
+		{instance: granted, want: `test -c "$1" && exec 3<>"$1"`},
+		{instance: liveInstance, want: `test ! -e "$1"`},
 	} {
 		ownership := liveOwnership(testCase.instance)
 		if err := adapter.Create(ctx, executor.InstanceSpec{Name: testCase.instance, Image: liveImage(),
@@ -321,9 +318,8 @@ func deviceGrant(t *testing.T, enabled, granted, device string) {
 		if err := adapter.Start(ctx, testCase.instance, ownership); err != nil {
 			t.Fatalf("Start %s: %v", testCase.instance, err)
 		}
-		err := exec.CommandContext(ctx, "podman", "exec", testCase.instance, "test", "-r", device, "-a", "-w", device).Run()
-		if (err == nil) != testCase.want {
-			t.Errorf("%s: %s usable = %v, want %v (err=%v)", testCase.instance, device, err == nil, testCase.want, err)
+		if output, err := exec.CommandContext(ctx, "podman", "exec", testCase.instance, "sh", "-c", testCase.want, "sh", device).CombinedOutput(); err != nil {
+			t.Errorf("%s: %s: %v: %s", testCase.instance, testCase.want, err, output)
 		}
 	}
 }

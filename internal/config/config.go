@@ -1502,10 +1502,10 @@ func (c Config) Validate() error {
 		if p.Resources.CPU > c.Linux.Capacity.CPU || p.Resources.MemoryMiB > c.Linux.Capacity.MemoryMiB {
 			return fmt.Errorf("profile %s exceeds capacity", p.ID)
 		}
-		if _, ok := seenProfiles[p.ID]; ok {
+		if _, ok := seenProfiles[folded(p.ID)]; ok {
 			return fmt.Errorf("duplicate profile %s", p.ID)
 		}
-		seenProfiles[p.ID] = struct{}{}
+		seenProfiles[folded(p.ID)] = struct{}{}
 	}
 	seenTargets := map[string]struct{}{}
 	for _, target := range c.Targets {
