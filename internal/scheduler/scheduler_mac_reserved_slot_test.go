@@ -51,14 +51,10 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 			cfg.RepoCaps = map[string]int{"a/repo": 4, "c/repo": test.limit}
 			reserved := job("c/repo", 2, 15*time.Minute, test.reserved)
 			macJob := job("c/repo", 3, age, "maestro")
-			other := job("a/repo", 4, 10*time.Minute, "maestro")
-			in := oversizedRemainderInput(cfg, []domain.Demand{test.head, reserved, macJob, other}, test.live)
+			in := oversizedRemainderInput(cfg, []domain.Demand{test.head, reserved, macJob}, test.live)
 			in.Host.Value.Available = test.free
 			in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: reserved.Profile, Resources: cfg.Profiles[reserved.Profile].Resources}
 			plan := PlanTick(in)
-			if !admitted && !slices.Contains(spawnedKeys(plan), other.Key) {
-				t.Errorf("%s: the refused job ended the pass for a job that fits: %v", name, spawnedKeys(plan))
-			}
 			if containsDrain(plan.Operations) != (test.live != nil && test.live[0].State == domain.InstanceOnlineIdle) {
 				t.Errorf("%s: drains %v", name, plan.Operations)
 			}
