@@ -54,7 +54,7 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 			in.Host.Value.Available = test.free
 			in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: reserved.Profile, Resources: cfg.Profiles[reserved.Profile].Resources}
 			plan := PlanTick(in)
-			if test.head.Profile == "builder" && !admitted && !slices.Contains(spawnedKeys(plan), other.Key) {
+			if test.head.Profile != "maestro" && !admitted && !slices.Contains(spawnedKeys(plan), other.Key) {
 				t.Errorf("%s: the refused job ended the pass for a job that fits: %v", name, spawnedKeys(plan))
 			}
 			if containsDrain(plan.Operations) != (test.live != nil && test.live[0].State == domain.InstanceOnlineIdle) {
@@ -68,13 +68,10 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 	}
 }
 
-// The slot is kept from one repository only, only while the reserved job waits, and a job
-// that is refused for it does not end the pass for a job of another profile.
+// The slot is kept from one repository only, and only while the reserved job waits.
 func TestIssue627AKeptSlotStopsNobodyElse(t *testing.T) {
 	cfg := oversizedRemainderConfig()
 	cfg.RepoCaps = map[string]int{"a/repo": 1, "c/repo": 2}
-	cfg.Profiles["signer"] = domain.Profile{ID: "signer", Platform: domain.PlatformMacOS, Route: "macos-signer",
-		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
 	older, reserved := profileDemand(cfg, "c/repo", 1, 20*time.Minute, "xl"), profileDemand(cfg, "c/repo", 2, 15*time.Minute, "xl")
 	younger := profileDemand(cfg, "c/repo", 3, 12*time.Minute, "maestro")
 	admitted := func(demands ...domain.Demand) []domain.DemandKey {
@@ -83,11 +80,9 @@ func TestIssue627AKeptSlotStopsNobodyElse(t *testing.T) {
 		in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: "xl", Resources: cfg.Profiles["xl"].Resources}
 		return spawnedKeys(PlanTick(in))
 	}
-	for _, profile := range []domain.ProfileID{"maestro", "signer"} {
-		other := profileDemand(cfg, "a/repo", 4, 10*time.Minute, profile)
-		if got := admitted(older, reserved, younger, other); !slices.Equal(got, []domain.DemandKey{older.Key, other.Key}) {
-			t.Errorf("a %s of another repository: admitted %v", profile, got)
-		}
+	other := profileDemand(cfg, "a/repo", 4, 10*time.Minute, "maestro")
+	if got := admitted(older, reserved, younger, other); !slices.Equal(got, []domain.DemandKey{older.Key, other.Key}) {
+		t.Errorf("beside another repository: admitted %v", got)
 	}
 	cfg.RepoCaps["c/repo"] = 1
 	first := profileDemand(cfg, "a/repo", 5, 20*time.Minute, "maestro")

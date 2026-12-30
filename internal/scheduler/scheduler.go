@@ -2356,7 +2356,8 @@ func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
 // can start: one that waits for a slot must not end the pass for a job that fits, and no
 // drain frees its slot.
 func belowRepositoryCap(in Input, plan Plan, demands []domain.Demand) []domain.Demand {
-	counts, keepsSlot := activeRepoCounts(in.Instances.Value), reservedSlot(in, plan)
+	counts := activeRepoCounts(appendPlannedSpawns(in.Instances.Value, in.Config, plan.Operations))
+	keepsSlot := reservedSlot(in, plan)
 	return slices.DeleteFunc(slices.Clone(demands), func(demand domain.Demand) bool {
 		return counts[demand.Key.Repo]+keepsSlot(demand) >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo)
 	})
@@ -2413,8 +2414,9 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 	}
 	// Every veto of appendMacSpawns applies before the profile is chosen: a job that has to
 	// wait must not end the pass for one of another profile that can start.
-	macos = besideAgedForeignHead(augmented, belowRepositoryCap(augmented, plan, macos),
-		foreignQueue(augmented, plan, domain.PlatformLinux))
+	sub := Plan{Status: PlanReady, Next: plan.Next}
+	macos = besideAgedForeignHead(augmented, belowRepositoryCap(augmented, sub, macos),
+		foreignQueue(augmented, sub, domain.PlatformLinux))
 	target, admissible := remainderMacProfile(augmented, macos)
 	if !admissible {
 		return plan
@@ -2424,7 +2426,7 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 		return plan
 	}
 	savedCursor := plan.Next.DRRCursor
-	sub := appendMacSpawns(augmented, Plan{Status: PlanReady, Next: plan.Next}, profileDemands, nil)
+	sub = appendMacSpawns(augmented, sub, profileDemands, nil)
 	plan.Operations = append(plan.Operations, sub.Operations...)
 	plan.Next.DRRCursor = savedCursor
 	return plan
