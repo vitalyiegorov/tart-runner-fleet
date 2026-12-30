@@ -16,6 +16,25 @@ interface Place {
 }
 
 /**
+ * What to do about a page that will glide on by `glide` pixels, in a window of this height with the places of rest at
+ * `tops`. Down is positive, and the window's own top is 0.
+ */
+export const judgeGlide = (glide: number, tops: readonly number[], height: number): 'catch' | 'leave' | 'let go' => {
+    const reach = Math.abs(glide);
+    if (reach < height * LEAST_GLIDE) {
+        return 'leave';
+    }
+    const ways = tops.map(top => top * Math.sign(glide));
+    const next = Math.min(...ways.filter(way => way > 1));
+    const behind = Math.max(...ways.filter(way => way <= 1));
+    if (next === Infinity) {
+        return 'let go';
+    }
+    const middle = behind === -Infinity ? next : (next + behind) / 2;
+    return reach > middle && next > height * NEAR ? 'catch' : 'leave';
+};
+
+/**
  * One swipe on a trackpad is one scene. While the page moves so fast that it would glide more than half way to the next
  * place of rest, or past it, the browser's own snapping is on, and it ends there: ended short of it, the next swipe
  * would seem to do nothing. At any other time it is off: it would pull the page back after every notch of a mouse
@@ -51,18 +70,12 @@ export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
             return;
         }
         const glide = ((now.top - from.top) / span) * GLIDE;
-        const ways = rests.map(rest => rest.getBoundingClientRect().top * Math.sign(glide));
-        const next = Math.min(...ways.filter(way => way > 1));
-        const behind = Math.max(...ways.filter(way => way <= 1));
-        const middle = behind === -Infinity ? next : (next + behind) / 2;
-        const reach = Math.abs(glide);
-        if (reach < window.innerHeight * LEAST_GLIDE) {
-            return;
-        }
-        if (next === Infinity) {
-            release();
-        } else if (reach > middle && next > window.innerHeight * NEAR) {
+        const tops = rests.map(rest => rest.getBoundingClientRect().top);
+        const verdict = judgeGlide(glide, tops, window.innerHeight);
+        if (verdict === 'catch') {
             dataset.swiped = '';
+        } else if (verdict === 'let go') {
+            release();
         }
     };
     window.addEventListener('wheel', push, { passive: true, signal });

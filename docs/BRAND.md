@@ -113,6 +113,10 @@ The picture has to stay true to the scheduler:
 - A job that does not fit is drawn in amber with its name on the part that sticks
   out; one that fits is a pale footprint inside the free room. Those two marks and
   the lost signal are the only warnings on the page.
+- The words of one scene can be read at every place the page may rest. The scroll
+  only says whose turn it is; the change itself runs on time and ends by itself.
+- One swipe is one scene. Scrolling stays the browser's own, a mouse wheel is
+  never pulled back, and the page below the story rests anywhere.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
 - The printed scenes in `apps/landing/public/stills` and the ground of the social

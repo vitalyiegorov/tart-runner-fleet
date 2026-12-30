@@ -1,19 +1,9 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+import { HIDE_RENDERER, openLive } from './live-page';
+
 import type { Page } from '@playwright/test';
-
-const HIDE_RENDERER = `const { getExtension } = WebGL2RenderingContext.prototype;
-WebGL2RenderingContext.prototype.getExtension = function (name) {
-    return name === 'WEBGL_debug_renderer_info' ? null : getExtension.call(this, name);
-};`;
-
-/** The page declines a software renderer. Here it is the only one there is, so it keeps quiet about itself. */
-const openLive = async (page: Page, hash = '') => {
-    await page.addInitScript({ content: HIDE_RENDERER });
-    await page.goto(`/${hash}`);
-    await expect(page.locator('.story[data-live]')).toHaveCount(1);
-};
 
 const topOf = (page: Page, selector: string) => page.locator(selector).evaluate(element => Math.round(element.getBoundingClientRect().top));
 
@@ -29,110 +19,6 @@ test('every scene can be read and reached while the picture is live', async ({ p
     await page.keyboard.press('Tab');
     await expect(page.locator('#label button:focus')).toBeInViewport();
     await expect(page.locator('#label .scene-copy')).toHaveCSS('opacity', '1');
-});
-
-/* Rests on either side of the place where the words change, in parts of the window. */
-const AROUND_A_CHANGE = [-0.05, -0.03, -0.01, 0.01];
-
-test('at every resting place exactly one scene can be read, on the way down and back', async ({ page }) => {
-    /* This is about the words, and drawing every picture without a GPU takes longer than the test may. */
-    await page.addInitScript(() => {
-        WebGL2RenderingContext.prototype.drawElementsInstanced = () => {};
-    });
-    await openLive(page);
-    const wrong = await page.evaluate(async around => {
-        const scenes = [...document.querySelectorAll('.scene')];
-        const copies = scenes.map(scene => scene.querySelector('.scene-copy') ?? scene);
-        const changes = scenes.slice(1).map(scene => scene.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2);
-        const places = changes.flatMap(change => around.map(part => change + part * window.innerHeight));
-        const frame = () =>
-            new Promise(resolve => {
-                requestAnimationFrame(resolve);
-            });
-        const isChanging = () => document.getAnimations().some(change => change instanceof CSSTransition);
-        const found: string[] = [];
-        for (const top of [...places, ...places.toReversed()]) {
-            window.scrollTo({ top, behavior: 'instant' });
-            await frame();
-            await frame();
-            await frame();
-            const read = () => copies.map(copy => Number(getComputedStyle(copy).opacity));
-            /* What has started ends by itself, without another scroll, and never shows two at a time. */
-            while (isChanging()) {
-                if (read().filter(opacity => opacity > 0).length > 1) {
-                    found.push(`${Math.round(top)}, changing: ${read().join(' ')}`);
-                }
-                await frame();
-            }
-            const now = changes.filter(change => change <= window.scrollY).length;
-            if (read().some((opacity, index) => opacity !== (index === now ? 1 : 0))) {
-                found.push(`${Math.round(top)}, at rest: ${read().join(' ')}`);
-            }
-        }
-        return found;
-    }, AROUND_A_CHANGE);
-    expect(wrong).toEqual([]);
-});
-
-test.describe('with a finger', () => {
-    test.use({ hasTouch: true, isMobile: true });
-
-    test('a swipe ends at the next scene, and the page after the story rests anywhere', async ({ page }) => {
-        /* Nine swipes, and each has to run out. */
-        test.slow();
-        await page.addInitScript(() => {
-            WebGL2RenderingContext.prototype.drawElementsInstanced = () => {};
-        });
-        await openLive(page);
-        const finger = await page.context().newCDPSession(page);
-        /** A quick push of the page by `distance`; returns where it comes to rest. */
-        const swipe = async (distance: number) => {
-            const ended = page.evaluate(
-                () =>
-                    new Promise<number>(resolve => {
-                        const end = () => {
-                            resolve(Math.round(window.scrollY));
-                        };
-                        document.addEventListener('scrollend', end, { once: true });
-                    })
-            );
-            const start = Date.now() / 1000;
-            const from = distance > 0 ? 600 : 100;
-            /* Says itself when it happened: a busy machine would make a slow push of it. */
-            const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step: number) =>
-                finger.send('Input.dispatchTouchEvent', {
-                    type,
-                    touchPoints: type === 'touchEnd' ? [] : [{ x: 100, y: from - (distance * step) / 6 }],
-                    timestamp: start + step * 0.016
-                });
-            await touch('touchStart', 0);
-            for (const step of [1, 2, 3, 4, 5, 6]) {
-                await touch('touchMove', step);
-            }
-            await touch('touchEnd', 6);
-            return ended;
-        };
-        const tops = (marks: string) =>
-            page
-                .locator(marks)
-                .evaluateAll(all => all.map(mark => Math.round(mark.getBoundingClientRect().top + window.scrollY)));
-        const [, ...rests] = await tops('.scene-rest');
-        const [sheet = 0] = await tops('.sheet');
-
-        const down: number[] = [];
-        for (const _ of rests) {
-            down.push(await swipe(450));
-        }
-        expect(down).toEqual(rests);
-
-        const inside = await swipe(450);
-        expect(inside).toBeGreaterThanOrEqual(sheet);
-        expect(await swipe(200)).toBeGreaterThan(inside + 100);
-        await page.evaluate(top => {
-            window.scrollTo({ top, behavior: 'instant' });
-        }, sheet);
-        expect(await swipe(-450)).toBe(rests.at(-1));
-    });
 });
 
 test('stands where it will stay before the live picture arrives', async ({ page }) => {

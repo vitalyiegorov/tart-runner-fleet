@@ -1,0 +1,128 @@
+import { expect, test } from '@playwright/test';
+
+import { inTurn, openLiveUndrawn } from './live-page';
+
+import type { Page } from '@playwright/test';
+
+test.use({ viewport: { width: 480, height: 640 }, deviceScaleFactor: 1 });
+
+/* Rests on either side of the place where the words change, in parts of the window. */
+const AROUND_A_CHANGE = [-0.05, -0.03, -0.01, 0.01];
+
+/** Stops at `top` and says what is wrong there: two texts at once on the way, or not exactly one in the end. */
+const restAt = (page: Page, top: number) =>
+    page.evaluate(
+        place =>
+            new Promise<string[]>(resolve => {
+                const scenes = [...document.querySelectorAll('.scene')];
+                const copies = scenes.map(scene => scene.querySelector('.scene-copy') ?? scene);
+                const found: string[] = [];
+                let frames = 0;
+                const look = () => {
+                    const read = copies.map(copy => Number(getComputedStyle(copy).opacity));
+                    frames += 1;
+                    /* What has started ends by itself, without another scroll. */
+                    if (frames <= 3 || document.getAnimations().some(change => change instanceof CSSTransition)) {
+                        if (frames > 3 && read.filter(opacity => opacity > 0).length > 1) {
+                            found.push(`${place}, changing: ${read.join(' ')}`);
+                        }
+                        requestAnimationFrame(look);
+                        return;
+                    }
+                    const now = scenes.findLastIndex(scene => scene.getBoundingClientRect().top <= window.innerHeight / 2);
+                    if (read.some((opacity, index) => opacity !== (index === now ? 1 : 0))) {
+                        found.push(`${place}, at rest: ${read.join(' ')}`);
+                    }
+                    resolve(found);
+                };
+                window.scrollTo({ top: place, behavior: 'instant' });
+                requestAnimationFrame(look);
+            }),
+        top
+    );
+
+/** Where the page comes to rest after `act`. */
+const restAfter = async (page: Page, act: () => Promise<unknown>) => {
+    /* The page listens before anything happens to it. */
+    const next = await page.evaluateHandle(() => ({
+        rest: new Promise<number>(resolve => {
+            const end = () => {
+                resolve(Math.round(window.scrollY));
+            };
+            document.addEventListener('scrollend', end, { once: true });
+        })
+    }));
+    await act();
+    return next.evaluate(({ rest }) => rest);
+};
+
+/** A quick push of the page by `distance`; returns where it comes to rest. */
+const swipe = async (page: Page, distance: number) => {
+    const finger = await page.context().newCDPSession(page);
+    const from = distance > 0 ? 600 : 100;
+    return restAfter(page, async () => {
+        /* Says itself when it happened: a busy machine would make a slow push of it. */
+        const start = Date.now() / 1000;
+        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step: number) =>
+            finger.send('Input.dispatchTouchEvent', {
+                type,
+                touchPoints: type === 'touchEnd' ? [] : [{ x: 100, y: from - (distance * step) / 6 }],
+                timestamp: start + step * 0.016
+            });
+        await touch('touchStart', 0);
+        await inTurn([1, 2, 3, 4, 5, 6], step => touch('touchMove', step));
+        await touch('touchEnd', 6);
+    });
+};
+
+const topsOf = (page: Page, marks: string) =>
+    page.locator(marks).evaluateAll(all => all.map(mark => Math.round(mark.getBoundingClientRect().top + window.scrollY)));
+
+test('at every resting place exactly one scene can be read, on the way down and back', async ({ page }) => {
+    /* Fifty places, and the words change at half of them. */
+    test.slow();
+    await openLiveUndrawn(page);
+    const [, ...scenes] = await topsOf(page, '.scene');
+    const places = scenes.flatMap(top => AROUND_A_CHANGE.map(part => Math.round(top + (part - 0.5) * 640)));
+    const wrong = await inTurn([...places, ...places.toReversed()], place => restAt(page, place));
+    expect(wrong.flat()).toEqual([]);
+});
+
+test.describe('with a finger', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test('a swipe ends at a scene, and the page after the story rests anywhere', async ({ page }) => {
+        /* Each swipe has to run out. */
+        test.slow();
+        await openLiveUndrawn(page);
+        const [, ...rests] = await topsOf(page, '.scene-rest');
+        const [sheet = 0] = await topsOf(page, '.sheet');
+        const goTo = (place: number) =>
+            restAfter(page, () =>
+                page.evaluate(top => {
+                    window.scrollTo({ top, behavior: 'instant' });
+                }, place)
+            );
+        /* Not always the next one: a very busy Chromium may pass it. Safari does not. */
+        expect(rests).toContain(await swipe(page, 450));
+
+        await goTo(sheet);
+        const inside = await swipe(page, 200);
+        expect(inside).toBeGreaterThan(sheet + 100);
+        expect(await swipe(page, 200)).toBeGreaterThan(inside + 100);
+
+        await goTo(sheet);
+        expect(rests).toContain(await swipe(page, -450));
+    });
+});
+
+test.describe('with a wheel', () => {
+    test.use({ hasTouch: false, isMobile: false });
+
+    test('one notch is never pulled back', async ({ page }) => {
+        await openLiveUndrawn(page);
+        await page.mouse.move(240, 300);
+        const notch = (distance: number) => restAfter(page, () => page.mouse.wheel(0, distance));
+        expect(await inTurn([100, 100, 100, -100], notch)).toEqual([100, 200, 300, 200]);
+    });
+});
