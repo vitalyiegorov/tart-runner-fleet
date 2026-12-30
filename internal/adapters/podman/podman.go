@@ -33,13 +33,14 @@
 // default) that does nothing until the bootstrap helper is executed inside it.
 // That is why the runner never starts from the image entrypoint.
 //
-// `/dev/kvm` is granted to named profiles only. `executor.InstanceSpec` carries
+// A device, `/dev/kvm` or the graphics chip, is granted to named profiles only. `executor.InstanceSpec` carries
 // no profile — `tests/contract/executor_port_test.go` pins its field set, and a
 // field there is a field every backend must answer for — so the grant is derived
 // from the instance-name prefix `trf-<profile>-` minted by
 // `reconcile.Controller`, which is exactly how the Tart adapter already
-// recognises a macOS guest. ADR 0034 and docs/MULTI_NODE_PLAN.md give the device
-// to the Android emulator profile and to nothing else.
+// recognises a macOS guest. ADR 0034 and docs/MULTI_NODE_PLAN.md give `/dev/kvm`
+// to the Android emulator profile and to nothing else; ADR 0116 gives the graphics
+// chip to browser tests.
 package podman
 
 import (
@@ -48,6 +49,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -296,6 +298,8 @@ type Adapter struct {
 	// emulator profile and to no other, so this is a list of names and never a
 	// boolean.
 	KVMInstancePrefixes []string
+	// GPUInstancePrefixes are the same for the graphics device (ADR 0116).
+	GPUInstancePrefixes []string
 	// EmulatorSlotsDir is mounted only into profiles granted KVM.
 	EmulatorSlotsDir string
 	// VectorViewDir is where the narrowed `/proc/cpuinfo` and `/proc/stat` a
@@ -570,7 +574,7 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 	for _, label := range ownershipLabels(spec.Ownership) {
 		args = append(args, "--label", label)
 	}
-	if a.grantsKVM(spec.Name) {
+	if grants(a.KVMInstancePrefixes, spec.Name) {
 		// ADR 0034: the Android emulator profile is the one workload that needs
 		// hardware acceleration, and it gets a device grant rather than a
 		// privileged container.
@@ -578,6 +582,9 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 		if a.EmulatorSlotsDir != "" {
 			args = append(args, "--mount", "type=bind,src="+a.EmulatorSlotsDir+",dst=/var/lib/mobile-ci/emulator-slots")
 		}
+	}
+	if grants(a.GPUInstancePrefixes, spec.Name) {
+		args = append(args, "--device", gpuDevice)
 	}
 	args = append(args, spec.Image)
 	return append(args, a.holdCommand()...)
@@ -667,17 +674,16 @@ func ownershipLabels(ownership operations.Ownership) []string {
 	}
 }
 
-// grantsKVM reports whether this instance's profile is one ADR 0034 grants
-// /dev/kvm. The profile is read from the `trf-<profile>-` prefix
-// reconcile.Controller mints, which is the same inference the Tart adapter makes
-// to recognise a macOS guest.
-func (a *Adapter) grantsKVM(name string) bool {
-	for _, prefix := range a.KVMInstancePrefixes {
-		if prefix != "" && strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
+// gpuDevice is the render node of the host's first graphics chip: it computes and
+// draws, and cannot reach a screen. A machine with two chips gives the first one.
+const gpuDevice = "/dev/dri/renderD128"
+
+// grants reports whether this instance's profile is one of those granted a
+// device. The profile is read from the `trf-<profile>-<id>` name
+// reconcile.Controller mints, up to and including the last dash: a profile whose
+// name merely extends that of a granted one gets nothing.
+func grants(prefixes []string, name string) bool {
+	return slices.Contains(prefixes, name[:strings.LastIndex(name, "-")+1])
 }
 
 // Start powers the container on and returns only once podman confirms it is

@@ -38,7 +38,7 @@ func TestPolicyDigestIsDeterministic(t *testing.T) {
 	cfg := Default()
 	cfg.Linux.BaseImageCapabilities = []string{"redroid-android", "container-runtime"}
 	cfg.Executor = Executor{Backend: ExecutorPodman, Image: "ghcr.io/example/runner:v1",
-		Binary: "/usr/bin/podman", KVMProfiles: []string{"medium", "large"}}
+		Binary: "/usr/bin/podman", KVMProfiles: []string{"medium", "large"}, GPUProfiles: []string{"medium", "large"}}
 	cfg.Targets = append(cfg.Targets, Target{Type: "repo", Slug: "owner/second", MaxActive: 2,
 		SchedulingClass: domain.SchedulingStandard})
 	first := ProjectPolicy(cfg)
@@ -49,6 +49,9 @@ func TestPolicyDigestIsDeterministic(t *testing.T) {
 	}
 	if got := first.KVMProfiles; got[0] != "large" || got[1] != "medium" {
 		t.Fatalf("kvm profiles are not sorted: %v", got)
+	}
+	if got := first.GPUProfiles; got[0] != "large" || got[1] != "medium" {
+		t.Fatalf("gpu profiles are not sorted: %v", got)
 	}
 	if got := first.BaseImageCapabilities.Linux; got[0] != "container-runtime" {
 		t.Fatalf("capabilities are not sorted: %v", got)

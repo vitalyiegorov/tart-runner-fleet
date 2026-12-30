@@ -2429,6 +2429,38 @@ podman build --build-arg BASE="$BASE" \
   -f "$REPO/deploy/actions-cache/Containerfile.runner" "$REPO/deploy/actions-cache"
 ```
 
+### Browser tests on the graphics chip
+
+[ADR 0116](adr/0116-browser-tests-draw-on-the-nodes-graphics-chip.md) gives the node's graphics chip
+to one runner profile. A node needs four things, in this order:
+
+1. **Access.** The container's user has no groups of the host, so everyone must be able to open the
+   render node. `ls -l /dev/dri/renderD128` shows `crw-rw-rw-` on Arch Linux. On Ubuntu, add a rule once:
+
+   ```sh
+   echo 'SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
+   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
+   ```
+
+2. **The driver.** `Containerfile.runner` installs it. `scripts/check-runner-image.sh` fails on an image without it.
+   To see the chip from inside a container:
+
+   ```sh
+   podman run --rm --device /dev/dri/renderD128 --user root "$IMAGE" \
+     sh -c 'apt-get update -qq && apt-get install -y -qq vulkan-tools >/dev/null && runuser -u runner -- vulkaninfo --summary' | grep deviceName
+   ```
+
+3. **The profile and its grant**, in the file that the daemon's `--config=` names:
+
+   ```json
+   "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": GPUMEM, "diskGb": 50}],
+   "executor": {"gpuProfiles": ["linux-gpu"]}
+   ```
+
+4. **A scale set** with this profile, only in the scope of the repository whose jobs need it.
+
+A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`.
+
 ### Byte counters (ADR 0080)
 
 `fleet cache-gate --metrics-listen 127.0.0.1:3019` serves

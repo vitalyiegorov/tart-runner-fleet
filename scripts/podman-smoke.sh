@@ -83,6 +83,15 @@ else
   printf 'kvm:    absent or not grantable; the device-grant assertions will skip\n'
 fi
 
+# The graphics chip of the browser profile (ADR 0116), on the same terms.
+if [ -c /dev/dri/renderD128 ] && podman run --rm --device /dev/dri/renderD128 "$image" test -c /dev/dri/renderD128 >/dev/null 2>&1; then
+  printf 'gpu:    /dev/dri/renderD128 is grantable\n'
+  TRF_PODMAN_GPU=1
+  export TRF_PODMAN_GPU
+else
+  printf 'gpu:    absent or not grantable; its device-grant assertion will skip\n'
+fi
+
 TRF_PODMAN_LIVE=1
 TRF_PODMAN_IMAGE="$image"
 export TRF_PODMAN_LIVE TRF_PODMAN_IMAGE

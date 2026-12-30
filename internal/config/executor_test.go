@@ -13,7 +13,8 @@ import (
 func podmanNode() Config {
 	cfg := Default()
 	cfg.Executor = Executor{Backend: ExecutorPodman, Image: "ghcr.io/vitalyiegorov/trf-runner-amd64:2026-08",
-		Binary: "/usr/bin/podman", KVMProfiles: []string{"large"}, HoldCommand: []string{"sleep", "infinity"}}
+		Binary: "/usr/bin/podman", KVMProfiles: []string{"large"}, GPUProfiles: []string{"medium"},
+		HoldCommand: []string{"sleep", "infinity"}}
 	return cfg
 }
 
@@ -48,8 +49,10 @@ func TestExecutorBlockRoundTripsAndStaysAbsentWhenUnset(t *testing.T) {
 	// profiles that get a device grant.
 	clone := decoded.Clone()
 	clone.Executor.KVMProfiles[0] = "tampered"
+	clone.Executor.GPUProfiles[0] = "tampered"
 	clone.Executor.HoldCommand[0] = "tampered"
-	if decoded.Executor.KVMProfiles[0] != "large" || decoded.Executor.HoldCommand[0] != "sleep" {
+	if decoded.Executor.KVMProfiles[0] != "large" || decoded.Executor.GPUProfiles[0] != "medium" ||
+		decoded.Executor.HoldCommand[0] != "sleep" {
 		t.Fatalf("Clone aliased the executor slices: %#v", decoded.Executor)
 	}
 }
@@ -83,6 +86,11 @@ func TestExecutorValidation(t *testing.T) {
 			wantErr: "require an executor backend",
 		},
 		{
+			name:    "a graphics grant with no backend to honour it",
+			mutate:  func(c *Config) { c.Executor = Executor{GPUProfiles: []string{"large"}} },
+			wantErr: "require an executor backend",
+		},
+		{
 			name:    "a hold command with no backend to run it",
 			mutate:  func(c *Config) { c.Executor = Executor{HoldCommand: []string{"sleep"}} },
 			wantErr: "require an executor backend",
@@ -105,7 +113,12 @@ func TestExecutorValidation(t *testing.T) {
 		{
 			name:    "a device grant to a profile this node does not declare",
 			mutate:  func(c *Config) { c.Executor.KVMProfiles = []string{"android"} },
-			wantErr: "undeclared profile",
+			wantErr: `executor grants /dev/kvm to undeclared profile "android"`,
+		},
+		{
+			name:    "a graphics grant to a profile this node does not declare",
+			mutate:  func(c *Config) { c.Executor.GPUProfiles = []string{"browser"} },
+			wantErr: `executor grants the graphics device to undeclared profile "browser"`,
 		},
 		{
 			name:    "a hold command with an empty argument",
