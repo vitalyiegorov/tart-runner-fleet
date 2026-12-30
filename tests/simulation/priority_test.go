@@ -165,12 +165,13 @@ func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen
 }
 
 // slotKeptFrom reports whether the reserved head holds a slot that this demand of its
-// repository may not take, the `- 1` of ADR 0030's slack. Only a macOS job that ranks ahead
-// of the head goes first. Linux jobs behind it are the planner's own order, which the fair
-// share of ADR 0057 can set against their age.
+// repository may not take, the `- 1` of ADR 0030's slack. A job that ranks ahead of the head
+// goes first. Among Linux jobs of one tier the planner's own order decides, because the fair
+// share of ADR 0057 can set it against their age.
 func slotKeptFrom(cfg worldConfig, observation tickObservation, demand domain.Demand) bool {
 	head, reserved := reservedSibling(cfg, observation, demand)
-	return reserved && (head.Platform == demand.Platform || outranksInAgedFIFO(cfg, observation, head, demand))
+	return reserved && (outranksInAgedFIFO(cfg, observation, head, demand) || head.Platform == demand.Platform &&
+		effectiveTierOf(cfg, observation.Now, head) == effectiveTierOf(cfg, observation.Now, demand))
 }
 
 // reservedSibling is the reserved head of this demand's repository, if it is another demand

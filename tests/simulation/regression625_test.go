@@ -80,8 +80,8 @@ func TestIssue625AKeptSlotKeepsTheCount(t *testing.T) {
 		}
 		findings = append(findings, check(&world{}, admitting(oracleObservation(tick, demands, live, domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 2}, reservation), other))...)
 	}
-	if len(findings) != 1 {
-		t.Fatalf("%d findings, want the second pass-over to be reported", len(findings))
+	if len(findings) != 1 || findings[0].Tick != 2 {
+		t.Fatalf("%+v, want one finding, for the second pass-over", findings)
 	}
 }
 
