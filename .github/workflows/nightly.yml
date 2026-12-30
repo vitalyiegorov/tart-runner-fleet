@@ -21,7 +21,8 @@ jobs:
     # A fork must not schedule nightly work it cannot serve.
     if: github.repository == 'vitalyiegorov/tart-runner-fleet'
     runs-on: [self-hosted, trf-linux-amd64-4x8]
-    timeout-minutes: 20
+    # The three steps below may take 20, 30 and 10 minutes on a busy machine.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -44,6 +45,6 @@ jobs:
       # job's report with it (issue #208). Volume lives in
       # nightly-simulation.yml, which explores 500 seeds at 320 ticks.
       - name: Deterministic fleet simulation under the race detector
-        run: go test -race -gcflags=modernc.org/...=-d=checkptr=0 -shuffle=on -count=1 -timeout 15m ./tests/simulation
+        run: make race-simulation
       - name: Bounded deterministic scheduler fuzzing
         run: go test -fuzz=FuzzPlanTickDeterministicAndSafe -fuzztime=3m -timeout 10m ./internal/scheduler
