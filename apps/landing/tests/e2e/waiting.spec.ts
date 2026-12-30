@@ -6,11 +6,11 @@ import type { Page } from '@playwright/test';
 
 /** Opens the page with the live picture held back until the returned function is called. Lists the prints it asks for. */
 const openWaiting = async (page: Page, hash = '') => {
-    const prints: string[] = [];
+    const prints = new Set<string>();
     page.on('request', request => {
         const [, print] = /stills\/(.+)\.avif/u.exec(request.url()) ?? [];
         if (print !== undefined) {
-            prints.push(print);
+            prints.add(print);
         }
     });
     await page.addInitScript({
@@ -49,12 +49,15 @@ for (const scheme of ['light', 'dark'] as const) {
         const { prints, goLive } = await openWaiting(page);
         const time = scheme === 'light' ? 'day' : 'night';
         await expect(page.locator('.scene-hero .still')).toHaveCSS('opacity', '1');
-        expect(prints).toEqual([`hero-${time}`]);
+        /* The next one is already on its way, and no other. */
+        const early = ['hero', 'label'].map(name => `${name}-${time}`);
+        await expect.poll(() => [...prints]).toEqual(early);
 
         await show(page, '#turn');
         await expect(page.locator('#turn .still')).toHaveCSS('opacity', '1');
         await expect(page.locator('.still:visible')).toHaveCount(1);
-        await expect.poll(() => prints).toEqual([`hero-${time}`, `turn-${time}`]);
+        const all = [...early, `turn-${time}`, `signal-${time}`];
+        await expect.poll(() => [...prints]).toEqual(all);
 
         /* The live picture takes over in the scene the reader is in, and nothing moves. */
         await expect(page.locator('#turn .scene-copy')).toHaveCSS('opacity', '1');
@@ -64,11 +67,27 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(page.locator('.story-stage canvas')).toHaveCSS('opacity', '1');
         expect(await boxesOf(page, '#turn')).toEqual(before);
 
-        await show(page, '#signal');
-        await expect(page.locator('#signal .scene-copy')).toHaveCSS('opacity', '1');
-        expect(prints).toEqual([`hero-${time}`, `turn-${time}`]);
+        await show(page, '#keep');
+        await expect(page.locator('#keep .scene-copy')).toHaveCSS('opacity', '1');
+        expect([...prints]).toEqual(all);
     });
 }
+
+test('fades run on a property of our own, because Safari freezes the others during a swipe', async ({ page }) => {
+    await openWaiting(page);
+    const faded = ['.story-stage canvas', '.scene-copy', '.still', '.scroll-cue'];
+    const frozen = await page.evaluate(
+        names =>
+            names.filter(name =>
+                [...document.querySelectorAll(`.story ${name}`)].some(part => {
+                    const kinds = getComputedStyle(part).transitionProperty.split(', ');
+                    return !kinds.includes('--ink') || kinds.includes('opacity') || kinds.includes('translate');
+                })
+            ),
+        faded
+    );
+    expect(frozen).toEqual([]);
+});
 
 test('the live picture stands under the print from its first frame', async ({ page }) => {
     await openWaiting(page, '#turn');

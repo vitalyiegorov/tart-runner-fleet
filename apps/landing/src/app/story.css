@@ -9,6 +9,23 @@
     --story: calc(var(--first) + 6 * var(--apart));
 }
 
+/*
+ * Everything in the story fades through these. While a trackpad swipe is still running, Safari on a Mac stops the
+ * transitions it hands to the graphics chip, of `opacity` and `translate` too, and then jumps to their end. Transitions
+ * of a property of our own it draws itself, frame by frame.
+ */
+@property --ink {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 1;
+}
+
+@property --drop {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
 .story {
     position: relative;
     isolation: isolate;
@@ -35,7 +52,8 @@
     display: block;
     width: 100%;
     height: 100lvh;
-    transition: opacity 600ms ease-out;
+    opacity: var(--ink);
+    transition: --ink 600ms ease-out;
 }
 
 /* It has the ground of the page, so it is there at once, and only the print on top of it fades. */
@@ -45,7 +63,7 @@
 
 /* Too far behind the reader, the picture skips what lies between; see `stage/pace.ts`. */
 .story canvas[data-cut] {
-    opacity: 0;
+    --ink: 0;
     transition-duration: 120ms;
 }
 
@@ -225,25 +243,27 @@
 
     /* A layer each: words that change in one place would otherwise leave parts of the old ones behind. */
     .story:not([data-still]) .scene-copy {
+        --ink: 0;
+        --drop: 1rem;
         visibility: var(--gone, visible);
-        opacity: 0;
-        translate: 0 1rem;
+        opacity: var(--ink);
+        translate: 0 var(--drop);
         will-change: opacity;
         transition:
-            opacity 120ms ease-in,
-            translate 0s 120ms,
+            --ink 120ms ease-in,
+            --drop 0s 120ms,
             visibility 0s 120ms;
     }
 
     /* The old words are gone before these arrive. */
     .story:not([data-still]) .scene[data-now] .scene-copy {
+        --ink: 1;
+        --drop: 0px;
         visibility: visible;
-        opacity: 1;
-        translate: none;
         pointer-events: auto;
         transition:
-            opacity 320ms ease-out 120ms,
-            translate 420ms ease-out 120ms,
+            --ink 320ms ease-out 120ms,
+            --drop 420ms ease-out 120ms,
             visibility 0s;
     }
 }
@@ -388,12 +408,14 @@
     width: auto;
     aspect-ratio: auto;
     mask: none;
-    opacity: 0;
+    --ink: 0;
+    opacity: var(--ink);
     visibility: hidden;
+    /* The old print goes down to a third, there the new one takes its place, and that one comes up: never both, never none. */
     transition:
-        opacity 160ms ease-in,
-        visibility 160ms,
-        display 160ms;
+        --ink 120ms linear(0, 0.7 99.9%, 1),
+        visibility 120ms,
+        display 120ms;
 }
 
 /* On its own: beside the shorthand, the build puts it first and so undoes it. */
@@ -403,12 +425,11 @@
 
 .story:not([data-still], [data-live]) .scene[data-now] .still {
     display: block;
-    opacity: 1;
+    --ink: 1;
     visibility: visible;
-    /* The one before is gone by then: seen through each other, two machines are a mess. */
     transition:
-        opacity 320ms ease-out 160ms,
-        visibility 0s 160ms,
+        --ink 280ms linear(0.3, 0.75 45%, 1) 120ms,
+        visibility 0s 120ms,
         display 0s;
 }
 
@@ -419,7 +440,7 @@
 
 @starting-style {
     .story:not([data-still], [data-live]) .scene:not(.scene-hero)[data-now] .still {
-        opacity: 0;
+        --ink: 0;
     }
 }
 
@@ -458,12 +479,11 @@
     }
 }
 
-/* Under the words, on their line on a wide window. Not where they need that room. */
+/* Under the words and on their line. Not where they need that room. */
 .scroll-cue {
     display: none;
     position: absolute;
-    inset: auto 0 0.75rem;
-    justify-content: center;
+    inset: auto 1.25rem 0.75rem;
     align-items: center;
     gap: 0.4rem;
     color: var(--fg-muted);
@@ -472,9 +492,10 @@
     line-height: 1.25rem;
     pointer-events: none;
     user-select: none;
+    opacity: var(--ink);
     animation: cue-in 600ms 1s ease-out backwards;
     transition:
-        opacity 200ms ease-out,
+        --ink 200ms ease-out,
         visibility 200ms;
 }
 
@@ -485,7 +506,7 @@
 
 @keyframes cue-in {
     from {
-        opacity: 0;
+        --ink: 0;
     }
 }
 
@@ -504,7 +525,7 @@
 }
 
 .story[data-scrolled] .scroll-cue {
-    opacity: 0;
+    --ink: 0;
     visibility: hidden;
     animation: none;
 }
@@ -524,7 +545,6 @@
     .story:not([data-still]) .scroll-cue {
         display: flex;
         inset-inline: var(--side);
-        justify-content: flex-start;
     }
 }
 
