@@ -2142,7 +2142,7 @@ type runnerLister interface {
 func (r *restQueueIngester) logRecovery(findings []string, err error) {
 	for _, finding := range findings {
 		if r.reporter != nil && !slices.Contains(r.loggedRecovery, finding) {
-			r.reporter.logger.Warn("orphan recovery", "finding", finding)
+			r.reporter.logger.Warn("orphan recovery", "observation", r.observation, "finding", finding)
 			r.loggedRecovery = append(r.loggedRecovery, finding)
 		}
 	}
