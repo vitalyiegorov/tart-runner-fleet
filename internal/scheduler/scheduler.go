@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1603,11 +1604,6 @@ func fairShareRanks(occupancy map[string]int, demands []domain.Demand) map[domai
 	return ranks
 }
 
-// reservedChargePrefix names the synthetic instance `chargeReservedHead` adds
-// for the repository slot an aged reserved head is holding open. It is a
-// bookkeeping charge against a cap, not a guest.
-const reservedChargePrefix = "reserved-"
-
 // activeScopeCounts is how much of this node each GitHub scope is holding: the
 // instances of that scope that are physically on the machine.
 //
@@ -1638,18 +1634,13 @@ const reservedChargePrefix = "reserved-"
 // read instead, `budgie` reads one, `pony` reads zero, and ADR 0057 decides the
 // tick as it was written to.
 //
-// Two instances are still not occupancy, and for reasons that survive the
-// change. A guest whose vector is genuinely released -- `stopping` with the
-// guest proven idle, or a VM proven absent (ADR 0022) -- holds nothing, and the
-// slot it released is the one being given away on that very tick. And the
-// reserved head's synthetic charge is a cap bookkeeping entry for work that has
-// not started; reading it as occupancy would make the head's scope yield the
-// very vector the head is queued and waiting for, which is this rule's
-// starvation inverted.
+// A guest whose vector is genuinely released -- `stopping` with the guest proven
+// idle, or a VM proven absent (ADR 0022) -- is still not occupancy: it holds
+// nothing, and the slot it released is the one being given away on that very tick.
 func activeScopeCounts(instances []domain.Instance) map[string]int {
 	counts := make(map[string]int)
 	for _, instance := range instances {
-		if !instance.ConsumesHostResources() || strings.HasPrefix(instance.ID, reservedChargePrefix) {
+		if !instance.ConsumesHostResources() {
 			continue
 		}
 		counts[scopeOf(instance.Repo)]++
@@ -2075,11 +2066,7 @@ func macBackfillBesideHandoff(in Input, plan Plan, macDemands []domain.Demand) P
 	if !in.Config.MixedProfileCohorts {
 		return plan
 	}
-	remaining := demandsExcludingProfile(macDemands, macDemands[0].Profile)
-	if len(remaining) == 0 {
-		return plan
-	}
-	return appendMacSpawns(in, plan, demandsForProfile(remaining, chosenMacProfile(in, remaining)), nil)
+	return appendMacSpawns(in, plan, startableMacDemands(in, plan, demandsExcludingProfile(macDemands, macDemands[0].Profile)), nil)
 }
 
 // planBehindInfeasibleMacHead admits feasible work behind a macOS head an idle
@@ -2108,7 +2095,7 @@ func planBehindInfeasibleMacHead(in Input, plan Plan, linuxDemands, macDemands [
 	// or overlapping replacement waves could keep its vector from ever freeing.
 	// The head's own profile does not count: it holds the head by MaxActive, not
 	// by a backfill wave. With neither, refusing would wedge.
-	remaining := demandsExcludingProfile(macDemands, macHead.Profile)
+	remaining := belowRepositoryCap(in, plan, demandsExcludingProfile(macDemands, macHead.Profile))
 	spent := handoff.BackfillAdmitted && hasConsumingForeignMacProfile(in.Instances.Value, macHead.Profile)
 	if len(remaining) > 0 && !spent {
 		plan = planMacOS(in, plan, remaining)
@@ -2314,12 +2301,10 @@ func demandsAwaitingAdmission(demands []domain.Demand, operations []Operation) [
 // time, and it is the fourth appearance of this seam's one bug: a candidate that
 // cannot be admitted must end its own turn, never consume a budget or a pass.
 //
-// The count is now charged where admissions happen. chargeReservedHead models
-// the head's slot as occupancy, and appendMacSpawns already reads exactly that
-// occupancy against exactly that cap -- and SKIPS a capped repository rather than
-// pre-allocating it. The bound is identical by construction (`cap - occupied - 1`
-// admissions either way) and it can no longer be spent by a demand that will not
-// use it.
+// The count is now read where admissions happen: appendMacSpawns asks reservedSlot
+// beside the cap, and SKIPS a capped repository rather than pre-allocating it. The
+// bound is `cap - occupied - 1` admissions either way, and it can no longer be spent
+// by a demand that will not use it.
 //
 // The reservation is Linux-authored and singular, so the head's own demand is
 // never in a macOS candidate list; what is charged is what the head holds, never
@@ -2339,58 +2324,49 @@ func reservedRemainderDemands(in Input, plan Plan, demands []domain.Demand) []do
 	return kept
 }
 
-// chargeReservedHead models a held reservation as occupancy for a complementary
-// admission pass, exactly as appendPlannedSpawns models this tick's spawns. The
-// pass then plans inside free - reservation and can never take a vector the
-// reserved head is waiting for.
+// reservedSlot says how many slots of its repository a reserved Linux job keeps from
+// one macOS job: one if both are of the same repository and the reserved job goes first in
+// the queue, otherwise none (ADR 0030). A job that took the slot would hold it past the
+// release of the vector that the reserved job waits for.
 //
-// When the reserved vector does not fit the free envelope AT ALL, nothing is
-// charged and the pass plans inside the full residual. That is ADR 0017's rule,
-// extended from safeBackfill to the second admission pass: such a head is
-// blocked by live instances holding what it needs, so it cannot start until they
-// release no matter what this pass admits — it is NOT waiting on the pass to
-// stop. The reservation contract is then preserved by ordering, not by idleness:
-// the head is re-checked first on every later tick, so it wins the first vector
-// large enough for it.
-//
-// A head its own REPOSITORY CAP holds out lends its VECTOR too, by the same rule
-// and for the same reason (ADR 0038): freeing the vector cannot admit such a
-// head, so withholding the vector protects nothing. What replaces that charge is
-// not nothing — reservedRemainderDemands drops any candidate that could take the
-// head's vector whole, which is ADR 0017's no-jump construction stated rather
-// than inherited.
-//
-// The head's REPOSITORY SLOT is charged either way, and the asymmetry is the
-// point (ADR 0030, and issue #255's second defect). The two capacities are held
-// out on different clocks: the vector is what the head cannot use NOW, and a
-// head blocked on it is waiting for live instances to release whatever this pass
-// admits — but the slot is what it will need THEN, and an admission that takes it
-// keeps it taken past the release. So lending the vector is free and lending the
-// slot is not, and only the vector is ever lent.
-//
-// Charging the slot HERE rather than pre-selecting who may bid for it is what
-// makes ADR 0030's `slack` a budget again: appendMacSpawns reads this occupancy
-// against the same cap every other pass reads and SKIPS a capped repository, so a
-// candidate that cannot be admitted consumes nothing. The bound is unchanged —
-// `cap - occupied - 1` admissions from the head's repository, either way.
-//
-// Feasibility is judged against the starvation-guard envelope, the same one
-// planLinux judges the head in, because only an aged head ever holds a
-// reservation. Judging a head as fitting is the fail-safe answer here: it
-// withholds the head's vector.
-func chargeReservedHead(in Input, reservation *domain.Reservation) Input {
-	if reservation == nil {
-		return in
+// Every macOS admission passes through appendMacSpawns, which asks here, so no pass can
+// forget the rule or apply it to a job that goes first itself (issue #627). Under
+// macOS-exclusive admission nothing is kept: Linux waits there until no macOS job is left,
+// and a kept slot would stop both.
+func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
+	head, held := reservedDemand(plan.Next.Reservation, foreignQueue(in, plan, domain.PlatformLinux))
+	if in.Config.MacOSExclusive || !held {
+		return func(domain.Demand) int { return 0 }
 	}
-	profile := in.Config.Profiles[reservation.Profile]
-	charged := append([]domain.Instance(nil), in.Instances.Value...)
-	charged = append(charged, domain.Instance{
-		ID: reservedChargePrefix + reservation.Demand.String(), Repo: reservation.Demand.Repo, Demand: reservation.Demand,
-		Platform: profile.Platform, Profile: reservation.Profile, Route: profile.Route,
-		State: domain.InstancePlanned, Power: domain.InstancePowerRunning,
+	rank := priorityRank(in)
+	return func(demand domain.Demand) int {
+		if demand.Key.Repo == head.Key.Repo && rank[head.Key] < rank[demand.Key] {
+			return 1
+		}
+		return 0
+	}
+}
+
+// startableMacDemands returns the jobs of the first profile that can start beside what is
+// live. A pass admits one profile, so every veto of appendMacSpawns applies before one is
+// chosen: a job that has to wait must not end the pass for one that can start (issue #627).
+func startableMacDemands(in Input, plan Plan, demands []domain.Demand) []domain.Demand {
+	demands = besideAgedForeignHead(in, belowRepositoryCap(in, plan, demands), foreignQueue(in, plan, domain.PlatformLinux))
+	profile, admissible := remainderMacProfile(in, demands)
+	if !admissible {
+		return nil
+	}
+	return demandsForProfile(demands, profile)
+}
+
+// belowRepositoryCap drops the macOS jobs whose repository has no slot for them. No drain
+// frees one, so none is planned for them.
+func belowRepositoryCap(in Input, plan Plan, demands []domain.Demand) []domain.Demand {
+	counts := activeRepoCounts(appendPlannedSpawns(in.Instances.Value, in.Config, plan.Operations))
+	keepsSlot := reservedSlot(in, plan)
+	return slices.DeleteFunc(slices.Clone(demands), func(demand domain.Demand) bool {
+		return counts[demand.Key.Repo]+keepsSlot(demand) >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo)
 	})
-	in.Instances = domain.Fresh(charged, in.Instances.ObservedAt)
-	return in
 }
 
 // fillLinuxRemainder admits Linux work in the envelope left after the macOS head
@@ -2426,12 +2402,10 @@ func fillLinuxRemainder(in Input, plan Plan, linux, macos []domain.Demand) Plan 
 // as a side effect of a Linux tick; the Linux head keeps ownership of the DRR
 // fairness cursor.
 //
-// A held Linux reservation constrains this pass instead of cancelling it. The
-// reserved head's whole vector is withheld (chargeReservedHead) and its
-// repository may be bid for only up to the cap slack the head does not need
-// (reservedRemainderDemands), so nothing admitted here can delay it; when that
-// vector does not fit the free envelope at all the head is not waiting on this
-// pass, and ADR 0029 admits inside the full residual rather than stranding it.
+// A held Linux reservation constrains this pass instead of cancelling it. Nothing
+// that could take the reserved head's whole vector may bid for it
+// (reservedRemainderDemands), and a job behind the head leaves it one slot of its
+// repository (reservedSlot). The rest of the envelope is lent (ADR 0045).
 // Returning early on any reservation at all is what starved a maestro that fit
 // the four free cores exactly for over an hour on 2026-08-02, behind an xl head
 // that could not have used them.
@@ -2444,19 +2418,9 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 	if !ok {
 		return plan
 	}
-	augmented = chargeReservedHead(augmented, plan.Next.Reservation)
-	target, admissible := remainderMacProfile(augmented, macos)
-	if !admissible {
-		return plan
-	}
-	profileDemands := demandsForProfile(macos, target)
-	if len(profileDemands) == 0 {
-		return plan
-	}
-	savedCursor := plan.Next.DRRCursor
-	sub := appendMacSpawns(augmented, Plan{Status: PlanReady, Next: plan.Next}, profileDemands, nil)
+	sub := Plan{Status: PlanReady, Next: plan.Next}
+	sub = appendMacSpawns(augmented, sub, startableMacDemands(augmented, sub, macos), nil)
 	plan.Operations = append(plan.Operations, sub.Operations...)
-	plan.Next.DRRCursor = savedCursor
 	return plan
 }
 
@@ -2486,9 +2450,10 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 // exhausted repository cap.
 //
 // "Cannot be admitted" is every veto `appendMacSpawns` will apply, read against
-// the same inputs it reads — profile `maxActive`, the aged-or-throttled
-// envelope for that demand, and the repository cap over live instances plus this
-// tick's planned spawns. Naming the target on `maxActive` alone was the third
+// the same inputs it reads — profile `maxActive` and the aged-or-throttled
+// envelope for that demand here, and the repository cap over live instances plus
+// this tick's planned spawns in belowRepositoryCap, which the caller applies first,
+// together with besideAgedForeignHead. Naming the target on `maxActive` alone was the third
 // instance of this seam's one bug: a `builder` (6 CPU / 12288 MB) with no
 // sibling live has `maxActive` room in a four-core residual it cannot fit, so it
 // won the target, was refused on the envelope, and the pass returned having
@@ -2507,15 +2472,11 @@ func remainderMacProfile(in Input, macos []domain.Demand) (domain.ProfileID, boo
 		}
 	}
 	free, agedFree := linuxFree(in), linuxFreeAged(in)
-	counts := activeRepoCounts(in.Instances.Value)
 	for _, demand := range priorityOrder(in, macos) {
 		if !macProfileCanGrow(in, demand.Profile) {
 			continue
 		}
 		if !demandEnvelope(in, demand, free, agedFree).CanFit(in.Config.Profiles[demand.Profile].Resources) {
-			continue
-		}
-		if counts[demand.Key.Repo] >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo) {
 			continue
 		}
 		return demand.Profile, true
@@ -2725,13 +2686,11 @@ func planLinuxHandoff(in Input, plan Plan, demands, macDemands []domain.Demand) 
 			if profile, ok := activeMacProfile(in.Instances.Value); ok {
 				// planLinux ran first and may have reserved a vector for the aged
 				// Linux head this wave is meant to unblock. A bounded wave is still
-				// a second admission pass, so ADR 0029 binds it too: withhold the
-				// reserved head's vector, and bid for its repository only up to the
-				// cap slack that leaves the head's own slot free.
-				lending := chargeReservedHead(in, plan.Next.Reservation)
+				// a second admission pass, so ADR 0029 binds it too: nothing that
+				// could take the reserved head's whole vector may bid.
 				candidates := reservedRemainderDemands(in, plan, demandsForProfile(macDemands, profile))
 				before := len(plan.Operations)
-				plan = appendMacSpawns(lending, plan, candidates, nil)
+				plan = appendMacSpawns(in, plan, candidates, nil)
 				if containsSpawn(plan.Operations[before:]) {
 					handoff.BackfillAdmitted = true
 					plan.Next.LinuxHandoff = &handoff
@@ -2884,6 +2843,7 @@ func appendMacSpawns(in Input, plan Plan, demands []domain.Demand, dependencies 
 	// the same one every other pass reads -- live instances plus whatever this
 	// plan already admits.
 	counts := activeRepoCounts(appendPlannedSpawns(in.Instances.Value, in.Config, plan.Operations))
+	keepsSlot := reservedSlot(in, plan)
 	ordered := priorityOrder(in, demands)
 	selected := make([]domain.Demand, 0, available)
 	for _, demand := range ordered {
@@ -2897,7 +2857,7 @@ func appendMacSpawns(in Input, plan Plan, demands []domain.Demand, dependencies 
 		// one profile vector, so an exhausted envelope ends the pass but an
 		// exhausted cap only ends that repository's turn. The next repository's
 		// work takes the vector, which is what exactSelect already does for Linux.
-		if counts[demand.Key.Repo] >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo) {
+		if counts[demand.Key.Repo]+keepsSlot(demand) >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo) {
 			continue
 		}
 		counts[demand.Key.Repo]++

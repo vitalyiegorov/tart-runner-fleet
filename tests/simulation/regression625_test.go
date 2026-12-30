@@ -85,11 +85,11 @@ func TestIssue625AKeptSlotKeepsTheCount(t *testing.T) {
 	}
 }
 
-// The macOS remainder pass keeps the slot from an older macOS job as well. That is issue
-// #627, and until it is fixed this check must not report it as an inverted tier.
-func TestIssue625AKeptSlotIsNoTierInversion(t *testing.T) {
+// A reserved Linux job keeps no slot from a macOS job that goes before it. If a younger one
+// of another repository starts instead, that is an inverted tier.
+func TestIssue627AnOlderMacJobMayTakeTheKeptSlot(t *testing.T) {
 	t.Parallel()
-	for limit, want := range map[int]int{2: 0, 3: 1} {
+	for limit, want := range map[int]int{1: 0, 2: 1, 3: 1} {
 		cfg := tieredWorld()
 		cfg.Scheduler.RepoCaps["c/repo"] = limit
 		live := []domain.Instance{oracleInstance(cfg, "trf-small-1", "c/repo", "small")}

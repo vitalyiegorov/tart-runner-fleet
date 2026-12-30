@@ -146,10 +146,9 @@ Two clauses, and both bind:
 
 1. **No capacity charge.** Wherever a reservation is held, the head's vector is
    charged against nobody. `safeBackfill` admits inside the full envelope,
-   `chargeReservedHead` models the head as an instance holding no resources, and
-   the only thing it occupies is the one repository slot ADR 0030 says the head
-   will need when its turn comes. The two capacities remain on different clocks
-   and the asymmetry is the point: the vector is what the head cannot use NOW,
+   and the only thing the head keeps from a complementary pass is the one
+   repository slot ADR 0030 says it will need when its turn comes. The two
+   capacities remain on different clocks and the asymmetry is the point: the vector is what the head cannot use NOW,
    and a head blocked on any axis is waiting for live instances or its own
    repository to release whatever this pass admits — but the slot is what it
    will need THEN, and an admission that takes it keeps it taken past the

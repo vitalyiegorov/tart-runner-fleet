@@ -39,9 +39,8 @@ import (
 //
 // A head its own REPOSITORY CAP holds out is excluded, because ADR 0038 decides
 // that such a head lends its vector: freeing the vector cannot admit it, so
-// nothing that takes the vector delays it. This is the same term
-// `chargeReservedHead` applies, recomputed here from the plan's own instances so
-// ADR 0031's independence rule holds.
+// nothing that takes the vector delays it. It is recomputed here from the plan's
+// own instances, so ADR 0031's independence rule holds.
 //
 // The head is deliberately NOT required to be feasible this tick. That is the
 // whole difference between this oracle and every other one here, and it is what

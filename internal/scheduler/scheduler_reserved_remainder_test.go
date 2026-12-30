@@ -316,59 +316,12 @@ func TestLinuxRemainderBackfillsBehindAnInfeasibleReservation(t *testing.T) {
 	}
 }
 
-// TestChargeReservedHeadChargesTheSlotAndNeverTheVector pins ADR 0045's
-// arithmetic directly, and it is the pin that used to say the opposite.
-//
-// It read "a reservation that fits is withheld in full", which was ADR 0029
-// condition 1. That condition survived exactly as long as ONE of the two axes
-// released: once ADR 0038 taught the repository-cap axis to lend as well, a
-// reservation held by a judging tick lends on every axis there is, and the
-// withheld branch became reachable only for a head no plan had judged — which is
-// how issue #235 sterilized two cores for an hour on the mac studio.
-//
-// So the vector is never charged, and what a reservation costs a complementary
-// pass is one repository slot: an instance holding no resources narrows no
-// envelope and occupies exactly the slot ADR 0030 says the head still needs.
-func TestChargeReservedHeadChargesTheSlotAndNeverTheVector(t *testing.T) {
-	cfg := reservedRemainderConfig()
-	base := reservedRemainderInput(cfg, nil, []domain.Instance{liveInstance(cfg, "linux-1", "a/repo", "small")}, State{})
-	free := domain.Resources{CPU: 9, MemoryMB: 22_528, Slots: 3}
-	fits := &domain.Reservation{Demand: domain.DemandKey{Repo: "b/repo", RunID: 1, Attempt: 1, JobID: 1},
-		Profile: "large", Resources: cfg.Profiles["large"].Resources}
-	infeasible := &domain.Reservation{Demand: domain.DemandKey{Repo: "b/repo", RunID: 1, Attempt: 1, JobID: 2},
-		Profile: "builder", Resources: domain.Resources{CPU: 99, MemoryMB: 1, Slots: 1}}
-
-	for _, test := range []struct {
-		name        string
-		reservation *domain.Reservation
-		slots       map[string]int
-	}{
-		{name: "no reservation charges nothing", slots: map[string]int{"a/repo": 1}},
-		{name: "a reservation that fits charges its slot and no vector", reservation: fits,
-			slots: map[string]int{"a/repo": 1, "b/repo": 1}},
-		{name: "a reservation that cannot fit charges the same", reservation: infeasible,
-			slots: map[string]int{"a/repo": 1, "b/repo": 1}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			charged := chargeReservedHead(base, test.reservation)
-			if got := linuxFree(charged); got != free {
-				t.Fatalf("envelope = %#v, want the uncharged %#v", got, free)
-			}
-			if got := activeRepoCounts(charged.Instances.Value); !reflect.DeepEqual(got, test.slots) {
-				t.Fatalf("repository slots = %#v, want %#v", got, test.slots)
-			}
-		})
-	}
-}
-
 // TestTheReservedHeadsRepositorySlotBoundsWhoIsAdmitted pins ADR 0030's slot
 // where it is now enforced: the admission itself.
 //
 // The rule used to be a pre-selection inside reservedRemainderDemands, which
 // ranked the head's repository and handed the spare slots to the top `slack`
-// demands. It is now a CHARGE — chargeReservedHead models the head's slot as
-// occupancy and appendMacSpawns reads it against the same cap it already reads
-// for every other repository. The bound is identical; what changed is that a
+// demands. It is now counted where macOS work is admitted (reservedSlot), so a
 // candidate which cannot be admitted no longer spends it (issue #255).
 //
 // One live `xl` already occupies a slot of the head's repository and the head
@@ -403,7 +356,7 @@ func TestTheReservedHeadsRepositorySlotBoundsWhoIsAdmitted(t *testing.T) {
 			demands: []domain.Demand{youngSameRepo, agedSameRepo, otherRepo}, want: []domain.DemandKey{agedSameRepo.Key}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			in := reservedRemainderInput(cfg, test.demands,
+			in := reservedRemainderInput(cfg, append([]domain.Demand{head}, test.demands...),
 				[]domain.Instance{liveInstance(cfg, "linux-xl-1", "b/repo", "xl")}, State{})
 			in.Config.RepoCaps = test.caps
 			plan := Plan{Status: PlanReady, Next: State{Reservation: reservation}}
@@ -465,7 +418,7 @@ func TestASameRepositoryCandidateThatCannotFitDoesNotSpendTheHeadsSpareSlot(t *t
 	otherRepo := profileDemand(cfg, "mac-a", 4, 30*time.Minute, "maestro")
 	demands := []domain.Demand{unfitting, sameRepo, otherRepo}
 
-	in := reservedRemainderInput(cfg, demands, nil, State{})
+	in := reservedRemainderInput(cfg, append([]domain.Demand{head}, demands...), nil, State{})
 	plan := Plan{Status: PlanReady, Next: State{Reservation: &domain.Reservation{
 		Demand: head.Key, Profile: "xl", Resources: cfg.Profiles["xl"].Resources}}}
 

@@ -2255,7 +2255,8 @@ envelope, there are two cases:
   free cores waited over an hour behind an `xl` head that could not use them.
   Work in the head's **own** repository is admitted here too, but only up to the
   slack its cap leaves once the head's own slot is set aside — so a repository
-  at its last free slot still lends nothing
+  at its last free slot still lends nothing to work behind the head. A macOS job
+  that goes before the head may take that slot
   ([ADR 0030](adr/0030-a-reserved-head-holds-one-repository-slot.md)). Read the
   cap and the live instance count for that repository before calling it a wedge.
 - The reserved head **does fit** what is free: it is blocked by a non-resource

@@ -157,8 +157,6 @@ func TestActiveScopeCountsIsTheVectorNotTheCap(t *testing.T) {
 	idle := budgieShard(domain.InstanceOnlineIdle)
 	deregistering := budgieShard(domain.InstanceDeregistering)
 	deregistering.ID = "trf-maestro-second"
-	charge := budgieShard(domain.InstancePlanned)
-	charge.ID = reservedChargePrefix + "budgie"
 	deleted := budgieShard(domain.InstanceDeleted)
 
 	for name, testCase := range map[string]struct {
@@ -168,7 +166,6 @@ func TestActiveScopeCountsIsTheVectorNotTheCap(t *testing.T) {
 		"a warm runner between jobs is on a core":       {instances: []domain.Instance{idle}, want: 1},
 		"so is a guest past ADR 0043's cap edge":        {instances: []domain.Instance{deregistering}, want: 1},
 		"both at once are two of this node's slots":     {instances: []domain.Instance{idle, deregistering}, want: 2},
-		"the reserved head's charge is not a guest":     {instances: []domain.Instance{charge}, want: 0},
 		"a deleted instance holds nothing (ADR 0022)":   {instances: []domain.Instance{deleted}, want: 0},
 		"the cap and the vector agree while it is live": {instances: []domain.Instance{budgieShard(domain.InstanceRunning)}, want: 1},
 	} {

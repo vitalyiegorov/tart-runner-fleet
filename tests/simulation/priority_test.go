@@ -129,8 +129,8 @@ func tierInversionChecker(cfg worldConfig) checker {
 // A held reservation charges one more slot of its OWN repository, and that term
 // is issue #255. ADR 0030 sets the head's future slot aside before anything else
 // may bid -- `slack = cap - occupied - 1` -- and its `slack <= 0` clause is a
-// wholesale exclusion in as many words: "the head is waiting for the last free
-// slot ... nothing from its repository may be admitted". A demand that exclusion
+// wholesale exclusion of whatever goes behind the head in its repository: the head is
+// waiting for the last free slot. A demand that exclusion
 // removes was never a candidate for the slot the tick handed out, so calling the
 // admission an inversion states something false about the tick.
 //
@@ -138,16 +138,15 @@ func tierInversionChecker(cfg worldConfig) checker {
 // admitted, because the question here is whether one demand could have taken ANOTHER'S
 // slot, and the property has no repeat tolerance.
 //
-// Except for an older macOS job (issue #627), the exemption cannot hide an inverted
-// tier, because of what the head is: a reservation is only ever held for the demand
+// The exemption cannot hide an inverted tier, because of what the head is and whom it
+// keeps the slot from: a reservation is only ever held for the demand
 // `priorityOrder` ranked first in the aged band, by effective tier and then by age
 // (ADR 0037 §4), and it is re-derived the moment anything outranks it. So the demand
 // this term leaves waiting is waiting for one that outranks it, and property (n) still
 // bounds how long any tier-based pass-over may last.
 func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen domain.Demand) bool {
 	occupied := 0
-	// The macOS remainder pass keeps the slot from an older macOS job too (issue #627).
-	if _, reserved := reservedSibling(cfg, observation, waiting); reserved {
+	if slotKeptFrom(cfg, observation, waiting) {
 		occupied++
 	}
 	for _, instance := range observation.Instances {
@@ -168,23 +167,19 @@ func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen
 // repository may not take, the `- 1` of ADR 0030's slack. A job that ranks ahead of the head
 // goes first. Among Linux jobs of one tier the planner's own order decides, because the fair
 // share of ADR 0057 can set it against their age.
+//
+// The head must still be queued: a slot kept for a head that is gone is a hold that never
+// ends. Only an aged head holds one. The reservation is a decision that the plan publishes,
+// never an envelope of the scheduler, as ADR 0031 asks.
 func slotKeptFrom(cfg worldConfig, observation tickObservation, demand domain.Demand) bool {
-	head, reserved := reservedSibling(cfg, observation, demand)
-	return reserved && (outranksInAgedFIFO(cfg, observation, head, demand) || head.Platform == demand.Platform &&
-		effectiveTierOf(cfg, observation.Now, head) == effectiveTierOf(cfg, observation.Now, demand))
-}
-
-// reservedSibling is the reserved head of this demand's repository, if it is another demand
-// and still queued: a slot kept for a head that is gone is a hold that never ends. Only an
-// aged head holds one. The reservation is a decision that the plan publishes, never an
-// envelope of the scheduler, as ADR 0031 asks.
-func reservedSibling(cfg worldConfig, observation tickObservation, demand domain.Demand) (domain.Demand, bool) {
 	for _, head := range observation.Demands {
 		if holdsReservation(observation, head) {
-			return head, head.Key != demand.Key && head.Key.Repo == demand.Key.Repo && aged(cfg, observation.Now, head)
+			return head.Key != demand.Key && head.Key.Repo == demand.Key.Repo && aged(cfg, observation.Now, head) &&
+				(outranksInAgedFIFO(cfg, observation, head, demand) || head.Platform == demand.Platform &&
+					effectiveTierOf(cfg, observation.Now, head) == effectiveTierOf(cfg, observation.Now, demand))
 		}
 	}
-	return domain.Demand{}, false
+	return false
 }
 
 // sameSlot reports whether two demands compete for one identical vector on one
