@@ -1,27 +1,16 @@
 import type { SceneName } from '@/stage/story-clock';
 import type { ReactNode } from 'react';
 
-import { GitHubIcon } from '@/components/icons';
+import { Hero } from '@/components/hero';
 import { QueueDemo } from '@/components/queue-demo';
 import { LabelStill, QueuePlan } from '@/components/queue-plan';
+import { Still } from '@/components/still';
 import { StoryStage } from '@/components/story-stage';
 import { YourSize } from '@/components/your-size';
-import { site } from '@/lib/site';
 import { WAIT_SCRIPT } from '@/lib/wait';
 import { WORDS_SCRIPT } from '@/lib/words';
 
 const steps = ['plan', 'clone', 'boot', 'register', 'assign', 'drain', 'deregister', 'stop', 'delete'];
-
-/** The same scene, printed. Shown when the live picture cannot run or motion is not wanted. */
-const Still = ({ name }: { name: SceneName }) => (
-    <div className="still" aria-hidden="true">
-        <span className="still-day" style={{ backgroundImage: `url(/stills/${name}-day.avif)` }} />
-        <span className="still-night" style={{ backgroundImage: `url(/stills/${name}-night.avif)` }} />
-    </div>
-);
-
-/** Where the page stands when it rests in a scene. A mark of its own, because a scene is taller than the window. */
-const Rest = () => <span className="scene-rest" />;
 
 interface SceneProps {
     name: SceneName;
@@ -32,7 +21,8 @@ interface SceneProps {
 
 const Scene = ({ name, title, still, children }: SceneProps) => (
     <section id={name} aria-labelledby={`${name}-title`} data-scene={name} className={`scene scene-${name}`} suppressHydrationWarning>
-        <Rest />
+        {/* Where the page rests in this scene. A mark of its own, because a scene is taller than the window. */}
+        <span className="scene-rest" />
         <div className="scene-track">
             <div className="scene-hold">
                 <div className="scene-copy" data-copy>
@@ -42,35 +32,6 @@ const Scene = ({ name, title, still, children }: SceneProps) => (
                     {children}
                 </div>
                 {still ?? <Still name={name} />}
-            </div>
-        </div>
-    </section>
-);
-
-const Hero = () => (
-    <section id="top" aria-labelledby="hero" data-scene="hero" data-now="" className="scene scene-hero" suppressHydrationWarning>
-        <Rest />
-        <div className="scene-track">
-            <div className="scene-hold">
-                <div className="scene-copy" data-copy>
-                    <h1 id="hero" className="scene-title scene-title-hero">
-                        <span>CI/CD,</span> <span>on your</span> <span>own terms.</span>
-                    </h1>
-                    <p className="scene-body">
-                        Run your GitHub Actions jobs on Macs and Linux machines you own. Each job gets a fresh VM or container, sized to its
-                        label and deleted when it finishes.
-                    </p>
-                    <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
-                        <a href={site.repository} className="button-solid">
-                            <GitHubIcon />
-                            View on GitHub
-                        </a>
-                        <a href="#queue" className="link-line">
-                            Try the scheduler
-                        </a>
-                    </div>
-                </div>
-                <Still name="hero" />
             </div>
         </div>
     </section>

@@ -117,6 +117,14 @@ The picture has to stay true to the scheduler:
   only says whose turn it is; the change itself runs on time and ends by itself.
 - One swipe is one scene. Scrolling stays the browser's own, a mouse wheel is
   never pulled back, and the page below the story rests anywhere.
+- The picture has a pace of its own: one swipe takes the page to the next scene in
+  half a second, and the picture plays the way in 1.2 to 1.7 seconds. It follows a
+  slow finger directly, and cuts to the end of a long way (`src/stage/pace.ts`).
+  Old words go first, and the new ones come as the picture arrives.
+- Until the live picture is ready, a reader sees the printed scene they are in, in
+  its place and size. Its framing is worked out from the cameras
+  (`src/stage/still.ts`), never set by hand.
+- The first scene says "Scroll" until the first scroll, where there is room for it.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
 - The printed scenes in `apps/landing/public/stills` and the ground of the social

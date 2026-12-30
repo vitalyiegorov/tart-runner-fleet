@@ -12,6 +12,7 @@ export const LIVE = '(prefers-reduced-motion: no-preference) and ((min-height: 5
 export const WAIT_SCRIPT = `if(window.WebGL2RenderingContext&&matchMedia('${LIVE}').matches){
 const story=document.currentScript.parentElement,state=story.dataset;
 delete state.still;
+addEventListener('scroll',()=>{state.scrolled=''},{once:true,passive:true});
 story.addEventListener('${PRINTS_EVENT}',()=>{
 const place=scrollY>0?[...document.querySelectorAll('main section, footer')].findLast(part=>part.getBoundingClientRect().top<innerHeight/2):null,top=place?.getBoundingClientRect().top;
 delete state.live;state.still='';delete document.documentElement.dataset.paused;

@@ -108,12 +108,14 @@
 
 @media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
+        --side: max(3vw, calc(50vw - 45rem));
+        --share: 0.38;
         align-items: safe center;
-        padding: 5rem max(3vw, calc(50vw - 45rem)) 3rem;
+        padding: 5rem var(--side) 3rem;
     }
 
     .scene-copy {
-        width: 38%;
+        width: calc(100% * var(--share));
         max-width: 37rem;
     }
 
@@ -246,19 +248,12 @@
     .story[data-live] .scene[data-now]:not(:focus-within) .scene-copy {
         transition-delay: 550ms, 550ms, 0s;
     }
-
-    .story:not([data-still]) .scene-hero:not([data-now]) .still {
-        opacity: 0;
-    }
 }
 
 @media (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
+        --share: 0.46;
         padding-block: 5rem 0;
-    }
-
-    .scene-copy {
-        width: 46%;
     }
 
     .scene-title {
@@ -382,27 +377,60 @@
     display: block;
 }
 
-/* Until the live picture is ready, the printed hero stands in the room the camera will use, at the same size. */
-.story:not([data-still]) .scene-hero .still {
-    display: block;
+/*
+ * Until the live picture is ready, the printed scenes stand in the room its camera will use, at the same size; see
+ * `stage/still.ts`. Only the reader's own scene is asked for, and none once the live picture is there.
+ */
+.story:not([data-still]) .still {
+    --from: calc(var(--side) + min(var(--share) * (100% - 2 * var(--side)), 37rem));
     container-type: size;
     position: absolute;
-    inset: 4.5rem 0 0 38.7vw;
+    inset: 3.375rem 0 1.125rem var(--from);
     z-index: -1;
     width: auto;
     aspect-ratio: auto;
     mask: none;
+    opacity: 0;
+    visibility: hidden;
     transition:
         opacity 500ms ease-out,
-        visibility 500ms;
+        visibility 500ms,
+        display 500ms;
 }
 
-.story:not([data-still]) .scene-hero .still span {
-    --wide: min(128cqw, 172cqh);
+/* On its own: beside the shorthand, the build puts it first and so undoes it. */
+.story:not([data-still]) .scene .still {
+    transition-behavior: allow-discrete;
+}
+
+.story:not([data-still], [data-live]) .scene[data-now] .still {
+    display: block;
+    opacity: 1;
+    visibility: visible;
+}
+
+/* The first one is there from the first paint, and also leaves softly where `display` cannot. */
+.story:not([data-still]) .scene-hero .still {
+    display: block;
+}
+
+@starting-style {
+    .story:not([data-still], [data-live]) .scene:not(.scene-hero)[data-now] .still {
+        opacity: 0;
+    }
+}
+
+/* The live picture is there before the print on top of it goes, or the ground would shine through both. */
+.story[data-live] .still {
+    transition-delay: 500ms;
+}
+
+.story:not([data-still]) .still span {
+    --width: var(--beside-width);
     position: absolute;
-    top: calc(50cqh - 0.393 * var(--wide));
-    left: calc(50cqw - 0.4994 * var(--wide));
-    width: var(--wide);
+    top: calc(50cqh - var(--beside-y) * var(--width));
+    left: calc(50cqw - var(--beside-x) * var(--width));
+    width: var(--width);
     height: auto;
     aspect-ratio: 4 / 3;
     mask:
@@ -410,19 +438,14 @@
         linear-gradient(transparent, #000 10% 90%, transparent);
 }
 
-.story[data-live] .scene-hero .still {
-    opacity: 0;
-    visibility: hidden;
-}
-
 @media (max-width: 899px) and (orientation: portrait), (max-width: 899px) and (min-height: 641px) {
-    .story:not([data-still]) .scene-hero .scene-hold {
+    .story:not([data-still]) .scene-hold {
         flex-direction: column-reverse;
         align-items: stretch;
         justify-content: flex-start;
     }
 
-    .story:not([data-still]) .scene-hero .still {
+    .story:not([data-still]) .still {
         position: relative;
         inset: auto;
         flex: 1;
@@ -430,9 +453,78 @@
         margin: -1rem -1.25rem 1.5rem;
     }
 
-    .story:not([data-still]) .scene-hero .still span {
-        --wide: min(128cqw, 154cqh);
-        left: calc(50cqw - 0.486 * var(--wide));
+    .story:not([data-still]) .still span {
+        --width: var(--above-width);
+        top: calc(50cqh - var(--above-y) * var(--width));
+        left: calc(50cqw - var(--above-x) * var(--width));
+    }
+}
+
+/* Under the words on a tall window, between them and the picture on a wide one. Not where they need that room. */
+.scroll-cue {
+    display: none;
+    position: absolute;
+    inset: auto 0 0.75rem;
+    justify-content: center;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--fg-muted);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    pointer-events: none;
+    user-select: none;
+    animation: cue-in 600ms 1s ease-out backwards;
+    transition:
+        opacity 200ms ease-out,
+        visibility 200ms;
+}
+
+.scroll-cue svg {
+    width: 0.875rem;
+    animation: cue-nod 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes cue-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes cue-nod {
+    from {
+        translate: 0 -0.125rem;
+    }
+
+    to {
+        translate: 0 0.1875rem;
+    }
+}
+
+:root[data-paused] .scroll-cue svg {
+    animation: none;
+}
+
+.story[data-scrolled] .scroll-cue {
+    opacity: 0;
+    visibility: hidden;
+    animation: none;
+}
+
+@media (max-width: 899px) and (orientation: portrait) and (min-height: 42rem) {
+    .story:not([data-still]) .scene-hero .scene-hold {
+        padding-bottom: 3.25rem;
+    }
+
+    .story:not([data-still]) .scroll-cue {
+        display: flex;
+    }
+}
+
+@media (min-width: 900px) and (min-height: 641px) {
+    .story:not([data-still]) .scroll-cue {
+        display: flex;
+        bottom: 1.5rem;
     }
 }
 
