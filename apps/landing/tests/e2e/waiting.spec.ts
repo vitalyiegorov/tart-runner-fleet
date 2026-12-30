@@ -14,13 +14,15 @@ const openWaiting = async (page: Page, hash = '') => {
         }
     });
     await page.addInitScript({
-        content: `${HIDE_RENDERER}Object.defineProperty(document.fonts, 'ready', { value: new Promise(go => { window.goLive = go }) });
+        content: `${HIDE_RENDERER}Object.defineProperty(document.fonts, 'ready', { value: new Promise(go => { addEventListener('go-live', go) }) });
 WebGL2RenderingContext.prototype.drawElementsInstanced = () => {};`
     });
     await page.goto(`/${hash}`);
     await expect(page.locator('.story[data-ready]:not([data-still], [data-live])')).toHaveCount(1);
     const goLive = async () => {
-        await page.evaluate('goLive()');
+        await page.evaluate(() => {
+            window.dispatchEvent(new Event('go-live'));
+        });
         await expect(page.locator('.story[data-live]')).toHaveCount(1);
     };
     return { prints, goLive };
@@ -68,25 +70,30 @@ for (const scheme of ['light', 'dark'] as const) {
     });
 }
 
-test('the print goes only after the live picture has come', async ({ page }) => {
-    const { goLive } = await openWaiting(page, '#turn');
+test('the live picture stands under the print from its first frame', async ({ page }) => {
+    await openWaiting(page, '#turn');
     await expect(page.locator('#turn .still')).toHaveCSS('opacity', '1');
-    await page.evaluate(() => {
-        const print = document.querySelector('#turn .still');
-        const seen: number[] = [];
-        const look = () => {
-            const canvas = document.querySelector('.story-stage canvas');
-            if (print !== null && canvas !== null) {
-                seen.push(Math.max(Number(getComputedStyle(print).opacity), Number(getComputedStyle(canvas).opacity)));
-            }
-            document.documentElement.dataset.least = String(Math.min(...seen));
-            requestAnimationFrame(look);
-        };
-        look();
-    });
-    await goLive();
+    /* Were both half there, the ground would shine through. */
+    const under = await page.evaluate(
+        () =>
+            new Promise<string[]>(resolve => {
+                const story = document.querySelector('.story');
+                const watch = new MutationObserver(() => {
+                    const [canvas, print] = [document.querySelector('.story-stage canvas'), document.querySelector('#turn .still')];
+                    watch.disconnect();
+                    if (canvas !== null && print !== null) {
+                        const [live, printed] = [getComputedStyle(canvas), getComputedStyle(print)];
+                        resolve([live.visibility, live.opacity, printed.display, printed.opacity]);
+                    }
+                });
+                if (story !== null) {
+                    watch.observe(story, { attributeFilter: ['data-live'] });
+                }
+                window.dispatchEvent(new Event('go-live'));
+            })
+    );
+    expect(under).toEqual(['visible', '1', 'block', '1']);
     await expect(page.locator('.still:visible')).toHaveCount(0);
-    expect(Number(await page.locator('html').getAttribute('data-least'))).toBeGreaterThan(0.9);
 });
 
 test.describe('the first scene says that the page scrolls', () => {
