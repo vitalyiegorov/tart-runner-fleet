@@ -171,7 +171,7 @@ every one failed with `No space left on device` (issue #423,
 checked after the disk reserve, so a node out of both is reported as
 `disk reserve`. `fleet status` prints `inodes N% free` beside the free bytes.
 `fleet doctor` names `inode reserve` and the count against its floor, and on Linux
-the mount that is short (`disk 4 GiB free on /srv, floor 20`). Both
+the mount that is short (`inodes 1000 free of 100000 (1.0%) on /srv, floor 5%`). Both
 values are also exported as `fleet_host_free_inodes` and
 `fleet_host_total_inodes`.
 
