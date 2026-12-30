@@ -109,5 +109,5 @@ func RunnerFailureDetail(err error) string {
 func runnerAccessDenied(err error) bool {
 	text := err.Error()
 	denied := strings.Contains(text, `failed(status="401`) || strings.Contains(text, `failed(status="403`)
-	return denied && !strings.Contains(text, "rate limit")
+	return denied && !strings.Contains(strings.ToLower(text), "rate limit")
 }

@@ -29,7 +29,7 @@ func TestTheOfficialClientsDeniedRunnerCallIsForbidden(t *testing.T) {
 		{"removal unauthenticated", removal, "", 401, 41, ReasonRunnerForbidden},
 		{"removal denied", removal, "no access", 403, 41, ReasonRunnerForbidden},
 		{"App lacks the permission", token, "Resource not accessible by integration", 403, 41, ReasonRunnerForbidden},
-		{"throttled", token, "You have exceeded a secondary rate limit", 403, 41, ReasonRunnerRemovalFailed},
+		{"throttled", token, "Rate limit exceeded", 403, 41, ReasonRunnerRemovalFailed},
 		{"throttled for the hour", token, "API rate limit exceeded for installation", 403, 0, ReasonRunnerLookupFailed},
 		{"lookup broken", lookup, "", 400, 0, ReasonRunnerLookupFailed},
 		{"removal broken", removal, "", 400, 41, ReasonRunnerRemovalFailed},
