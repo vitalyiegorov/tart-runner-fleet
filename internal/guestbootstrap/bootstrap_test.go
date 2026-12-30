@@ -362,11 +362,7 @@ func TestExecLauncherStartsDetachedProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer log.Close()
-	// Its own file: /usr/bin/true can be a symlink, which the launcher refuses.
-	command := filepath.Join(root, "command")
-	if err := os.WriteFile(command, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	command := runnableFile(t)
 	process, err := (ExecLauncher{SystemdRunPath: &direct, SudoPath: command, ShutdownPath: command}).Start(context.Background(), ProcessSpec{
 		Path: command, Dir: root, Env: os.Environ(), Log: log,
 	})
@@ -588,6 +584,7 @@ func TestBootstrapTellsTheLauncherWhatKindOfGuestThisIs(t *testing.T) {
 }
 
 func TestExecLauncherFailsClosedWhenManagedScopeNeverStartsSupervisor(t *testing.T) {
+	command := runnableFile(t)
 	root := t.TempDir()
 	boundary := filepath.Join(root, "systemd-run")
 	if err := os.WriteFile(boundary, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
@@ -601,10 +598,10 @@ func TestExecLauncherFailsClosedWhenManagedScopeNeverStartsSupervisor(t *testing
 	process, err := (ExecLauncher{
 		SystemdRunPath: &boundary,
 		ReadyTimeout:   20 * time.Millisecond,
-		SudoPath:       "/usr/bin/true",
-		ShutdownPath:   "/usr/bin/true",
+		SudoPath:       command,
+		ShutdownPath:   command,
 	}).Start(context.Background(), ProcessSpec{
-		Path: "/usr/bin/true", Dir: root, Env: os.Environ(), Log: log,
+		Path: command, Dir: root, Env: os.Environ(), Log: log,
 	})
 	if process != nil || !errors.Is(err, ErrStart) {
 		t.Fatalf("scope startup timeout = %v, %v", process, err)
@@ -612,6 +609,7 @@ func TestExecLauncherFailsClosedWhenManagedScopeNeverStartsSupervisor(t *testing
 }
 
 func TestExecLauncherPropagatesManagedBoundaryStartFailure(t *testing.T) {
+	command := runnableFile(t)
 	root := t.TempDir()
 	boundary := filepath.Join(root, "systemd-run")
 	if err := os.WriteFile(boundary, []byte("not an executable image"), 0o700); err != nil {
@@ -624,10 +622,10 @@ func TestExecLauncherPropagatesManagedBoundaryStartFailure(t *testing.T) {
 	defer log.Close()
 	process, err := (ExecLauncher{
 		SystemdRunPath: &boundary,
-		SudoPath:       "/usr/bin/true",
-		ShutdownPath:   "/usr/bin/true",
+		SudoPath:       command,
+		ShutdownPath:   command,
 	}).Start(context.Background(), ProcessSpec{
-		Path: "/usr/bin/true", Dir: root, Env: os.Environ(), Log: log,
+		Path: command, Dir: root, Env: os.Environ(), Log: log,
 	})
 	if process != nil || err == nil {
 		t.Fatalf("invalid scope executable start = %v, %v", process, err)
@@ -651,12 +649,13 @@ func TestWaitSupervisorReadyRejectsCancellationAndInvalidMarker(t *testing.T) {
 }
 
 func TestExecLauncherValidationCancellationAndStartFailure(t *testing.T) {
+	command := runnableFile(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := (ExecLauncher{}).Start(ctx, ProcessSpec{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled error=%v", err)
 	}
-	for _, spec := range []ProcessSpec{{}, {Path: "/usr/bin/true"}, {Path: "/usr/bin/true", Dir: t.TempDir()}} {
+	for _, spec := range []ProcessSpec{{}, {Path: command}, {Path: command, Dir: t.TempDir()}} {
 		if _, err := (ExecLauncher{}).Start(context.Background(), spec); !errors.Is(err, ErrStart) {
 			t.Fatalf("invalid spec error=%v", err)
 		}
@@ -669,8 +668,8 @@ func TestExecLauncherValidationCancellationAndStartFailure(t *testing.T) {
 	if _, err := (ExecLauncher{}).Start(context.Background(), ProcessSpec{Path: "/definitely/missing", Dir: t.TempDir(), Log: log}); err == nil {
 		t.Fatal("missing executable started")
 	}
-	if _, err := (ExecLauncher{SudoPath: "/usr/bin/true", ShutdownPath: "/usr/bin/true"}).Start(context.Background(), ProcessSpec{
-		Path: "/usr/bin/true", Dir: filepath.Join(t.TempDir(), "missing"), Log: log,
+	if _, err := (ExecLauncher{SudoPath: command, ShutdownPath: command}).Start(context.Background(), ProcessSpec{
+		Path: command, Dir: filepath.Join(t.TempDir(), "missing"), Log: log,
 	}); err == nil {
 		t.Fatal("missing working directory started")
 	}
@@ -685,7 +684,7 @@ func TestExecLauncherValidationCancellationAndStartFailure(t *testing.T) {
 		"missing shutdown":     {ShutdownPath: "/definitely/missing-shutdown"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := launcher.Start(context.Background(), ProcessSpec{Path: "/usr/bin/true", Dir: t.TempDir(), Log: log}); !errors.Is(err, ErrStart) {
+			if _, err := launcher.Start(context.Background(), ProcessSpec{Path: command, Dir: t.TempDir(), Log: log}); !errors.Is(err, ErrStart) {
 				t.Fatalf("invalid supervisor path error=%v", err)
 			}
 		})
@@ -693,6 +692,17 @@ func TestExecLauncherValidationCancellationAndStartFailure(t *testing.T) {
 }
 
 func stringPointer(value string) *string { return &value }
+
+// runnableFile is a regular file: /usr/bin/true can be a symlink, which the launcher
+// refuses before it looks at anything else (issue #591).
+func runnableFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "command")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
 type errorReader struct{ err error }
 

@@ -19,7 +19,7 @@ import (
 func TestTheOfficialClientsDeniedRunnerCallIsForbidden(t *testing.T) {
 	const token, lookup, removal = "/registration-token", "GET /tenant", "DELETE /tenant"
 	for _, test := range []struct {
-		name, call, body string
+		name, call, message string
 		status           int
 		runnerID         int64
 		want             string
@@ -35,7 +35,7 @@ func TestTheOfficialClientsDeniedRunnerCallIsForbidden(t *testing.T) {
 		{"removal broken", removal, "", 400, 41, ReasonRunnerRemovalFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := deregisterAgainst(t, test.call, test.status, test.body, test.runnerID)
+			err := deregisterAgainst(t, test.call, test.status, test.message, test.runnerID)
 			if got := RunnerFailureDetail(err); got != test.want {
 				t.Fatalf("reported as %s, want %s: %v", got, test.want, err)
 			}
@@ -44,16 +44,16 @@ func TestTheOfficialClientsDeniedRunnerCallIsForbidden(t *testing.T) {
 }
 
 // deregisterAgainst removes a runner at a fake GitHub that refuses one kind of call.
-func deregisterAgainst(t *testing.T, call string, status int, body string, runnerID int64) error {
+func deregisterAgainst(t *testing.T, call string, status int, message string, runnerID int64) error {
 	t.Helper()
 	claims := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"exp":%d}`, time.Now().Add(time.Hour).Unix()))
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch request := r.Method + " " + r.URL.Path; {
 		case strings.Contains(request, call):
-			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
-			_, _ = w.Write([]byte(body))
+			_, _ = fmt.Fprintf(w, `{"message":%q}`, message)
 		case strings.HasSuffix(request, "/registration-token"):
 			w.WriteHeader(http.StatusCreated)
 			_, _ = fmt.Fprint(w, `{"token":"synthetic","expires_at":"2099-01-01T00:00:00Z"}`)
