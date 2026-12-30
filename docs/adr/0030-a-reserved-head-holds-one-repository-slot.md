@@ -191,8 +191,27 @@ repository is still lent, and so is the room, to any other repository.
 The price is the one of this record. A repository with one free slot starts no smaller Linux job on the node while its
 head waits for room. They wait as long as the head does, and jobs of other repositories that use the lent room can extend
 that (ADR 0017, ADR 0045). An equal node may run them meanwhile (ADR 0115). One exception stays for Linux work: the single
-small job that ADR 0005 admits before a switch to macOS may still take the slot, once per switch. Passes that start
-macOS work while a macOS job heads the queue do not keep the slot yet (issue #627).
+small job that ADR 0005 admits before a switch to macOS may still take the slot, once per switch.
+
+### Amendment 2026-12-30: macOS jobs behind the head leave it the slot, those ahead of it do not
+
+Four passes that start macOS work never counted the head's slot: behind a macOS head that does not fit, beside a handoff
+to macOS, after the drain of that handoff, and with a macOS head that starts. A younger macOS job of the repository took
+the last slot there. The two passes that did count it, beside a Linux head and in the wave before a switch to Linux, kept
+it from **every** macOS job of the repository, also from one that goes before the head, and a younger job of another
+repository started instead (issue #627).
+
+The rule is now one function, `reservedSlot`, and `appendMacSpawns` asks it, which every macOS admission passes through: a
+macOS job leaves the slot if the reserved head goes before it in the queue. `chargeReservedHead`, which modelled the slot
+as an instance that does not exist, is deleted. Under macOS-exclusive admission nothing is kept: Linux waits there until
+no macOS job is left, so a kept slot would stop both.
+
+Only a **reserved** head keeps the slot. When a macOS head starts in the very tick in which an older Linux job is first
+found not to fit, a younger macOS job of its repository can still take the slot, because the macOS pass runs before the
+Linux pass that reserves. On a node with mixed admission that Linux pass follows in the same tick and reserves, so this
+does not repeat. Keeping the slot for every aged Linux head would close it, and was tried and rejected: such a head can
+itself wait, without a reservation, behind a macOS head that does not fit the host, and then a node with room would refuse
+work for as long as that lasts.
 
 ## Consequences
 
