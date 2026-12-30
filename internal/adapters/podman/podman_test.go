@@ -1116,7 +1116,7 @@ var testLayer = "/home/ci/.local/share/containers/storage/overlay/" + strings.Re
 // controller's `podman ps` waits for that lock, so a big layer stopped the tick.
 func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
 	const instance = "trf-small-abc"
-	inspect := "container inspect --format {{.State.Status}} {{.GraphDriver.Data.UpperDir}} " + instance
+	inspect := "container inspect --format " + inspectLayer + " " + instance
 	empty := "unshare setpriv --pdeathsig KILL find " + testLayer + " -xdev -mindepth 1 -delete"
 	verbs := map[string]struct {
 		remove func(*Adapter, context.Context) error
@@ -1134,19 +1134,20 @@ func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
 	}{
 		"the files go first": {inspected: "exited " + testLayer, want: []string{inspect, empty, "rm"}},
 		// podman rm deletes what is left, as it always did.
-		"files that cannot be deleted":    {inspected: "exited " + testLayer, fail: "unshare", want: []string{inspect, empty, "rm"}},
-		"a container that cannot be read": {inspected: "exited " + testLayer, fail: "container", want: []string{inspect, "rm"}},
-		"a container that runs after all": {inspected: "running " + testLayer, want: []string{inspect, "rm"}},
-		"a container still being mounted": {inspected: "initialized " + testLayer, want: []string{inspect, "rm"}},
-		"a mount not yet cleaned up":      {inspected: "stopped " + testLayer, want: []string{inspect, "rm"}},
-		"a storage driver without layers": {inspected: "exited <no value>", want: []string{inspect, "rm"}},
-		"an empty answer":                 {want: []string{inspect, "rm"}},
-		"the root directory":              {inspected: "exited /", want: []string{inspect, "rm"}},
-		"a directory above the layers":    {inspected: "exited /home/ci/.local/share/containers/storage/overlay", want: []string{inspect, "rm"}},
-		"a path that climbs out":          {inspected: "exited " + testLayer + "/../../..", want: []string{inspect, "rm"}},
-		"an answer with a second line":    {inspected: "warning\nexited " + testLayer, want: []string{inspect, "rm"}},
-		"a relative path":                 {inspected: "exited " + testLayer[1:], want: []string{inspect, "rm"}},
-		"a deletion cut by its deadline":  {inspected: "exited " + testLayer, fail: "unshare", cutShort: true, want: []string{inspect, empty}},
+		"files that cannot be deleted":     {inspected: "exited " + testLayer, fail: "unshare", want: []string{inspect, empty, "rm"}},
+		"a container that cannot be read":  {inspected: "exited " + testLayer, fail: "container", want: []string{inspect, "rm"}},
+		"a container that runs after all":  {inspected: "running " + testLayer, want: []string{inspect, "rm"}},
+		"a container still being mounted":  {inspected: "initialized " + testLayer, want: []string{inspect, "rm"}},
+		"a mount left by a broken cleanup": {inspected: "exited mounted " + testLayer, want: []string{inspect, "rm"}},
+		"a mount not yet cleaned up":       {inspected: "stopped " + testLayer, want: []string{inspect, "rm"}},
+		"a storage driver without layers":  {inspected: "exited <no value>", want: []string{inspect, "rm"}},
+		"an empty answer":                  {want: []string{inspect, "rm"}},
+		"the root directory":               {inspected: "exited /", want: []string{inspect, "rm"}},
+		"a directory above the layers":     {inspected: "exited /home/ci/.local/share/containers/storage/overlay", want: []string{inspect, "rm"}},
+		"a path that climbs out":           {inspected: "exited " + testLayer + "/../../..", want: []string{inspect, "rm"}},
+		"an answer with a second line":     {inspected: "warning\nexited " + testLayer, want: []string{inspect, "rm"}},
+		"a relative path":                  {inspected: "exited " + testLayer[1:], want: []string{inspect, "rm"}},
+		"a deletion cut by its deadline":   {inspected: "exited " + testLayer, fail: "unshare", cutShort: true, want: []string{inspect, empty}},
 	} {
 		for verb, tested := range verbs {
 			t.Run(verb+"/"+name, func(t *testing.T) {

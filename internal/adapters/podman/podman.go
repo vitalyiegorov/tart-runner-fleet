@@ -811,9 +811,13 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 	return a.remove(ctx, "rm", name, "rm", "--force", name)
 }
 
-// exitedLayer matches a container whose processes and mounts are gone, and takes
-// the directory with its own files from podman's overlay store. Nothing else may
-// be emptied.
+// inspectLayer prints a container's state and the directory with its own files in
+// podman's overlay store. Podman names a MergedDir only while that is mounted,
+// which `exited` alone does not rule out.
+const inspectLayer = "{{.State.Status}} {{if .GraphDriver.Data.MergedDir}}mounted {{end}}{{.GraphDriver.Data.UpperDir}}"
+
+// exitedLayer matches a container with no process and no mount left, and takes
+// its directory. Nothing else may be emptied.
 var exitedLayer = regexp.MustCompile(`^exited (/.+/overlay/[0-9a-f]{64}/diff)$`)
 
 // empty deletes an exited container's files. `podman rm` would delete them under
@@ -824,7 +828,7 @@ var exitedLayer = regexp.MustCompile(`^exited (/.+/overlay/[0-9a-f]{64}/diff)$`)
 // It returns no error: what it leaves behind, `podman rm` deletes.
 func (a *Adapter) empty(ctx context.Context, name string) {
 	output, err := a.runner().Run(ctx, "container", "inspect",
-		"--format", "{{.State.Status}} {{.GraphDriver.Data.UpperDir}}", name)
+		"--format", inspectLayer, name)
 	exited := exitedLayer.FindStringSubmatch(strings.TrimSpace(string(output)))
 	if err != nil || exited == nil {
 		return

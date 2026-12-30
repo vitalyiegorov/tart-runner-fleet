@@ -41,8 +41,8 @@ after that took 0.26 s.
 
 - The files are deleted only after everything `podman rm` needs is confirmed:
   ownership, the runner and job evidence, and a stopped container.
-- One `podman container inspect` gives the state and the path. The state must be
-  `exited`, so no process and no mount is left, and the path must be one
+- One `podman container inspect` gives the state, the mount and the path. The state
+  must be `exited`, the layer must not be mounted, and the path must be one
   container's `overlay/<id>/diff` directory. Anything else is left to `podman rm`.
 - If it is cut short, `find` ends with it (`setpriv --pdeathsig`), no `podman rm`
   starts, and the retry has less to delete.
@@ -51,6 +51,8 @@ after that took 0.26 s.
 ## Consequences
 
 - A slow removal delays the worker's next batch, not the tick.
+- A container whose stop was cut short before podman cleaned it up, or a node
+  without `setpriv`, still takes the old way and can delay the tick.
 - A `podman rm` that is killed still leaves a leftover for the next podman process,
   but it now has almost nothing to delete.
 
