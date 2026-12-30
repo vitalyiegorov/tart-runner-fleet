@@ -23,7 +23,7 @@ const follow = (page: Page, rate: number, seconds = 6): readonly Travel[] => {
 const readAlong = (page: Page, rate: number, seconds = 6): readonly Words[] => {
     let words = wordsAt(page(0));
     return follow(page, rate, seconds).map(travel => {
-        words = followWords(words, travel);
+        words = followWords(words, travel, 1 / rate);
         return words;
     });
 };
@@ -116,10 +116,22 @@ for (const rate of [30, 60, 120]) {
             expect(Math.max(...empty)).toBeLessThan(0.45);
         });
 
+        test('words that would only flash are taken back as they come', () => {
+            for (const apart of [0.7, 0.8, 0.9]) {
+                const page: Page = passed => swipe(passed) + swipe(passed - apart);
+                const told = readAlong(page, rate).filter(({ isShown, last }) => isShown && last === 1).length;
+                expect(told / rate).toBeLessThan(0.3);
+                expect(read(page, rate).empty).toBeLessThan(0.75);
+            }
+            /* Who waits a second longer has read them. */
+            const slower = read(passed => swipe(passed) + swipe(passed - 1.5), rate);
+            expect(slower.order).toEqual([0, 1, 2]);
+        });
+
         test('the big job is told of until its paper folds', () => {
             const page: Page = passed => 3 + swipe(passed);
             const told = readAlong(page, rate).filter(({ isShown, last }) => isShown && last === 3).length;
-            expect(follow(page, rate)[told]?.progress).toBeGreaterThan(3.4);
+            expect(follow(page, rate)[told]?.progress).toBeGreaterThan(3.37);
         });
 
         test('quick swipes show no words of a scene that is only passed, and soon those of the last one', () => {

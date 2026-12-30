@@ -1,26 +1,32 @@
 /*
- * The pace of the whole story. To make it calmer or brisker, change the third number of a row below; one scene takes
- * about as many seconds as its stretches divided by their speeds.
+ * The pace of the whole story. To make it calmer or brisker, change the speeds of a row below; one scene takes about as
+ * many seconds as its stretches divided by their speeds.
  */
 
 /** Where nothing on the picture moves, in scenes a second. */
 const QUIET = 1.1;
 /**
  * The stretches of the way in which boxes, camera or paper move, and how fast the picture passes them: from, to, scenes
- * a second. Things move only in the middle of most ways, so an even speed would rush just what there is to see.
+ * a second going on, and coming back. Things move only in the middle of most ways, so an even speed would rush just what
+ * there is to see. What leaves goes faster than what comes: until the next scene enters, no words can stand there.
  */
-const BUSY: readonly (readonly [number, number, number])[] = [
-    [0.24, 0.56, 0.25],
-    [0.76, 0.9, 0.45],
-    [1.3, 1.7, 0.29],
-    [2.28, 2.42, 0.45],
-    [2.46, 2.74, 0.24],
-    [3.05, 3.16, 0.27],
-    [3.37, 3.42, 0.18],
-    [3.44, 3.86, 0.42],
-    [4.28, 4.72, 0.28],
-    [5.26, 5.62, 0.31],
-    [5.64, 5.84, 0.45]
+const BUSY: readonly (readonly [number, number, number, number])[] = [
+    [0.24, 0.36, 0.34, 0.16],
+    [0.42, 0.56, 0.22, 0.6],
+    [0.76, 0.9, 0.4, 0.7],
+    [1.3, 1.7, 0.29, 0.29],
+    [2.04, 2.2, 1.1, 0.35],
+    [2.28, 2.42, 0.6, 0.25],
+    [2.46, 2.74, 0.23, 0.5],
+    [3.05, 3.12, 0.4, 0.25],
+    [3.18, 3.34, 0.35, 0.5],
+    [3.38, 3.42, 0.35, 0.3],
+    [3.44, 3.86, 0.46, 0.42],
+    [4.28, 4.46, 0.34, 0.2],
+    [4.48, 4.72, 0.26, 0.5],
+    [5.26, 5.36, 0.31, 0.2],
+    [5.38, 5.62, 0.31, 0.55],
+    [5.64, 5.84, 0.45, 0.45]
 ];
 /** Over this much of the way the picture slows down for a stretch, and gets going again after it. */
 const EDGE = 0.08;
@@ -59,9 +65,14 @@ export const restAt = (goal: number): Travel => ({ progress: goal, speed: 0, goa
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
-/** The speed that suits what happens at this place. */
-const tempoAt = (progress: number): number =>
-    Math.min(...BUSY.map(([from, to, speed]) => speed + (QUIET - speed) * clamp(Math.max(from - progress, progress - to) / EDGE)));
+/** The speed that suits what happens at this place, on the way to higher numbers or back. */
+const tempoAt = (progress: number, way: number): number =>
+    Math.min(
+        ...BUSY.map(([from, to, on, back]) => {
+            const speed = way > 0 ? on : back;
+            return speed + (QUIET - speed) * clamp(Math.max(from - progress, progress - to) / EDGE);
+        })
+    );
 
 const step = (travel: Travel, goal: number, time: number): Travel => {
     const { progress, speed, page } = travel;
@@ -69,7 +80,7 @@ const step = (travel: Travel, goal: number, time: number): Travel => {
     const left = Math.abs(goal - progress);
     /* A reader who turns back turns the picture round at once, or stops it until the page has come back to it. */
     const before = Math.max(0, speed * way);
-    const tempo = tempoAt(progress);
+    const tempo = tempoAt(progress, way);
     const beyond = way > 0 ? goal - Math.floor(progress) - 1 : Math.ceil(progress) - 1 - goal;
     const pace = page * way < -TURN ? 0 : tempo + (HURRY - tempo) * clamp(beyond * 4);
     const next = Math.min(

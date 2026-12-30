@@ -122,12 +122,18 @@ The picture has to stay true to the scheduler:
   things move and quickly where nothing does. It follows a slow finger directly,
   hurries for a reader who swipes on, and cuts to the finished scene at the end of
   a long way (`src/stage/pace.ts`; the table at its top sets the pace).
-- The words beside it are those of the scene the reader is going to, as soon as the
-  picture shows that scene, or at once for a reader who skips one. The words before
-  them go when the picture leaves their scene (`src/stage/words.ts`; its table says
-  where that is). The place for the words is empty for half a second at most.
+- The words beside it are those of the scene the reader is going to. They come with
+  the first object of that scene, or at once for a reader who skips one, and the
+  words before them go when their scene starts to come apart. A scene that is only
+  passed shows none (`src/stage/words.ts`; its table has both places for each way).
+  On the way to the next scene the place for the words is empty for about half a
+  second.
+- Fades in the story run on `--ink`, never on `opacity` itself: Safari on a Mac holds
+  such a fade still while a trackpad swipe runs, and then cuts to its end
+  (`src/app/story.css`).
 - Until the live picture is ready, a reader sees the printed scene they are in, in
-  its place and size. Its framing is worked out from the cameras
+  its place and size. The print and the words before stay until the next print is
+  there, for 0.4 seconds at most. Its framing is worked out from the cameras
   (`src/stage/still.ts`), never set by hand. The live camera stands where the print
   was taken from and only its lens changes with the window, so the live picture can
   take over without a jump. On a tall window the scene with the cache is the one

@@ -6,41 +6,46 @@ interface Change {
 }
 
 /**
- * Which words stand beside the picture: those of the scene the reader is going to, as soon as the picture shows it, or at
- * once for a reader who skips a scene. The words before them go when the picture leaves their scene.
+ * Which words stand beside the picture: those of the scene the reader is going to. They come when its first object enters
+ * the picture, or at once for a reader who skips a scene, and not at all in a scene that is only passed. The words before
+ * them go when their scene starts to come apart.
  *
- * For each way between two scenes, first going on and then coming back: where the old words leave, and where the new scene
- * can be recognised. The picture takes about four tenths of a second from one to the other.
+ * For each way between two scenes, first going on and then coming back: where the old words leave, and where the new ones
+ * come. A little before the object they belong to, because fading in takes them as long as it takes to fly in.
  */
 const CHANGES: readonly (readonly [Change, Change])[] = [
     [
-        { leave: 0.12, come: 0.3 },
-        { leave: 0.44, come: 0.34 }
+        { leave: 0.22, come: 0.35 },
+        { leave: 0.92, come: 0.6 }
     ],
     [
-        { leave: 1.12, come: 1.33 },
-        { leave: 1.77, come: 1.62 }
+        { leave: 1.2, come: 1.3 },
+        { leave: 1.93, come: 1.83 }
     ],
     [
-        { leave: 2.34, come: 2.49 },
-        { leave: 2.6, come: 2.51 }
+        { leave: 2.12, come: 2.42 },
+        { leave: 2.9, come: 2.6 }
     ],
-    /* Going on, the big job first gets its turn: "fits" has lit up, and its paper begins to fold. */
+    /* Going on, the big job first gets its turn: "fits" has lit up, and its paper comes down on it. */
     [
-        { leave: 3.42, come: 3.55 },
-        { leave: 3.76, come: 3.6 }
-    ],
-    [
-        { leave: 4.32, come: 4.43 },
-        { leave: 4.6, come: 4.5 }
+        { leave: 3.38, come: 3.52 },
+        { leave: 3.9, come: 3.72 }
     ],
     [
-        { leave: 5.2, come: 5.35 },
-        { leave: 5.58, come: 5.47 }
+        { leave: 4.28, come: 4.4 },
+        { leave: 4.86, come: 4.6 }
+    ],
+    [
+        { leave: 5.2, come: 5.36 },
+        { leave: 5.66, come: 5.46 }
     ]
 ];
 /** A page slower than this, in scenes a second, has nearly got where its reader wants it. Before, the next swipe may follow. */
-const CALM = 1;
+const CALM = 0.6;
+/** Faster than this and away from a scene, the reader is on the way to the next one. */
+const AWAY = 0.3;
+/** Words that came less than this many seconds ago go again when the reader swipes on: they would only flash. */
+export const FRESH = 0.25;
 
 export interface Words {
     /** The scene the reader is going to, or is in. */
@@ -48,6 +53,8 @@ export interface Words {
     /** The scene whose words are shown, or were the last to be. */
     readonly last: number;
     readonly isShown: boolean;
+    /** For how many seconds they have been shown. */
+    readonly age: number;
 }
 
 /** Between the two places of a change either scene can be recognised, so there the reader stays in the one they came from. */
@@ -64,16 +71,26 @@ const hasCome = (from: number, to: number, progress: number): boolean =>
     Math.abs(to - from) !== 1 ||
     (to > from ? progress > (CHANGES[from]?.[0].come ?? 0) : progress <= (CHANGES[to]?.[1].come ?? 0));
 
+const isLeft = (scene: number, { goal, page }: Travel): boolean =>
+    Math.sign(goal - scene) === Math.sign(page) && Math.abs(page) > AWAY;
+
+const isPassed = (scene: number, travel: Travel): boolean => Math.abs(travel.page) > CALM || isLeft(scene, travel);
+
 export const wordsAt = (goal: number): Words => {
     const scene = sceneAt(goal, Math.round(goal));
-    return { scene, last: scene, isShown: true };
+    return { scene, last: scene, isShown: true, age: FRESH };
 };
 
-export const followWords = ({ scene: before, last, isShown }: Words, { goal, progress, page, cut }: Travel): Words => {
+export const followWords = ({ scene: before, last, isShown, age }: Words, travel: Travel, seconds: number): Words => {
+    const { goal, progress, cut } = travel;
     const scene = sceneAt(goal, before);
-    if (isShown && (last === scene || (cut === 0 && !hasLeft(last, scene, progress)))) {
-        return { scene, last, isShown };
+    const isKept =
+        last === scene ? age >= FRESH || !isLeft(scene, travel) : cut === 0 && !hasLeft(last, scene, progress);
+    if (isShown && isKept) {
+        return { scene, last, isShown, age: age + seconds };
     }
-    const isDue = cut === 0 && Math.abs(page) < CALM && hasCome(last, scene, progress);
-    return isDue ? { scene, last: scene, isShown: true } : { scene, last, isShown: false };
+    /* Words that were taken back were never read: the next ones need not wait for their place after them. */
+    const told = isShown && last === scene ? Infinity : last;
+    const isDue = cut === 0 && !isPassed(scene, travel) && hasCome(told, scene, progress);
+    return isDue ? { scene, last: scene, isShown: true, age: 0 } : { scene, last: told, isShown: false, age: 0 };
 };

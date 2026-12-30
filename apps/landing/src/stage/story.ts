@@ -1,4 +1,4 @@
-import { HERO_GONE, compose } from './compose';
+import { HERO_GONE, HERO_LIFT, compose } from './compose';
 import { composeEncore } from './encore';
 import { advanceGaze, createGaze, settleGaze } from './gaze';
 import { hang, spotNow } from './hang';
@@ -79,7 +79,7 @@ export const runStory = (options: StoryOptions) => {
     let seconds = 0;
     let own = playground.read().draft;
     let encoreFrom = 0;
-    let loopFrom = 0;
+    let loop = 0;
     let spot = spotNow(options);
     signal.addEventListener('abort', () => {
         cancelAnimationFrame(frame);
@@ -96,12 +96,13 @@ export const runStory = (options: StoryOptions) => {
         }
         const { progress } = gaze.travel;
         const queue = playground.tick(progress > QUEUE_FROM ? passed : 0);
-        /* Out of sight, the opening loop goes back to its start, where every box stands on the mat. */
+        /* The opening loop runs only while its boxes stand on the mat, and starts anew each time they come back. */
         if (progress > HERO_GONE) {
-            loopFrom = seconds;
+            loop = 0;
+        } else if (progress < HERO_LIFT) {
+            loop += passed;
         }
         tellPage(told, gaze);
-        const loop = seconds - loopFrom;
         stage.draw(compose({ ...gaze, progress, seconds, loop, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {
