@@ -71,8 +71,8 @@ the bounded `fleet_host_*` metrics; do not infer pressure from queue age alone.
 
 | Guard | Default | Refusal reason | Refuses when |
 | --- | --- | --- | --- |
-| `minFreeDiskGb` | 60 | `disk reserve` | free bytes on the guest-storage filesystem fall below the floor |
-| `minFreeInodePercent` | 5 | `inode reserve` | free inodes fall below that percentage of the filesystem's total; not applicable when the filesystem has no fixed inode limit |
+| `minFreeDiskGb` | 60 | `disk reserve` | free bytes on the guest-storage filesystem fall below the floor; a Linux container node measures `/` and the disk podman stores on, and the tighter one decides |
+| `minFreeInodePercent` | 5 | `inode reserve` | free inodes fall below that percentage of the filesystem's total, measured on the same disks; not applicable when the filesystem has no fixed inode limit |
 | `minAvailableMemoryMb` | 1024 | `memory reserve` | available memory minus the request falls below the floor |
 | `maxSwapUsedMb` / `swapOutPagesPerSecond` / `swapOutHardPagesPerSecond` / `memoryStallPercent` | 2048 / 10 / 1000 / 10 | `swap pressure` | swap used exceeds the ceiling **and** either the swap-out rate is at or above the hard rate, or it is at or above the threshold (or unmeasured) **and** the memory stall (Linux PSI `some avg10`) is at or above its threshold or is not reported |
 | `minFreeSwapMb` | 1024 | `swap reserve` | free swap (total minus used) falls below the floor **and** the memory stall is at or above `memoryStallPercent` or is not reported; not applicable when the host reports no fixed swap total or has less swap than the floor; `0` turns it off (see the rollback note below) |
@@ -170,7 +170,8 @@ every one failed with `No space left on device` (issue #423,
 [ADR 0083](adr/0083-admission-keeps-an-inode-reserve.md)). The inode reserve is
 checked after the disk reserve, so a node out of both is reported as
 `disk reserve`. `fleet status` prints `inodes N% free` beside the free bytes.
-`fleet doctor` names `inode reserve` and the count against its floor. Both
+`fleet doctor` names `inode reserve` and the count against its floor, and on Linux
+the mount that is short (`disk 4 GiB free on /srv, floor 20`). Both
 values are also exported as `fleet_host_free_inodes` and
 `fleet_host_total_inodes`.
 

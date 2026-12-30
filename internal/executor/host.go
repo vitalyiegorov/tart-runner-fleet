@@ -32,8 +32,8 @@ type HostSnapshot struct {
 	ObservedAt        time.Time
 	AvailableMemoryMB int64
 	FreeDiskGB        int64
-	// FreeInodes and TotalInodes are the inode counts of the same filesystem
-	// FreeDiskGB measures. Free bytes do not say whether a file can be created:
+	// FreeInodes and TotalInodes are the inode counts of a filesystem the guests
+	// need. Free bytes do not say whether a file can be created:
 	// on 2026-10-25 a node with 29 GiB free had no inode left, and every guest
 	// it started failed with ENOSPC (issue #423, ADR 0083). TotalInodes zero is
 	// a filesystem with no fixed inode limit — btrfs allocates them on demand
@@ -41,7 +41,13 @@ type HostSnapshot struct {
 	// an unread value: a probe that cannot read inodes degrades the observation.
 	FreeInodes  int64
 	TotalInodes int64
-	SwapUsedMB  int64
+	// DiskMount and InodeMount are where the measured filesystems are mounted. A
+	// Linux node measures the system disk and the one that holds its containers,
+	// and reports the tighter for bytes and for inodes (issue #616). Empty is a
+	// probe that measures one disk.
+	DiskMount  string
+	InodeMount string
+	SwapUsedMB int64
 	// SwapTotalMB is the host's configured swap, so SwapTotalMB-SwapUsedMB is
 	// what is left of it (issue #546). Zero is a host with no fixed swap total
 	// -- none configured, or macOS, which grows swap on demand -- for which the

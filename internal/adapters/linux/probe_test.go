@@ -362,7 +362,7 @@ func TestParseFreeDiskRejectsUnusableContent(t *testing.T) {
 		"non-numeric":         "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 2 lots 4% /\n",
 		"negative":            "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 2 -9 4% /\n",
 	} {
-		if _, err := parseFreeDiskGB(body); err == nil {
+		if _, err := parseFreeDisk(body); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
@@ -413,9 +413,9 @@ func TestInodeColumnsAreFoundByNameNotPosition(t *testing.T) {
 // otherwise have its used space reported as its free space.
 func TestAvailableColumnIsFoundByNameNotPosition(t *testing.T) {
 	body := "Filesystem Type 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 ext4 100 1048576 2097152 1% /\n"
-	free, err := parseFreeDiskGB(body)
-	if err != nil || free != 2 {
-		t.Fatalf("free = %d GB, %v", free, err)
+	disk, err := parseFreeDisk(body)
+	if err != nil || disk.freeGB != 2 {
+		t.Fatalf("free = %d GB, %v", disk.freeGB, err)
 	}
 }
 
