@@ -41,13 +41,17 @@ executor port.
 
 ## Consequences
 
-- A node whose render node is missing fails to create the container, and the job waits for another node.
+- A node whose render node is missing cannot create the container. It tries again until the device is back, as after
+  every failed creation, and until then the runner keeps its slot. A check at the start of the node would stop
+  the jobs of all profiles instead.
 - **Every node that serves the label must have the grant.** Without it the profile is still valid, and
   its jobs, also those it takes over from another node (ADR 0115), find no chip. The same happens when the
   device exists but the container's user may not open it.
 - Graphics buffers in system memory are not charged to the container's `--memory`, and the 2.6 GiB above may
   not include them. Only the kernel's `ttm` limit bounds them, by default half of the machine's memory
-  (13.5 GiB on omarchy, 29.7 GiB on ubuntu-vitalii). So the profile is for trusted repositories only.
+  (13.5 GiB on omarchy, 29.7 GiB on ubuntu-vitalii). So a leaking test can push the
+  machine into swap, and a reset of the chip ends the drawing of every job on it and of the host's screen. The
+  profile is for trusted repositories only.
 - A node must let the container's user open the device. Arch Linux does by default. Ubuntu needs
   one udev rule (`docs/OPERATIONS.md`, "Browser tests on the graphics chip").
 - An older release refuses the new key. Before rolling back past this change, remove the scale set, the

@@ -2461,8 +2461,9 @@ with the scale set but without the grant would run the jobs on the CPU.
 
 3. **The configuration**, once the node runs a release that knows `gpuProfiles`; an older one refuses the key. Put
    everything into one copy of the active configuration: the image, the profile, its grant, and a scale set in the
-   scope of the one repository whose jobs need it. Name the set after the node, with `sharedLabels: true` when
-   another node serves the label too, and a truthful `maxCapacity`:
+   scope of the one repository whose jobs need it, never of an organization. That repository must be trusted: its jobs
+   share the chip with the host, and graphics memory is outside the container's memory limit. Name the set after the
+   node, with `sharedLabels: true` when another node serves the label too, and a truthful `maxCapacity`:
 
    ```json
    "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": 6144, "diskGb": 50}],
@@ -2485,7 +2486,8 @@ A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`. The label 
 To take the chip away again, or before a rollback to a release without `gpuProfiles`, activate a copy without the scale
 set, the profile and the grant. The scale set stays at GitHub and still takes jobs that nobody runs. If the other node
 keeps its own set, delete this node's set at GitHub once it holds no job, because deleting it drops the jobs it
-holds. If no node keeps one, first change the workflows that ask for the label.
+holds. If no node keeps one, first change the workflows that ask for the label. On Ubuntu, also delete the udev rule
+and run the second command of step 1 again.
 
 ### Byte counters (ADR 0080)
 

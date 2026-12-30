@@ -584,7 +584,9 @@ func (a *Adapter) createArgs(spec executor.InstanceSpec) []string {
 		}
 	}
 	if grants(a.GPUInstancePrefixes, spec.Name) {
-		args = append(args, "--device", gpuDevice)
+		// ADR 0116: the render node of the host's first graphics chip computes and
+		// draws, and cannot reach a screen.
+		args = append(args, "--device", "/dev/dri/renderD128")
 	}
 	args = append(args, spec.Image)
 	return append(args, a.holdCommand()...)
@@ -673,10 +675,6 @@ func ownershipLabels(ownership operations.Ownership) []string {
 		ownershipLabelPrefix + "operation=" + ownership.OperationID,
 	}
 }
-
-// gpuDevice is the render node of the host's first graphics chip: it computes and
-// draws, and cannot reach a screen. A machine with two chips gives the first one.
-const gpuDevice = "/dev/dri/renderD128"
 
 // grants reports whether this instance's profile is one of those granted a
 // device. The profile is read from the `trf-<profile>-<id>` name
