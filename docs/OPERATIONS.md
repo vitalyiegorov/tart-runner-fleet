@@ -2469,13 +2469,23 @@ with the scale set but without the grant would run the jobs on the CPU.
    "executor": {"image": "<the image of step 2>", "gpuProfiles": ["linux-gpu"]}
    ```
 
-4. **Activation.** Provision the set with `fleet scale-sets provision --config <the copy>`, which writes its ID into the
-   copy, validate the copy, and only then activate it, once, with `fleet update apply-latest --config`. The updater
-   goes back to the old file by itself if the node does not get ready, and skips a path that is already active.
+4. **Activation.** Provision the set, which writes its ID into the copy, validate the copy, and only then activate it, once.
+   The updater goes back to the old file by itself if the node does not get ready, and skips a path that is already active.
+
+   ```sh
+   fleet scale-sets provision --config "$COPY" --apply --write \
+     --confirm provision-scale-sets --reason "browser tests on the graphics chip"
+   fleet config validate --mode authority "$COPY"
+   fleet update apply-latest --mode authority --config "$COPY" --confirm automatic-release-update
+   ```
 
 A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`. The label of the shape, here
-`trf-linux-amd64-4x6`, reaches the set too. To take the chip away again, or before a rollback
-to a release without `gpuProfiles`, remove the scale set, the profile and the grant together.
+`trf-linux-amd64-4x6`, reaches the set too.
+
+To take the chip away again, or before a rollback to a release without `gpuProfiles`, activate a copy without the scale
+set, the profile and the grant. The scale set stays at GitHub and still takes jobs that nobody runs. If the other node
+keeps its own set, delete this node's set at GitHub once it holds no job, because deleting it drops the jobs it
+holds. If no node keeps one, first change the workflows that ask for the label.
 
 ### Byte counters (ADR 0080)
 

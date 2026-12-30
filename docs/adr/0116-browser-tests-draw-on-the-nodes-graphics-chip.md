@@ -51,7 +51,7 @@ executor port.
 - A node must let the container's user open the device. Arch Linux does by default. Ubuntu needs
   one udev rule (`docs/OPERATIONS.md`, "Browser tests on the graphics chip").
 - An older release refuses the new key. Before rolling back past this change, remove the scale set, the
-  profile and the grant together.
+  profile and the grant together, and delete the set at GitHub once it holds no job (`docs/OPERATIONS.md`).
 - The policy document gains `gpuProfiles`, so `fleet config policy` shows two nodes that differ in the grant.
   Every digest changes once with the release.
 
