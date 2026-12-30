@@ -162,9 +162,12 @@
      * One swipe never skips a scene: the browser ends it at the next place of rest. Everything after the story is one
      * more such place, taller than the window, and inside it the page rests anywhere. It has to be a single one: Safari
      * 26 flies over the whole of a second one, or never gets to the last lines of the page.
+     *
+     * Not before the footer, the last part, has arrived: until the scenes are there, that place is the only one, and a
+     * page that opens on a slow line would jump to it, past the whole story.
      */
     @media (pointer: coarse) {
-        :root:has(.story:not([data-still])) {
+        :root:has(.story:not([data-still])):has(.closing) {
             scroll-snap-type: y mandatory;
         }
 

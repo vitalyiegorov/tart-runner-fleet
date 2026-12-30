@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+
 import { expect, test } from '@playwright/test';
 
 import { inTurn, openLiveUndrawn } from './live-page';
@@ -131,6 +133,48 @@ test.describe('with a finger', () => {
 
         await goTo(sheet);
         expect(rests).toContain(await swipe(page, -450));
+    });
+});
+
+/** Long enough for the browser to lay out and paint what it has, and to snap to it. */
+const settle = (page: Page) =>
+    page.evaluate(
+        () =>
+            new Promise<void>(resolve => {
+                setTimeout(resolve, 200);
+            })
+    );
+
+test.describe('while the page still arrives', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test('it opens at the top, wherever the line stops for a moment', async ({ page, request, baseURL }) => {
+        /* From another address the scripts do not load, and the page has to stand right without them. */
+        const html = (await (await request.get('/')).text())
+            .replaceAll(/<script[^>]* src=.*?<\/script>/gu, '')
+            .replace('<head>', `<head><base href="${baseURL ?? ''}/">`);
+        const [start = '', ...others] = html.split(/(?=<[a-z]+ class="scene-rest")/u);
+        expect(others.length).toBeGreaterThan(5);
+        /* The first scene has begun, and the only place to rest is the one after the story. */
+        const { promise: rest, resolve: sendRest } = Promise.withResolvers<string>();
+        const server = createServer((_, response) => {
+            response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+            response.write(start);
+            void rest.then(end => response.end(end));
+        });
+        await new Promise<void>(resolve => {
+            server.listen(0, '127.0.0.1', resolve);
+        });
+        const address = server.address();
+        const port = typeof address === 'object' ? address?.port : undefined;
+        await page.goto(`http://127.0.0.1:${port ?? 0}`, { waitUntil: 'commit' });
+        await expect(page.locator('.scene-hero')).toHaveCSS('position', 'static');
+        await settle(page);
+        sendRest(others.join(''));
+        await expect(page.locator('.closing')).toBeAttached();
+        await settle(page);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+        server.close();
     });
 });
 
