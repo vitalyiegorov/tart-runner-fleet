@@ -1445,7 +1445,7 @@ candidate configurations using the existing provision/validate/audit tools,
 canonical inventory and truthful set capacity; do not change production files
 from an image setup script. Initial one-job activation and rollback require
 ADR 0015 evidence. Linux-only native/emulator jobs and release builds stay
-AMD64-pinned. Publishing a finished main release runs on any Linux node: it only
+AMD64-pinned. Publishing a finished release runs on any Linux node: it only
 checks and uploads files, with the `gh` CLI that [layer d](#layer-d-the-shared-tool-list-issue-477)
 added to the `linux-go` guest image (issue #644).
 
