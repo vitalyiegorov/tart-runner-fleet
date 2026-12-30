@@ -61,3 +61,26 @@ func TestIssue625AKeptSlotIsNoPassOver(t *testing.T) {
 		}
 	}
 }
+
+// A head that comes and goes does not wipe out the pass-overs before it.
+func TestIssue625AKeptSlotKeepsTheCount(t *testing.T) {
+	t.Parallel()
+	cfg := containerNodeWorld()
+	cfg.ScopeShareN = 1
+	cfg.Scheduler.RepoCaps = map[string]int{"a/repo": 1, "c/repo": 4}
+	live := []domain.Instance{oracleInstance(cfg, "trf-large-1", "c/repo", "large"), oracleInstance(cfg, "trf-large-2", "c/repo", "large")}
+	head, small := oracleDemand(cfg, "a/repo", 8, 25*time.Minute, "xl"), oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small")
+	check := scopeShareChecker(cfg)
+	var findings []finding
+	for tick, reservation := range []*domain.Reservation{nil, reservationOf(cfg, head), nil} {
+		other := oracleDemand(cfg, "c/repo", int64(10+tick), 23*time.Minute, "small")
+		demands := []domain.Demand{small, other}
+		if reservation != nil {
+			demands = append(demands, head)
+		}
+		findings = append(findings, check(&world{}, admitting(oracleObservation(tick, demands, live, domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 2}, reservation), other))...)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("%d findings, want the second pass-over to be reported", len(findings))
+	}
+}

@@ -1963,12 +1963,15 @@ func scopeShareChecker(cfg worldConfig) checker {
 			// young lanes have their own bounded order -- shortest vector first,
 			// then the repository round-robin of ADR 0005 -- and a young demand
 			// passed over is that order working, not a scope holding the node.
-			// Nor one whose repository has a single slot, which its own head holds.
-			if occupancy[scope] > 0 || !aged(cfg, observation.Now, demand) || holdsReservation(observation, demand) ||
-				(repoCap(cfg, demand.Key.Repo) == 1 && slotKeptFrom(cfg, observation, demand)) {
+			if occupancy[scope] > 0 || !aged(cfg, observation.Now, demand) || holdsReservation(observation, demand) {
 				continue
 			}
 			waiting[scope] = true
+			// The repository's only slot is kept for its own head: still waiting, but not
+			// passed over.
+			if repoCap(cfg, demand.Key.Repo) == 1 && slotKeptFrom(cfg, observation, demand) {
+				continue
+			}
 			overtaker, taken := scopeOvertaker(cfg, observation, occupancy, admitted, prior, demand)
 			if !taken {
 				continue
