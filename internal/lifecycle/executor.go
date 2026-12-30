@@ -354,8 +354,8 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			secret.Destroy()
 			if bootstrapErr != nil {
 				// A guest that names its reason never read the configuration, so no runner
-				// started there. If this write is lost, a container is replaced for nothing.
-				if refused := (stageError{}); errors.As(bootstrapErr, &refused) {
+				// started there. If this write is lost, the container is replaced for nothing.
+				if refused := (stageError{}); e.ContainerGuest && errors.As(bootstrapErr, &refused) {
 					_, _ = e.State.RecordRunner(ctx, instance, 0)
 				}
 				return bootstrapFailure(bootstrapErr)
