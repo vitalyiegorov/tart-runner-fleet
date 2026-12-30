@@ -20,9 +20,9 @@ func TestTheOfficialClientsDeniedRunnerCallIsForbidden(t *testing.T) {
 	const token, lookup, removal = "/registration-token", "GET /tenant", "DELETE /tenant"
 	for _, test := range []struct {
 		name, call, message string
-		status           int
-		runnerID         int64
-		want             string
+		status              int
+		runnerID            int64
+		want                string
 	}{
 		{"lookup unauthenticated", lookup, "", 401, 0, ReasonRunnerForbidden},
 		{"lookup denied", lookup, "", 403, 0, ReasonRunnerForbidden},

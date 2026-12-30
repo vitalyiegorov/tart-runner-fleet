@@ -38,6 +38,8 @@ func (l *fakeLauncher) Start(_ context.Context, spec ProcessSpec) (Process, erro
 	return l.process, l.err
 }
 
+// bootstrapConfig names a runner that is a regular file. A system command such as
+// /usr/bin/true can be a symlink, which the launcher refuses first (issue #591).
 func bootstrapConfig(t *testing.T) Config {
 	t.Helper()
 	root := t.TempDir()
@@ -362,7 +364,7 @@ func TestExecLauncherStartsDetachedProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer log.Close()
-	command := runnableFile(t)
+	command := bootstrapConfig(t).RunnerPath
 	process, err := (ExecLauncher{SystemdRunPath: &direct, SudoPath: command, ShutdownPath: command}).Start(context.Background(), ProcessSpec{
 		Path: command, Dir: root, Env: os.Environ(), Log: log,
 	})
@@ -584,7 +586,7 @@ func TestBootstrapTellsTheLauncherWhatKindOfGuestThisIs(t *testing.T) {
 }
 
 func TestExecLauncherFailsClosedWhenManagedScopeNeverStartsSupervisor(t *testing.T) {
-	command := runnableFile(t)
+	command := bootstrapConfig(t).RunnerPath
 	root := t.TempDir()
 	boundary := filepath.Join(root, "systemd-run")
 	if err := os.WriteFile(boundary, []byte("#!/bin/sh\nsleep 30\n"), 0o700); err != nil {
@@ -609,7 +611,7 @@ func TestExecLauncherFailsClosedWhenManagedScopeNeverStartsSupervisor(t *testing
 }
 
 func TestExecLauncherPropagatesManagedBoundaryStartFailure(t *testing.T) {
-	command := runnableFile(t)
+	command := bootstrapConfig(t).RunnerPath
 	root := t.TempDir()
 	boundary := filepath.Join(root, "systemd-run")
 	if err := os.WriteFile(boundary, []byte("not an executable image"), 0o700); err != nil {
@@ -649,7 +651,7 @@ func TestWaitSupervisorReadyRejectsCancellationAndInvalidMarker(t *testing.T) {
 }
 
 func TestExecLauncherValidationCancellationAndStartFailure(t *testing.T) {
-	command := runnableFile(t)
+	command := bootstrapConfig(t).RunnerPath
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := (ExecLauncher{}).Start(ctx, ProcessSpec{}); !errors.Is(err, context.Canceled) {
@@ -692,17 +694,6 @@ func TestExecLauncherValidationCancellationAndStartFailure(t *testing.T) {
 }
 
 func stringPointer(value string) *string { return &value }
-
-// runnableFile is a regular file: /usr/bin/true can be a symlink, which the launcher
-// refuses before it looks at anything else (issue #591).
-func runnableFile(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "command")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
 
 type errorReader struct{ err error }
 
