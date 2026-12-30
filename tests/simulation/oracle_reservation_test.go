@@ -266,11 +266,13 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 		limit    int
 		waiting  domain.Demand
 		headGone bool
+		headFits bool // but for the measured CPU, which does not bind an aged job
 		wedged   bool
 	}{
 		"the last slot":                   {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")},
 		"a second slot":                   {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
 		"the slot of a head that is gone": {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headGone: true, wedged: true},
+		"a head that could start":         {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headFits: true, wedged: true},
 		"the slot, for an older job":      {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small"), wedged: true},
 		"another repository's job":        {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
 		"the head":                        {limit: 1, waiting: head, wedged: true},
@@ -280,7 +282,10 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 		available := domain.Resources{CPU: 12, MemoryMB: 30_720, Slots: 4}
 		if test.waiting.Key != head.Key { // the head waits for room
 			live = []domain.Instance{oracleInstance(cfg, "trf-xl-1", "c/repo", "xl")}
-			available = domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 3}
+			available = domain.Resources{CPU: 4, MemoryMB: 10_240, Slots: 3}
+		}
+		if test.headFits {
+			available.MemoryMB = 16_384
 		}
 		demands := []domain.Demand{head, test.waiting}
 		if test.headGone {

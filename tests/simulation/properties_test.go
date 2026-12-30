@@ -1318,6 +1318,11 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 		return nil
 	}
 	hold := reservedResidual(cfg, observation, free)
+	// The head is aged, so the measured CPU does not hold it back, only the measured
+	// memory. Judged by both, a head that could start would excuse the refusal of its
+	// whole repository.
+	headFree, _ := tickFreeEnvelope(cfg, observation, true)
+	headFree.MemoryMB = free.MemoryMB
 	var feasible []domain.Demand
 	for _, demand := range observation.Demands {
 		profile := cfg.Scheduler.Profiles[demand.Profile]
@@ -1325,6 +1330,9 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 		// envelope that vector comes out of. Everything else is judged against what
 		// the fleet is allowed to hand out beside it.
 		envelope := hold.envelope(demand, profile.Resources)
+		if demand.Key == hold.head {
+			envelope = headFree
+		}
 		if incarnated[demand.Key] || !envelope.CanFit(profile.Resources) {
 			continue
 		}

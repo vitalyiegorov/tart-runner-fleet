@@ -145,7 +145,10 @@ func tierInversionChecker(cfg worldConfig) checker {
 // waiting is waiting for one that outranks it, and property (n) still bounds how
 // long any tier-based pass-over may last.
 func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen domain.Demand) bool {
-	occupied := reservedRepoSlot(observation, waiting.Key.Repo)
+	occupied := 0
+	if slotKeptFrom(cfg, observation, waiting) {
+		occupied++
+	}
 	for _, instance := range observation.Instances {
 		if instance.ConsumesHostResources() && !instance.State.TearingDown() &&
 			instance.State != domain.InstanceOnlineIdle && instance.Repo == waiting.Key.Repo {
@@ -160,26 +163,11 @@ func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen
 	return occupied < repoCap(cfg, waiting.Key.Repo)
 }
 
-// reservedRepoSlot is the `- 1` of ADR 0030's slack arithmetic: one slot of the
-// reserved head's own repository, set aside before anything else may bid. The
-// head itself never pays it, because tierInversionChecker has already excused
-// every demand holdsReservation names before it asks this question.
-//
-// It reads the reservation from the plan's own next state -- a decision the plan
-// publishes, the same fact `holdsReservation` and `reservedResidual` already
-// read -- and never from any envelope the scheduler computed, so ADR 0031's
-// independence rule holds here exactly as it does there.
-func reservedRepoSlot(observation tickObservation, repo string) int {
-	reservation := observation.Plan.Next.Reservation
-	if reservation == nil || reservation.Demand.Repo != repo {
-		return 0
-	}
-	return 1
-}
-
 // slotKeptFrom reports whether the reserved head holds a slot that this demand of its
-// repository may not take. The head must still be queued and rank ahead: a slot kept for
-// a head that is gone is a hold that never ends, and an older macOS job goes first.
+// repository may not take, the `- 1` of ADR 0030's slack. The head must still be queued and
+// rank ahead: a slot kept for a head that is gone is a hold that never ends, and an older
+// macOS job goes first. The reservation is a decision that the plan publishes, never an
+// envelope of the scheduler, as ADR 0031 asks.
 func slotKeptFrom(cfg worldConfig, observation tickObservation, demand domain.Demand) bool {
 	for _, head := range observation.Demands {
 		if holdsReservation(observation, head) {

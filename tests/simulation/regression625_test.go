@@ -37,19 +37,27 @@ func TestIssue625ARepositoryDoesNotStarveItsOwnLargeJob(t *testing.T) {
 }
 
 // A scope that holds nothing here is not passed over while the only slot of its
-// repository is kept for its own large job. With a second slot it is.
+// repository is kept for its own large job. With a second slot it is, and also when that
+// large job is gone.
 func TestIssue625AKeptSlotIsNoPassOver(t *testing.T) {
 	t.Parallel()
-	for limit, reported := range map[int]bool{1: false, 2: true} {
+	for name, test := range map[string]struct {
+		limit    int
+		headGone bool
+		reported bool
+	}{"the only slot": {limit: 1}, "a second slot": {limit: 2, reported: true}, "the head is gone": {limit: 1, headGone: true, reported: true}} {
 		cfg := containerNodeWorld()
 		cfg.ScopeShareN = 0
-		cfg.Scheduler.RepoCaps = map[string]int{"a/repo": limit, "c/repo": 4}
+		cfg.Scheduler.RepoCaps = map[string]int{"a/repo": test.limit, "c/repo": 4}
 		live := []domain.Instance{oracleInstance(cfg, "trf-large-1", "c/repo", "large"), oracleInstance(cfg, "trf-large-2", "c/repo", "large")}
 		head, small, other := oracleDemand(cfg, "a/repo", 8, 25*time.Minute, "xl"), oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), oracleDemand(cfg, "c/repo", 10, 23*time.Minute, "small")
-		observation := admitting(oracleObservation(0, []domain.Demand{head, small, other}, live,
-			domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 2}, reservationOf(cfg, head)), other)
-		if findings := scopeShareChecker(cfg)(&world{}, observation); (len(findings) > 0) != reported {
-			t.Errorf("cap %d: %d findings, want one = %t", limit, len(findings), reported)
+		demands := []domain.Demand{head, small, other}
+		if test.headGone {
+			demands = demands[1:]
+		}
+		observation := admitting(oracleObservation(0, demands, live, domain.Resources{CPU: 4, MemoryMB: 16_384, Slots: 2}, reservationOf(cfg, head)), other)
+		if findings := scopeShareChecker(cfg)(&world{}, observation); (len(findings) > 0) != test.reported {
+			t.Errorf("%s: %d findings, want one = %t", name, len(findings), test.reported)
 		}
 	}
 }
