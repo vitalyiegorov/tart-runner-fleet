@@ -133,6 +133,8 @@ test('a control does not take the focus unseen while the picture is still loadin
     await page.goto('/');
     await expect(page.locator('.story[data-ready]:not([data-still], [data-live])')).toHaveCount(1);
     const words = page.locator('#label .scene-copy');
+    /* A moment after the scripts are in, the keyboard can get to it. */
+    await expect(words).toHaveCSS('visibility', 'visible');
     const scrollTo = (selector: string) =>
         page.locator(selector).evaluate(element => {
             element.scrollIntoView({ behavior: 'instant' });

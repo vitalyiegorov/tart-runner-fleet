@@ -43,6 +43,12 @@
     opacity: 1;
 }
 
+/* Too far behind the reader, the picture skips what lies between; see `stage/pace.ts`. */
+.story[data-live] canvas[data-cut] {
+    opacity: 0;
+    transition-duration: 120ms;
+}
+
 .scene {
     position: relative;
     height: var(--apart);
@@ -234,6 +240,11 @@
             opacity 320ms ease-out 120ms,
             translate 420ms ease-out 120ms,
             visibility 0s;
+    }
+
+    /* The live picture takes longer than a swipe, and its words come as it arrives. A control in use is not kept waiting. */
+    .story[data-live] .scene[data-now]:not(:focus-within) .scene-copy {
+        transition-delay: 550ms, 550ms, 0s;
     }
 
     .story:not([data-still]) .scene-hero:not([data-now]) .still {

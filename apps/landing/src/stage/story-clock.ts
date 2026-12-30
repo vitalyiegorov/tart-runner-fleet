@@ -35,14 +35,22 @@ const CLOCK: readonly (readonly [number, number])[] = [
     [5.72, 64]
 ];
 
-export const storyClock = (progress: number): number => {
+/** The rows on either side of a scroll position. Past the end, twice the last one. */
+const rowsAt = (progress: number) => {
     const next = CLOCK.findIndex(([at]) => at > progress);
-    if (next <= 0) {
-        return next === 0 ? (CLOCK[0]?.[1] ?? 0) : (CLOCK.at(-1)?.[1] ?? 0);
-    }
-    const [fromAt, from] = CLOCK[next - 1] ?? [0, 0];
-    const [toAt, to] = CLOCK[next] ?? [1, 0];
-    return mix(from, to, (progress - fromAt) / (toAt - fromAt));
+    const to = CLOCK.at(next) ?? [1, 0];
+    return { from: CLOCK[next - 1] ?? to, to };
+};
+
+export const storyClock = (progress: number): number => {
+    const { from, to } = rowsAt(progress);
+    return from === to ? to[1] : mix(from[1], to[1], (progress - from[0]) / (to[0] - from[0]));
+};
+
+/** How much happens around a scroll position, in story seconds for one scene. */
+export const storyDensity = (progress: number): number => {
+    const { from, to } = rowsAt(progress);
+    return from === to ? 0 : (to[1] - from[1]) / (to[0] - from[0]);
 };
 
 /** Story seconds at which each step of the runner's life happens, from plan to delete. */
