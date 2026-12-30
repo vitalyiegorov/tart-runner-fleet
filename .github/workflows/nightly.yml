@@ -21,8 +21,8 @@ jobs:
     # A fork must not schedule nightly work it cannot serve.
     if: github.repository == 'vitalyiegorov/tart-runner-fleet'
     runs-on: [self-hosted, trf-linux-amd64-4x8]
-    # The three steps below may take 20, 30 and 10 minutes on a busy machine.
-    timeout-minutes: 60
+    # The limits of the three steps (20, 10 and 30 minutes) and ten for the setup.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -33,6 +33,8 @@ jobs:
       # goroutines, and I/O.
       - name: Repeated replay, integration, contract, and chaos suites
         run: go test -race -gcflags=modernc.org/...=-d=checkptr=0 -shuffle=on -count=10 -timeout 20m ./tests/chaos ./tests/contract ./tests/integration ./tests/replay
+      - name: Bounded deterministic scheduler fuzzing
+        run: go test -fuzz=FuzzPlanTickDeterministicAndSafe -fuzztime=3m -timeout 10m ./internal/scheduler
       # The simulation harness is deliberately run ONCE. ADR 0031 makes a run a
       # pure function of (trace, config): virtual clock, single writer, every
       # source of nondeterminism drawn from the seed.
@@ -46,5 +48,3 @@ jobs:
       # nightly-simulation.yml, which explores 500 seeds at 320 ticks.
       - name: Deterministic fleet simulation under the race detector
         run: make race-simulation
-      - name: Bounded deterministic scheduler fuzzing
-        run: go test -fuzz=FuzzPlanTickDeterministicAndSafe -fuzztime=3m -timeout 10m ./internal/scheduler
