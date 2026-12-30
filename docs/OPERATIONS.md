@@ -2487,7 +2487,8 @@ To take the chip away again, or before a rollback to a release without `gpuProfi
 set, the profile and the grant. The scale set stays at GitHub and still takes jobs that nobody runs. If the other node
 keeps its own set, delete this node's set at GitHub once it holds no job, because deleting it drops the jobs it
 holds. If no node keeps one, first change the workflows that ask for the label. On Ubuntu, also delete the udev rule
-and run the second command of step 1 again.
+and run the second command of step 1 again. If the chip is missing, first cancel the jobs that wait for it on this
+node: the updater refuses to activate anything while their containers are still being tried.
 
 ### Byte counters (ADR 0080)
 
