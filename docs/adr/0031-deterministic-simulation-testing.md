@@ -292,9 +292,8 @@ every arm three times and compares a digest folded over every plan identity and
 application outcome in tick order. So the nightly runs this package once, and keeps
 `-count=10` for the four suites that genuinely need it. Its limit is the one of
 `make race-simulation`, which CI runs too: a copy in the nightly stayed at 15 minutes
-when CI moved to 30, and the nightly of 2026-12-30 reached it. The same job took 10 to
-16 minutes in CI that day (issue #629). Volume for this harness has its own workflow,
-which explores 500 seeds at 320 ticks.
+when CI moved to 30, and the nightly of 2026-12-30 reached it (issue #629). Volume for
+this harness has its own workflow, which explores 500 seeds at 320 ticks.
 
 That is a re-partitioning, so the budget was also genuinely cut, because a
 budget re-partitioned and not reduced is a budget that grows back. Measured
