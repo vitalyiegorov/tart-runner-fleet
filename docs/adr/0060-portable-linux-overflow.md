@@ -75,7 +75,10 @@ publish jobs (`main-release.yml` and `release.yml` `publish`) stay on
 `trf-linux-amd64-2x4`: their steps are architecture-neutral, but they call the
 `gh` CLI, which the Mac-hosted `linux-go` guest image does not ship. Moving them
 to `linux-go-2x4` on 2026-11-02 (#467) failed the next main release with
-`gh: command not found`, and was reverted.
+`gh: command not found`, and was reverted. The image has had `gh` since 2026-11-03
+(#477), and on 2026-12-30 the publish jobs moved to `linux-go-2x4` (#644): they had
+waited up to 71 minutes for a PC. A test job on the MacBook's guest showed `gh`,
+`shasum`, `tar` and every `gh release` option they use.
 
 The MacBook's ARM64 guest passed full `make ci` and a controller-managed
 ephemeral GitHub canary before this routing change. Production configuration

@@ -167,6 +167,16 @@ func TestSuccessfulMainCIBuildPublishesItsVerifiedArtifact(t *testing.T) {
 	if !strings.Contains(string(manualRelease), `!v*.*.*\+main.*`) {
 		t.Error("the manual tag workflow must ignore automatically generated main release tags")
 	}
+	build, publish, _ := strings.Cut(string(manualRelease), "\n  publish:\n")
+	if !strings.Contains(build, "timeout-minutes: 55\n") {
+		t.Error("a hung build must end before the node ends its guest after 60 minutes (issue #633)")
+	}
+	// No checkout, so gh needs the repository's name.
+	for _, required := range []string{"runs-on: [self-hosted, linux-go-2x4]", "GH_REPO: ${{ github.repository }}"} {
+		if !strings.Contains(publish, required) {
+			t.Errorf("the tag release's publish job must contain %q", required)
+		}
+	}
 
 	buildScript, err := os.ReadFile("../../scripts/build-release.sh") // #nosec G304 -- fixed repository fixture.
 	if err != nil {
