@@ -2940,8 +2940,8 @@ func (r *failureReporter) reportGuestStop(stop lifecycle.GuestStop) {
 }
 
 // reportReplacement names every container that a retry of its provision replaced, and
-// the failure that led there. An empty one means that the controller stopped before the
-// first attempt ended. It is never rate limited, for reportGuestStop's reason.
+// the last failure recorded before that. An empty one means that none was: the controller
+// stopped before an attempt ended. It is never rate limited, for reportGuestStop's reason.
 func (r *failureReporter) reportReplacement(instance operations.Instance, failure string) {
 	cause := "unfinished"
 	if failure != "" {
