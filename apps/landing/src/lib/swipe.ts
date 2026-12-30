@@ -4,7 +4,7 @@ const GLIDE = 330;
 const SPAN = 100;
 const LEAST_SPAN = 40;
 /** A trackpad pushes in every frame. The notches of a wheel come further apart, however fast it is turned. */
-const LEAST_PUSHES = 5;
+const LEAST_PUSHES = 4;
 /** The next swipe may start in the tail of the last one. A rest this near, in windows, is where it starts from. */
 const NEAR = 0.2;
 /** Longer than the longest pause between two frames of one swipe. */
