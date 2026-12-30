@@ -362,8 +362,13 @@ func TestExecLauncherStartsDetachedProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer log.Close()
-	process, err := (ExecLauncher{SystemdRunPath: &direct, SudoPath: "/usr/bin/true", ShutdownPath: "/usr/bin/true"}).Start(context.Background(), ProcessSpec{
-		Path: "/usr/bin/true", Dir: root, Env: os.Environ(), Log: log,
+	// Its own file: /usr/bin/true can be a symlink, which the launcher refuses.
+	command := filepath.Join(root, "command")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	process, err := (ExecLauncher{SystemdRunPath: &direct, SudoPath: command, ShutdownPath: command}).Start(context.Background(), ProcessSpec{
+		Path: command, Dir: root, Env: os.Environ(), Log: log,
 	})
 	if err != nil {
 		t.Fatal(err)
