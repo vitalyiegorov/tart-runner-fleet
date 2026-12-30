@@ -44,6 +44,9 @@ executor port.
 - A node whose render node is missing fails to create the container, and the job waits for another node.
 - **Every node that serves the label must have the grant.** Without it the profile is still valid, and
   its jobs, also those it takes over from another node (ADR 0115), draw on the CPU.
+- Graphics buffers in system memory are not charged to the container's `--memory`, and the 2.6 GiB above may
+  not include them. Only the kernel's `ttm` limit bounds them, by default half of the machine's memory
+  (13.5 GiB on omarchy, 29.7 GiB on ubuntu-vitalii). So the profile is for trusted repositories only.
 - A node must let the container's user open the device. Arch Linux does by default. Ubuntu needs
   one udev rule (`docs/OPERATIONS.md`, "Browser tests on the graphics chip").
 - An older release refuses the new key. Before rolling back past this change, remove the scale set, the
