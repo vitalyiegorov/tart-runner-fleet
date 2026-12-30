@@ -23,11 +23,16 @@ export const LABEL_GRID = { columns: COLUMNS, rows: ROWS } as const;
 /** The font family behind one of the page's font tokens. */
 export const family = (name: string): string => getComputedStyle(document.body).getPropertyValue(name).trim();
 
+/** From the middle of a line down to its baseline. Browsers disagree on `middle`, and the live lettering must lie on the printed one. */
+export const middle = (size: number): number => size * 0.274;
+
 /** The largest size, up to the usual one, at which a name stays on its sheet. */
-const fit = (pen: CanvasRenderingContext2D, text: string, font: (size: number) => string) => {
+const fit = (pen: CanvasRenderingContext2D, text: string, font: (size: number) => string): number => {
     pen.font = font(NAME.size);
     const taken = pen.measureText(text).width;
-    pen.font = font(taken > NAME.width ? (NAME.size * NAME.width) / taken : NAME.size);
+    const size = taken > NAME.width ? (NAME.size * NAME.width) / taken : NAME.size;
+    pen.font = font(size);
+    return size;
 };
 
 /** The large name in red, the runner label strip in green. */
@@ -40,21 +45,21 @@ const drawSheet = (pen: CanvasRenderingContext2D, { name, label, stock }: Sheet)
     pen.globalCompositeOperation = 'lighter';
     pen.fillStyle = RED;
     pen.textAlign = 'center';
-    pen.textBaseline = 'middle';
-    fit(pen, name, size => `800 ${size}px ${display}`);
-    pen.fillText(name, CELL / 2, 232);
+    const nameSize = fit(pen, name, size => `800 ${size}px ${display}`);
+    pen.fillText(name, CELL / 2, 232 + middle(nameSize));
     if (stock === 'linux' || stock === 'mac') {
         const [cpu = '', memory = ''] = name.split('×');
         pen.font = `600 34px ${mono}`;
-        pen.fillText(`${cpu} CPU · ${memory} GiB`, CELL / 2, 370);
+        pen.fillText(`${cpu} CPU · ${memory} GiB`, CELL / 2, 370 + middle(34));
     } else {
-        pen.font = `600 ${Math.min(112, 660 / Math.max(label.length, 1))}px ${mono}`;
-        pen.fillText(label, CELL / 2, 362);
+        const size = Math.min(112, 660 / Math.max(label.length, 1));
+        pen.font = `600 ${size}px ${mono}`;
+        pen.fillText(label, CELL / 2, 362 + middle(size));
     }
     pen.fillStyle = GREEN;
     pen.textAlign = 'left';
     pen.font = `600 38px ${mono}`;
-    pen.fillText(label, 4, STRIP + (CELL - STRIP) / 2, CELL - 8);
+    pen.fillText(label, 4, STRIP + (CELL - STRIP) / 2 + middle(38), CELL - 8);
 };
 
 const keyOf = ({ name, label }: Sheet): string => `${name} ${label}`;
