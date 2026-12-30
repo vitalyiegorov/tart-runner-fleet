@@ -2453,7 +2453,7 @@ to one runner profile. A node needs four things, in this order:
 3. **The profile and its grant**, in the file that the daemon's `--config=` names:
 
    ```json
-   "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": GPUMEM, "diskGb": 50}],
+   "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": 6144, "diskGb": 50}],
    "executor": {"gpuProfiles": ["linux-gpu"]}
    ```
 

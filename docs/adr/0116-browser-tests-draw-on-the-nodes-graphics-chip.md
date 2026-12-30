@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-30, by the owner: both Linux nodes. Issue #ISSUE.
+Accepted, 2026-12-30, by the owner: both Linux nodes. Issue [#637](https://github.com/vitalyiegorov/tart-runner-fleet/issues/637).
 
 ## Context
 
@@ -13,7 +13,8 @@ per second. The three jobs of one run take 34 to 48 minutes each and hold four C
 
 Both Linux nodes have a Radeon 890M that nothing uses. Measured on omarchy on 2026-12-30
 with 19 of the game's tests: 568 s in CI, 295 s on the chip, and 161 s on the chip with two
-browsers side by side on the same four CPUs. All passed.
+browsers side by side on the same four CPUs. All passed. In a runner container with the device, two
+browsers and the site build stay under 2.6 GiB of memory.
 
 ## Decision
 
