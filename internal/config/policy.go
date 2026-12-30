@@ -101,6 +101,10 @@ type Policy struct {
 	// sorted. A profile missing here runs an Android emulator without
 	// acceleration, which is the same silent per-node divergence as #304's.
 	KVMProfiles []string `json:"kvmProfiles"`
+	// GPUProfiles are the profile IDs whose containers are granted the graphics
+	// device, sorted. A node without the grant that serves the same label draws on
+	// the CPU.
+	GPUProfiles []string `json:"gpuProfiles"`
 	// EmulatorSlotsEnabled reports the shared cap without publishing a host path.
 	EmulatorSlotsEnabled bool `json:"emulatorSlotsEnabled,omitempty"`
 	// BaseImageCapabilities is what each of the node's two guest images declares
@@ -263,6 +267,7 @@ func ProjectPolicy(cfg Config) Policy {
 		ExecutorBackend:      string(cfg.Executor.Backend),
 		ExecutorImage:        cfg.Executor.Image,
 		KVMProfiles:          sortedCopy(cfg.Executor.KVMProfiles),
+		GPUProfiles:          sortedCopy(cfg.Executor.GPUProfiles),
 		EmulatorSlotsEnabled: cfg.Executor.EmulatorSlotsDir != "",
 		BaseImageCapabilities: PolicyCapabilities{Linux: sortedCopy(cfg.Linux.BaseImageCapabilities),
 			MacOS: sortedCopy(cfg.MacOS.BaseImageCapabilities)},

@@ -107,7 +107,7 @@ func containerNodeConfig() config.Config {
 	cfg := config.Default()
 	cfg.Executor = config.Executor{Backend: config.ExecutorPodman,
 		Image: "ghcr.io/vitalyiegorov/trf-runner-amd64:2026-08", Binary: "/usr/bin/podman",
-		KVMProfiles: []string{"large"}}
+		KVMProfiles: []string{"large"}, GPUProfiles: []string{"medium"}}
 	return cfg
 }
 
@@ -161,6 +161,9 @@ func TestAConfiguredContainerNodeWiresPodmanEverywhere(t *testing.T) {
 	// the profile off the instance-name prefix the scheduler mints.
 	if !reflect.DeepEqual(adapter.KVMInstancePrefixes, []string{"trf-large-"}) {
 		t.Errorf("kvm prefixes = %v, want the configured profile only", adapter.KVMInstancePrefixes)
+	}
+	if !reflect.DeepEqual(adapter.GPUInstancePrefixes, []string{"trf-medium-"}) {
+		t.Errorf("gpu prefixes = %v, want the configured profile only", adapter.GPUInstancePrefixes)
 	}
 }
 

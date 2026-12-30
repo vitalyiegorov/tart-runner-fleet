@@ -12,6 +12,7 @@ podman run --rm --network=none -e CODEQL_VERSIONS="$codeql_versions" --entrypoin
   work=/home/runner/actions-runner/_work
   mkdir -p "$work/_temp"
   test -w "$work/_temp"
+  test -f /usr/share/vulkan/icd.d/radeon_icd.json
   for version do
     case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) exit 2 ;; esac
     tool="$work/_tool/node/$version/$arch"
@@ -23,5 +24,5 @@ podman run --rm --network=none -e CODEQL_VERSIONS="$codeql_versions" --entrypoin
     test "$("$work/_tool/CodeQL/$version/x64/codeql/codeql" version --format=terse)" = "$version"
   done
   sh /usr/local/libexec/trf-android-sdk/check-android-sdk.sh < /usr/local/libexec/trf-android-sdk/android-sdk-packages.txt
-  printf "Runner user, temporary directory, endpoint, requested Node caches, baked CodeQL and Android SDK verified offline.\n"
+  printf "Runner user, temporary directory, endpoint, requested Node caches, graphics driver, baked CodeQL and Android SDK verified offline.\n"
 ' sh "$@"

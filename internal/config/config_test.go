@@ -252,11 +252,16 @@ func TestDecodeAndEncodePreserveExplicitAssignedTimeout(t *testing.T) {
 func TestValidateRejectsUnsafeOrAmbiguousConfiguration(t *testing.T) {
 	valid := Default()
 	tests := map[string]func(*Config){
-		"missing base":            func(c *Config) { c.Linux.BaseVM = "" },
-		"duplicate profile":       func(c *Config) { c.Linux.Profiles = append(c.Linux.Profiles, c.Linux.Profiles[0]) },
-		"profile exceeds host":    func(c *Config) { c.Linux.Profiles[0].Resources.CPU = c.Linux.Capacity.CPU + 1 },
-		"negative profile disk":   func(c *Config) { c.Linux.Profiles[0].DiskGiB = -1 },
-		"invalid repository":      func(c *Config) { c.Targets[0].Slug = "bad" },
+		"missing base":          func(c *Config) { c.Linux.BaseVM = "" },
+		"duplicate profile":     func(c *Config) { c.Linux.Profiles = append(c.Linux.Profiles, c.Linux.Profiles[0]) },
+		"profile exceeds host":  func(c *Config) { c.Linux.Profiles[0].Resources.CPU = c.Linux.Capacity.CPU + 1 },
+		"negative profile disk": func(c *Config) { c.Linux.Profiles[0].DiskGiB = -1 },
+		"invalid repository":    func(c *Config) { c.Targets[0].Slug = "bad" },
+		"profiles that differ only in case": func(c *Config) {
+			// Instance names are lower case, so both would hold one's device grant.
+			c.Linux.Profiles = append(c.Linux.Profiles, Profile{ID: strings.ToUpper(c.Linux.Profiles[0].ID), Label: "other",
+				Resources: Resources{CPU: 1, MemoryMiB: 1024}})
+		},
 		"duplicate repository":    func(c *Config) { c.Targets = append(c.Targets, c.Targets[0]) },
 		"zero timeout":            func(c *Config) { c.Timeouts.GitHub = 0 },
 		"unsafe disk reserve":     func(c *Config) { c.Guards.MinFreeDiskGiB = 0 },

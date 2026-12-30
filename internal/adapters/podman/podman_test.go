@@ -308,6 +308,7 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 		name     string
 		instance string
 		kvm      []string
+		gpu      []string
 		hold     []string
 		want     string
 	}{
@@ -321,11 +322,37 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 		},
 		{
 			name: "the android profile gets /dev/kvm", instance: "trf-android-abc",
-			kvm: []string{"", "trf-android-"},
+			kvm: []string{"trf-android-"},
 			want: "create --name trf-android-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
 				jobOOMEnv + vectorEnv +
 				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
 				"--device /dev/kvm ghcr.io/example/runner:1 sleep infinity",
+		},
+		{
+			name: "the browser profile gets the graphics device and nothing else", instance: "trf-linux-gpu-abc",
+			kvm: []string{"trf-android-"}, gpu: []string{"trf-linux-gpu-"},
+			want: "create --name trf-linux-gpu-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
+				jobOOMEnv + vectorEnv +
+				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
+				"--device /dev/dri/renderD128 ghcr.io/example/runner:1 sleep infinity",
+		},
+		{
+			name: "a name without a profile gets nothing", instance: "small",
+			kvm: []string{""}, gpu: []string{""},
+			want: "create --name small --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
+				jobOOMEnv + vectorEnv +
+				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
+				"ghcr.io/example/runner:1 sleep infinity",
+		},
+		{
+			// `linux-4x8` and `linux-4x8-web` are two profiles, and a grant to the
+			// first is not one to the second.
+			name: "a profile gets no grant of one whose name it extends", instance: "trf-android-web-abc",
+			kvm: []string{"trf-android-"}, gpu: []string{"trf-android-"},
+			want: "create --name trf-android-web-abc --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
+				jobOOMEnv + vectorEnv +
+				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
+				"ghcr.io/example/runner:1 sleep infinity",
 		},
 		{
 			name: "a configured hold command replaces the default", instance: "trf-small-abc",
@@ -339,7 +366,7 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			host := newFakePodman()
 			adapter := adapterFor(host, &memoryOwnership{records: map[string]operations.Ownership{}})
-			adapter.KVMInstancePrefixes, adapter.HoldCommand = testCase.kvm, testCase.hold
+			adapter.KVMInstancePrefixes, adapter.GPUInstancePrefixes, adapter.HoldCommand = testCase.kvm, testCase.gpu, testCase.hold
 			if err := adapter.Create(context.Background(), spec(testCase.instance)); err != nil {
 				t.Fatalf("Create() = %v", err)
 			}

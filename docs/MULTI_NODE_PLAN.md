@@ -344,6 +344,7 @@ between jobs. It contradicts ADR 0010 and is not considered further.
   Issue #139 made that a validated configuration key, `executor.kvmProfiles`,
   and the adapter reads the profile off the `trf-<profile>-` instance-name
   prefix because `executor.InstanceSpec` deliberately carries no profile field.
+  The graphics chip follows the same rule, for browser tests (ADR 0116).
 - **A container is created, never adopted.** ADR 0010 forbids reusing an
   ephemeral guest, and unlike a Tart clone a container that already holds a
   freshly minted name has unknown history. `Create` therefore refuses a name

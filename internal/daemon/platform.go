@@ -211,7 +211,8 @@ func newPodmanAdapter(store runtimeStore, cfg config.Config, control lifecycle.D
 	return &podman.Adapter{Runner: podman.ExecRunner{Binary: cfg.Executor.Binary},
 		Ownership: store, Confirmation: control,
 		Image: cfg.Executor.Image, HoldCommand: cfg.Executor.HoldCommand,
-		KVMInstancePrefixes: kvmInstancePrefixes(cfg),
+		KVMInstancePrefixes: instancePrefixes(cfg.Executor.KVMProfiles),
+		GPUInstancePrefixes: instancePrefixes(cfg.Executor.GPUProfiles),
 		EmulatorSlotsDir:    cfg.Executor.EmulatorSlotsDir,
 		VectorViewDir:       vectorViewDir(cfg),
 		CommandTimeout:      cfg.Timeouts.Tart, StopTimeout: containerStopGrace,
@@ -230,12 +231,12 @@ func vectorViewDir(cfg config.Config) string {
 	return filepath.Join(cfg.StateDir, "vectorview")
 }
 
-// kvmInstancePrefixes turns the configured profile IDs into the instance-name
+// instancePrefixes turns the configured profile IDs into the instance-name
 // prefixes `reconcile.Controller` mints, which is how the adapter recognises the
-// one profile ADR 0034 grants `/dev/kvm`.
-func kvmInstancePrefixes(cfg config.Config) []string {
-	prefixes := make([]string, 0, len(cfg.Executor.KVMProfiles))
-	for _, profile := range cfg.Executor.KVMProfiles {
+// profiles that are granted a device (ADR 0034, ADR 0116).
+func instancePrefixes(profiles []string) []string {
+	prefixes := make([]string, 0, len(profiles))
+	for _, profile := range profiles {
 		prefixes = append(prefixes, "trf-"+strings.ToLower(profile)+"-")
 	}
 	return prefixes

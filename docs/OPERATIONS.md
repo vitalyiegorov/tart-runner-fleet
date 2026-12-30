@@ -2429,6 +2429,67 @@ podman build --build-arg BASE="$BASE" \
   -f "$REPO/deploy/actions-cache/Containerfile.runner" "$REPO/deploy/actions-cache"
 ```
 
+### Browser tests on the graphics chip
+
+[ADR 0116](adr/0116-browser-tests-draw-on-the-nodes-graphics-chip.md) gives the node's graphics chip
+to one runner profile. Every node that serves the label needs all four things below, in this order. A node
+with the scale set but without the grant would run the jobs on the CPU.
+
+1. **Access.** The container's user has no groups of the host, so everyone must be able to open the
+   render node. `ls -l /dev/dri/renderD128` shows `crw-rw-rw-` on Arch Linux. On Ubuntu, add a rule once. It lets
+   every account of the machine compute and draw with the chip, but not reach the screen:
+
+   ```sh
+   echo 'SUBSYSTEM=="drm", KERNEL=="renderD128", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
+   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm --action=change
+   ```
+
+2. **The driver.** `Containerfile.runner` installs it, but only builds on an unpatched base. Add it to the image a node
+   already runs as one layer, under the next number:
+
+   ```sh
+   printf 'FROM %s\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers && rm -rf /var/lib/apt/lists/*\nUSER runner\n' \
+     "$BASE" | podman build --pull=never -t "$IMAGE" -
+   ```
+
+   `scripts/check-runner-image.sh` fails on an image without the driver. From inside a container the chip must appear by its name, `AMD Radeon ... (RADV ...)`; `llvmpipe` alone is the CPU:
+
+   ```sh
+   podman run --rm --device /dev/dri/renderD128 --user root "$IMAGE" \
+     sh -c 'apt-get update -qq && apt-get install -y -qq vulkan-tools >/dev/null && runuser -u runner -- vulkaninfo --summary' | grep deviceName
+   ```
+
+3. **The configuration**, once the node runs a release that knows `gpuProfiles`; an older one refuses the key. Put
+   everything into one copy of the active configuration: the image, the profile, its grant, and a scale set in the
+   scope of the one repository whose jobs need it, never of an organization. That repository must be trusted: its jobs
+   share the chip with the host, and graphics memory is outside the container's memory limit. Name the set after the
+   node, with `sharedLabels: true` when another node serves the label too, and a truthful `maxCapacity`:
+
+   ```json
+   "linuxProfiles": [{"id": "linux-gpu", "label": "trf-linux-amd64-gpu", "cpu": 4, "memoryMb": 6144, "diskGb": 50}],
+   "executor": {"image": "<the image of step 2>", "gpuProfiles": ["linux-gpu"]}
+   ```
+
+4. **Activation.** Provision the set, which writes its ID into the copy, validate the copy, and only then activate it, once.
+   The updater goes back to the old file by itself if the node does not get ready, and skips a path that is already active.
+
+   ```sh
+   fleet scale-sets provision --config "$COPY" --apply --write \
+     --confirm provision-scale-sets --reason "browser tests on the graphics chip"
+   fleet config validate --mode authority "$COPY"
+   fleet update apply-latest --mode authority --config "$COPY" --confirm automatic-release-update
+   ```
+
+A job asks for it with `runs-on: [self-hosted, trf-linux-amd64-gpu]`. The label of the shape, here
+`trf-linux-amd64-4x6`, reaches the set too.
+
+To take the chip away again, or before a rollback to a release without `gpuProfiles`, activate a copy without the scale
+set, the profile and the grant. The scale set stays at GitHub and still takes jobs that nobody runs. If the other node
+keeps its own set, delete this node's set at GitHub once it holds no job, because deleting it drops the jobs it
+holds. If no node keeps one, first change the workflows that ask for the label. On Ubuntu, also delete the udev rule
+and run the second command of step 1 again. If the chip is missing, first cancel the jobs that wait for it on this
+node: the updater refuses to activate anything while their containers are still being tried.
+
 ### Byte counters (ADR 0080)
 
 `fleet cache-gate --metrics-listen 127.0.0.1:3019` serves

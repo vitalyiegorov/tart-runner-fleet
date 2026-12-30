@@ -38,9 +38,11 @@ const (
 	liveEnvironment = "TRF_PODMAN_LIVE"
 	liveImageEnv    = "TRF_PODMAN_IMAGE"
 	liveKVMEnv      = "TRF_PODMAN_KVM"
+	liveGPUEnv      = "TRF_PODMAN_GPU"
 	defaultLiveImg  = "docker.io/library/alpine:3.20"
 	liveInstance    = "trf-livesmoke-0000000000000000"
 	liveKVMInstance = "trf-livekvm-0000000000000000"
+	liveGPUInstance = "trf-livegpu-0000000000000000"
 	// liveBootstrapInstance is the container the guest helper is exercised in. It
 	// is created with `podman run` rather than through the adapter because it
 	// needs two bind mounts — a guest home and the helper binary — and the
@@ -86,6 +88,7 @@ func liveAdapter(t *testing.T) *podman.Adapter {
 		// that leaks it for ten minutes.
 		HoldCommand:         []string{"sleep", "600"},
 		KVMInstancePrefixes: []string{"trf-livekvm-"},
+		GPUInstancePrefixes: []string{"trf-livegpu-"},
 		CommandTimeout:      2 * time.Minute, StopTimeout: 5 * time.Second}
 }
 
@@ -284,25 +287,28 @@ func TestPodmanSizesSharedMemoryFromTheVector(t *testing.T) {
 
 }
 
-// TestPodmanGrantsKvmOnlyToTheNamedProfile is the ADR 0034 device rule against a
+// TestPodmanGrantsADeviceOnlyToTheNamedProfile is the ADR 0034 device rule against a
 // real runtime, and the one assertion no fake can make: that podman accepts the
-// grant and that the device is actually inside the container. It runs only where
-// /dev/kvm exists, which the Geekom has and a nested CI guest may not.
-func TestPodmanGrantsKvmOnlyToTheNamedProfile(t *testing.T) {
+// grant and that the guest's user can open the device inside the container. Each device
+// is tested only where it exists, and a nested CI guest may have neither.
+func TestPodmanGrantsADeviceOnlyToTheNamedProfile(t *testing.T) {
+	t.Run("kvm", func(t *testing.T) { deviceGrant(t, liveKVMEnv, liveKVMInstance, "/dev/kvm") })
+	t.Run("gpu", func(t *testing.T) { deviceGrant(t, liveGPUEnv, liveGPUInstance, "/dev/dri/renderD128") })
+}
+
+func deviceGrant(t *testing.T, enabled, granted, device string) {
+	t.Helper()
 	adapter := liveAdapter(t)
-	if os.Getenv(liveKVMEnv) == "" {
-		t.Skipf("%s is unset; this machine has no /dev/kvm to grant", liveKVMEnv)
+	if os.Getenv(enabled) == "" {
+		t.Skipf("%s is unset; this machine has no %s to grant", enabled, device)
 	}
 	ctx := context.Background()
-	removeLeftovers(t, liveKVMInstance, liveInstance)
-	t.Cleanup(func() { removeLeftovers(t, liveKVMInstance, liveInstance) })
+	removeLeftovers(t, granted, liveInstance)
+	t.Cleanup(func() { removeLeftovers(t, granted, liveInstance) })
 
-	for _, testCase := range []struct {
-		instance string
-		wantKVM  bool
-	}{
-		{instance: liveKVMInstance, wantKVM: true},
-		{instance: liveInstance, wantKVM: false},
+	for _, testCase := range []struct{ instance, want string }{
+		{instance: granted, want: `test -c "$1" && exec 3<>"$1"`},
+		{instance: liveInstance, want: `test ! -e "$1"`},
 	} {
 		ownership := liveOwnership(testCase.instance)
 		if err := adapter.Create(ctx, executor.InstanceSpec{Name: testCase.instance, Image: liveImage(),
@@ -312,9 +318,8 @@ func TestPodmanGrantsKvmOnlyToTheNamedProfile(t *testing.T) {
 		if err := adapter.Start(ctx, testCase.instance, ownership); err != nil {
 			t.Fatalf("Start %s: %v", testCase.instance, err)
 		}
-		err := exec.CommandContext(ctx, "podman", "exec", testCase.instance, "test", "-c", "/dev/kvm").Run()
-		if (err == nil) != testCase.wantKVM {
-			t.Errorf("%s: /dev/kvm present = %v, want %v (err=%v)", testCase.instance, err == nil, testCase.wantKVM, err)
+		if output, err := exec.CommandContext(ctx, "podman", "exec", testCase.instance, "sh", "-c", testCase.want, "sh", device).CombinedOutput(); err != nil {
+			t.Errorf("%s: %s: %v: %s", testCase.instance, testCase.want, err, output)
 		}
 	}
 }
@@ -520,7 +525,7 @@ func TestPodmanSharesEmulatorSlotsAcrossKVMContainers(t *testing.T) {
 		t.Fatalf("slot ownership: %v: %s", err, output)
 	}
 	adapter.EmulatorSlotsDir = slots
-	names := []string{"trf-livekvm-slota-0000000000000000", "trf-livekvm-slotb-0000000000000000"}
+	names := []string{"trf-livekvm-000000000000000a", "trf-livekvm-000000000000000b"}
 	removeLeftovers(t, names...)
 	t.Cleanup(func() { removeLeftovers(t, names...) })
 	for _, name := range names {
