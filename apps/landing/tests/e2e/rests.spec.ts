@@ -99,7 +99,9 @@ test.describe('with a finger', () => {
         expect(Math.max(...ways)).toBeLessThan(640 * 1.15);
         const [start, end, bottom] = await page.evaluate(() => {
             const { top, height } = getComputedStyle(document.body, '::after');
-            return [parseFloat(top), parseFloat(top) + parseFloat(height), document.documentElement.scrollHeight].map(Math.round);
+            const first = Number(top.replace('px', ''));
+            const last = first + Number(height.replace('px', ''));
+            return [Math.round(first), Math.round(last), document.documentElement.scrollHeight];
         });
         expect([start, end]).toEqual([sheet, bottom]);
         expect(await page.locator('.closing').evaluate(part => getComputedStyle(part, '::after').scrollSnapAlign)).toBe('end');
