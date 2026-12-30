@@ -2,7 +2,6 @@ package replay_test
 
 import (
 	"context"
-	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -28,24 +27,18 @@ import (
 // prints, so the reproduction includes how free space and free inodes are read
 // rather than assuming either.
 const (
-	ubuntuDiskBody = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n" +
-		"/dev/nvme0n1p2   958123456 898123456  30408704      97% /\n"
-	ubuntuInodeBody = "Filesystem       Inodes    IUsed IFree IUse% Mounted on\n" +
-		"/dev/nvme0n1p2 60850176 60850176     0  100% /\n"
+	dfHeader        = "   Avail   Inodes    IFree Mounted on\n"
+	ubuntuInodeBody = dfHeader + "30408704 60850176        0 /\n"
 	// Omarchy's root is btrfs, which allocates inodes dynamically and reports
 	// no inode totals at all.
-	btrfsInodeBody = "Filesystem     Inodes IUsed IFree IUse% Mounted on\n" +
-		"/dev/nvme0n1p2      0     0     0     - /\n"
+	btrfsInodeBody = dfHeader + "30408704        0        0 /\n"
 )
 
-// inodeDisk answers `df -P -k` and `df -P -i` the way GNU df does.
-type inodeDisk struct{ inodes string }
+// inodeDisk answers `df` the way GNU df does.
+type inodeDisk struct{ body string }
 
-func (d inodeDisk) Run(_ context.Context, args ...string) ([]byte, error) {
-	if slices.Contains(args, "-i") {
-		return []byte(d.inodes), nil
-	}
-	return []byte(ubuntuDiskBody), nil
+func (d inodeDisk) Run(context.Context, ...string) ([]byte, error) {
+	return []byte(d.body), nil
 }
 
 func ubuntuProc() fstest.MapFS {
@@ -65,10 +58,10 @@ func ubuntuGuards() executor.Guardrails {
 		MaxLoadAverage: 9, MinCPUidlePercent: 5, MinFreeInodePercent: 5}
 }
 
-func inodeObservation(t *testing.T, inodes string) domain.Observation[domain.Host] {
+func inodeObservation(t *testing.T, disk string) domain.Observation[domain.Host] {
 	t.Helper()
 	now := time.Date(2026, 10, 25, 15, 30, 0, 0, time.UTC)
-	probe := &linux.Probe{FS: ubuntuProc(), Disk: inodeDisk{inodes: inodes}, Now: func() time.Time { return now }}
+	probe := &linux.Probe{FS: ubuntuProc(), Disk: inodeDisk{body: disk}, Now: func() time.Time { return now }}
 	inventory := app.ProductionInventory{Store: nodeCStore{}, Executor: nodeCExecutor{}, Host: probe,
 		Capacity: domain.Resources{CPU: 8, MemoryMB: 16_384, Slots: 4}, Guards: ubuntuGuards()}
 	_, host := inventory.Observe(context.Background())

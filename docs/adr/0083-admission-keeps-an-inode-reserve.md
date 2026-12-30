@@ -4,6 +4,8 @@
 
 Accepted. Issue [#423](https://github.com/vitalyiegorov/tart-runner-fleet/issues/423).
 Adds one guard beside `minFreeDiskGb`. It changes no existing guard.
+Amended 2026-12-30: a container node measures two disks (issue
+[#616](https://github.com/vitalyiegorov/tart-runner-fleet/issues/616)).
 
 ## Context
 
@@ -81,3 +83,25 @@ file can be created.
   filesystem.
 - **Treating a zero total as exhausted.** That would refuse admission on every
   btrfs node permanently, for a limit those filesystems do not have.
+
+## Amendment, 2026-12-30: the container disk counts too
+
+The Linux probe measured `/` only. Podman keeps images and containers in its own
+directory, by default in the account's home, which can be on another disk. That disk
+could fill up while the node kept taking jobs (issue #616; no incident is known).
+
+- **A container node measures `/` and podman's storage directory, and the tighter one
+  decides**, separately for bytes (least free space) and for inodes (lowest free share).
+  A full `/` still refuses work, because the daemon and its database need it.
+- **Podman names the directory** (`podman info`, `store.graphRoot`). A second setting could
+  disagree with podman's own. It is asked until it answers once: moving the storage means
+  restarting the daemon.
+- **A directory that is not known or not readable degrades the whole observation**, like any
+  unread capacity fact: the node starts no new guest until it can be read. The start of a
+  container node already depends on `podman info` (issue #139).
+- **`fleet doctor` names the mount**: `disk 4 GiB free on /srv, floor 20`. `fleet.v1` keeps its
+  fields; they carry the tighter values.
+- **One `df -k --output=avail,itotal,iavail,target <path>...` replaces the two calls of point 1.**
+  Its columns are named in the command, so there is no header to find or translate, and a row
+  that is missing is an error. It needs GNU df, as `df -P -i` with its column names already did.
+- On a node with one disk `df` prints the same row twice, and every figure stays as it was.

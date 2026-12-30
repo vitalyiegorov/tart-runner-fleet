@@ -592,6 +592,10 @@ type HostPressure struct {
 	// filesystem with no fixed inode limit, such as btrfs.
 	FreeInodes  int64
 	TotalInodes int64
+	// DiskMount and InodeMount say which filesystem the figures are about, on a
+	// node that measures more than one disk (issue #616).
+	DiskMount  string
+	InodeMount string
 	// PhysicalMemoryMB is the machine's real memory, zero when unobserved. It
 	// decides nothing here; it lets a refusal be read against what the guests
 	// hold (knee-doctor#1352).

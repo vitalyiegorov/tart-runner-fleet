@@ -270,6 +270,30 @@ func TestHealthyRefusesAContainerRuntimeThatCannotBeTrusted(t *testing.T) {
 	}
 }
 
+func TestStorageRootIsWherePodmanKeepsItsContainers(t *testing.T) {
+	const named = `{"host":{"security":{"rootless":true}},"store":{"graphRoot":"/srv/containers/storage"}}`
+	for name, test := range map[string]struct {
+		info string
+		fail error
+		want string
+	}{
+		"named":       {info: named, want: "/srv/containers/storage"},
+		"not named":   {info: rootlessInfo},
+		"not a path":  {info: `{"store":{"graphRoot":"storage"}}`},
+		"unreadable":  {info: "not json"},
+		"info failed": {info: named, fail: errors.New("podman: exit status 125")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newFakePodman()
+			host.info, host.infoError = test.info, test.fail
+			root, err := adapterFor(host, &memoryOwnership{records: map[string]operations.Ownership{}}).StorageRoot(context.Background())
+			if root != test.want || (err == nil) != (test.want != "") {
+				t.Fatalf("StorageRoot() = %q, %v", root, err)
+			}
+		})
+	}
+}
+
 // TestHealthyProbesOnceAndRetriesAfterAFailure pins the caching rule: a healthy
 // runtime is asked once for the life of the daemon, and an unhealthy one is
 // asked again, because podman that comes back must be picked up without a
