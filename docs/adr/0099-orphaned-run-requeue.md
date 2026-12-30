@@ -154,3 +154,13 @@ Recovery applies its per-job freshness window before evaluating either zero or
 positive assignment counts. Doctor continues to use its own audit freshness.
 Default `mode: off`, `actions: write` permission requirements, and ADR 0034's
 node boundary remain unchanged.
+
+## Amendment, 2026-12-30: the log says what recovery does
+
+The findings were logged at a level the daemon never prints (issue #624), so a run the
+fleet cancelled and started again left no line. Now a finding is printed as a warning
+(`orphan recovery`) when the reading before did not have it. Printing every reading would
+repeat the last ten recoveries for as long as they are in the history. Readings start at
+least 30 seconds apart, and one that comes and goes is printed at every second reading at most.
+There is no limit per scope on top: it would drop a finding that only one reading has. After a
+restart, and after an hour's pause for a missing permission, the daemon prints the history once.
