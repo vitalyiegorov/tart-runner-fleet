@@ -2066,11 +2066,7 @@ func macBackfillBesideHandoff(in Input, plan Plan, macDemands []domain.Demand) P
 	if !in.Config.MixedProfileCohorts {
 		return plan
 	}
-	remaining := belowRepositoryCap(in, plan, demandsExcludingProfile(macDemands, macDemands[0].Profile))
-	if len(remaining) == 0 {
-		return plan
-	}
-	return appendMacSpawns(in, plan, demandsForProfile(remaining, chosenMacProfile(in, remaining)), nil)
+	return appendMacSpawns(in, plan, startableMacDemands(in, plan, demandsExcludingProfile(macDemands, macDemands[0].Profile)), nil)
 }
 
 // planBehindInfeasibleMacHead admits feasible work behind a macOS head an idle
@@ -2101,10 +2097,13 @@ func planBehindInfeasibleMacHead(in Input, plan Plan, linuxDemands, macDemands [
 	// by a backfill wave. With neither, refusing would wedge.
 	remaining := belowRepositoryCap(in, plan, demandsExcludingProfile(macDemands, macHead.Profile))
 	spent := handoff.BackfillAdmitted && hasConsumingForeignMacProfile(in.Instances.Value, macHead.Profile)
-	if len(remaining) > 0 && !spent {
-		plan = planMacOS(in, plan, remaining)
+	if len(remaining) == 0 || spent {
+		return plan
 	}
-	return plan
+	if startable := startableMacDemands(in, plan, remaining); len(startable) > 0 && in.Config.MixedProfileCohorts {
+		return appendMacSpawns(in, plan, startable, nil)
+	}
+	return planMacOS(in, plan, remaining)
 }
 
 // besideAgedForeignHead applies ADR 0045's reservation bound across the platform
@@ -2351,10 +2350,20 @@ func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
 	}
 }
 
-// belowRepositoryCap drops the macOS jobs whose repository has no slot for them. A pass
-// admits one profile and may drain idle macOS runners for it, so it chooses among jobs that
-// can start: one that waits for a slot must not end the pass for a job that fits, and no
-// drain frees its slot.
+// startableMacDemands returns the jobs of the first profile that can start beside what is
+// live. A pass admits one profile, so every veto of appendMacSpawns applies before one is
+// chosen: a job that has to wait must not end the pass for one that can start (issue #627).
+func startableMacDemands(in Input, plan Plan, demands []domain.Demand) []domain.Demand {
+	demands = besideAgedForeignHead(in, belowRepositoryCap(in, plan, demands), foreignQueue(in, plan, domain.PlatformLinux))
+	profile, admissible := remainderMacProfile(in, demands)
+	if !admissible {
+		return nil
+	}
+	return demandsForProfile(demands, profile)
+}
+
+// belowRepositoryCap drops the macOS jobs whose repository has no slot for them. No drain
+// frees one, so none is planned for them.
 func belowRepositoryCap(in Input, plan Plan, demands []domain.Demand) []domain.Demand {
 	counts := activeRepoCounts(appendPlannedSpawns(in.Instances.Value, in.Config, plan.Operations))
 	keepsSlot := reservedSlot(in, plan)
@@ -2412,23 +2421,9 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 	if !ok {
 		return plan
 	}
-	// Every veto of appendMacSpawns applies before the profile is chosen: a job that has to
-	// wait must not end the pass for one of another profile that can start.
 	sub := Plan{Status: PlanReady, Next: plan.Next}
-	macos = besideAgedForeignHead(augmented, belowRepositoryCap(augmented, sub, macos),
-		foreignQueue(augmented, sub, domain.PlatformLinux))
-	target, admissible := remainderMacProfile(augmented, macos)
-	if !admissible {
-		return plan
-	}
-	profileDemands := demandsForProfile(macos, target)
-	if len(profileDemands) == 0 {
-		return plan
-	}
-	savedCursor := plan.Next.DRRCursor
-	sub = appendMacSpawns(augmented, sub, profileDemands, nil)
+	sub = appendMacSpawns(augmented, sub, startableMacDemands(augmented, sub, macos), nil)
 	plan.Operations = append(plan.Operations, sub.Operations...)
-	plan.Next.DRRCursor = savedCursor
 	return plan
 }
 
