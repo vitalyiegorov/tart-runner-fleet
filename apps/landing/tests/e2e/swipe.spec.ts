@@ -17,9 +17,8 @@ test.describe('a page let go on a trackpad', () => {
         expect([judge(1800, 0), judge(1200, 0), judge(-1800, 3000), judge(-1200, 3000)]).toEqual(['catch', 'catch', 'catch', 'catch']);
     });
 
-    test('is left alone when it would get less far, and after a notch of a wheel anywhere', () => {
+    test('is left alone when it would get less far', () => {
         expect([judge(700, 0), judge(-700, 3000)]).toEqual(['leave', 'leave']);
-        expect([0, 700, 1400, 1500, 2900].flatMap(from => [judge(330, from), judge(-330, from)])).not.toContain('catch');
     });
 
     test('goes on to the scene after the one it has as good as reached', () => {

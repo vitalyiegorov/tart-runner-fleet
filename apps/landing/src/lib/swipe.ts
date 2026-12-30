@@ -3,8 +3,8 @@ const GLIDE = 330;
 /** Speed is taken over this many milliseconds: from one frame to the next it jumps about. */
 const SPAN = 100;
 const LEAST_SPAN = 40;
-/** A shorter glide, in windows, is no swipe but reading on, or one notch of a wheel. */
-const LEAST_GLIDE = 0.5;
+/** Less than this many pixels within that time is no swipe but reading on. One notch of a wheel is at most 120. */
+const LEAST_WAY = 150;
 /** The next swipe may start in the tail of the last one. A rest this near, in windows, is where it starts from. */
 const NEAR = 0.2;
 /** Longer than the longest pause between two frames of one swipe. */
@@ -21,9 +21,6 @@ interface Place {
  */
 export const judgeGlide = (glide: number, tops: readonly number[], height: number): 'catch' | 'leave' | 'let go' => {
     const reach = Math.abs(glide);
-    if (reach < height * LEAST_GLIDE) {
-        return 'leave';
-    }
     const ways = tops.map(top => top * Math.sign(glide));
     const next = Math.min(...ways.filter(way => way > 1));
     const behind = Math.max(...ways.filter(way => way <= 1));
@@ -66,10 +63,11 @@ export const catchSwipes = (story: HTMLElement, signal: AbortSignal) => {
         const [from = now] = places;
         const span = now.at - from.at;
         wait();
-        if (now.at - pushed > SPAN || span < LEAST_SPAN) {
+        const way = now.top - from.top;
+        if (now.at - pushed > SPAN || span < LEAST_SPAN || Math.abs(way) < LEAST_WAY) {
             return;
         }
-        const glide = ((now.top - from.top) / span) * GLIDE;
+        const glide = (way / span) * GLIDE;
         const tops = rests.map(rest => rest.getBoundingClientRect().top);
         const verdict = judgeGlide(glide, tops, window.innerHeight);
         if (verdict === 'catch') {
