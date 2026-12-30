@@ -45,6 +45,14 @@ func (s *memoryState) Advance(_ context.Context, change StateChange) (operations
 	return s.instance, nil
 }
 
+func (s *memoryState) ReplaceGuest(_ context.Context, instance operations.Instance) error {
+	if s.recordErr != nil {
+		return s.recordErr
+	}
+	s.instance.State, s.instance.DrainPhase = operations.StateDraining, operations.DrainPhaseProvisionStalled
+	return nil
+}
+
 func (s *memoryState) RecordRunner(_ context.Context, instance operations.Instance, runnerID int64) (operations.Instance, error) {
 	if s.recordErr != nil {
 		return operations.Instance{}, s.recordErr
@@ -154,14 +162,6 @@ type fakeBootstrap struct {
 	// capabilities records what the executor threaded through from the profile's
 	// scale sets, so a test can assert the guest was told what to check for.
 	capabilities *[]string
-	// What the guest answers when a retry asks whether it took a job.
-	tookJob  bool
-	guestErr error
-}
-
-func (b fakeBootstrap) TookJob(_ context.Context, name string) (bool, error) {
-	*b.calls = append(*b.calls, "took-job:"+name)
-	return b.tookJob, b.guestErr
 }
 
 func (b fakeBootstrap) Bootstrap(_ context.Context, name string, secret *githubscaleset.JITSecret,

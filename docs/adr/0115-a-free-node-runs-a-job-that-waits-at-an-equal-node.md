@@ -63,8 +63,8 @@ Where it is asked:
 - **Every drain**, before it may stop the guest. The order of a drain stays: one that stops the guest first for its own reason (dead
   guest, occupancy budget) still does. The confirmations after the removal stay lookups by name and only observe, because
   the inventory asks for them too, on every tick and without authority. Alone they no longer allow a stop.
-- **A retry of a provision**: removed means clear the ID and register again, unless the guest is a container that already
-  took a job (ADR 0010, amendment 2026-12-30); refused means the bootstrap did succeed, so go on.
+- **A retry of a provision**: removed means clear the ID and register again, or replace the guest if it is a container
+  (ADR 0010, amendment 2026-12-30); refused means the bootstrap did succeed, so go on.
 - **Nowhere while registering.** GitHub registered the runner before the guest got its configuration, so the wait for a lookup by name
   is gone. It left a guest in `registering` for good when a quick job had already taken its one-time runner with it.
 

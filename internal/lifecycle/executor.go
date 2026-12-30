@@ -148,6 +148,9 @@ type StateStore interface {
 	// version. It is no lifecycle change: neither the version nor the time the
 	// provisioning deadline reads moves.
 	RecordRunner(ctx context.Context, instance operations.Instance, runnerID int64) (operations.Instance, error)
+	// ReplaceGuest drains an instance whose provision still runs, once that provision
+	// ends, so that its job gets a new guest.
+	ReplaceGuest(ctx context.Context, instance operations.Instance) error
 }
 
 // VMControl is the slice of executor.Backend one runner's lifecycle needs: the
@@ -187,8 +190,6 @@ type Registration interface {
 // argument vector it always did.
 type Bootstrapper interface {
 	Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error
-	// TookJob tells whether a runner in this guest ever took a job.
-	TookJob(context.Context, string) (bool, error)
 }
 
 // DrainControl must derive both answers from fresh GitHub runner/job state.
@@ -234,6 +235,8 @@ type ProvisionExecutor struct {
 	// from what an instance records.
 	Capabilities map[domain.ProfileID][]string
 	WorkFolder   string
+	// ContainerGuest is StdinBootstrapper's: this node's guests outlive their runner.
+	ContainerGuest bool
 }
 
 func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Operation) error {
@@ -318,21 +321,18 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 				instance, err = e.advance(ctx, instance, operations.StateRegistering)
 				break
 			}
-			// The old runner takes no job from here on, but it may have finished one:
-			// GitHub answers the removal of a gone runner like that of an idle one. A
-			// guest serves one job (ADR 0010), so this one only waits for its end.
-			//
+			// That runner takes no job any more, but it may have finished one: GitHub
+			// answers the same for a runner that is gone. A container outlives its
+			// runner and serves one job (ADR 0010), so it is replaced.
+			if instance.RunnerID > 0 && e.ContainerGuest {
+				if err := e.State.ReplaceGuest(ctx, instance); err != nil {
+					return safeError(StagePersist)
+				}
+				return nil
+			}
 			// Cleared before the next registration, so that a crash which loses the new
 			// ID leaves a row that looks for its runner by name.
 			if instance.RunnerID > 0 {
-				tookJob, guestErr := e.Bootstrap.TookJob(ctx, instance.ID)
-				if guestErr != nil {
-					return e.fail(ctx, instance, StageBootstrap)
-				}
-				if tookJob {
-					instance, err = e.advance(ctx, instance, operations.StateRegistering)
-					break
-				}
 				if instance, err = e.State.RecordRunner(ctx, instance, 0); err != nil {
 					return safeError(StagePersist)
 				}
@@ -353,6 +353,11 @@ func (e ProvisionExecutor) Execute(ctx context.Context, operation operations.Ope
 			bootstrapErr := e.Bootstrap.Bootstrap(ctx, instance.ID, secret, e.Capabilities[instance.Profile])
 			secret.Destroy()
 			if bootstrapErr != nil {
+				// A guest that names its reason never read the configuration, so no runner
+				// started there. If this write is lost, a container is replaced for nothing.
+				if refused := (stageError{}); errors.As(bootstrapErr, &refused) {
+					_, _ = e.State.RecordRunner(ctx, instance, 0)
+				}
 				return bootstrapFailure(bootstrapErr)
 			}
 			instance, err = e.advance(ctx, instance, operations.StateRegistering)
@@ -971,41 +976,6 @@ type StdinBootstrapper struct {
 	Roaming, Home string
 }
 
-// tookJobScript looks for the log that GitHub's runner opens for each job it takes,
-// and for nothing else: the image already holds a log of the runner itself. A
-// directory that find can't read is an error, never "no job".
-const (
-	tookJobScript = `logs=$(find "$HOME/actions-runner" -maxdepth 2 -path '*/_diag/Worker_*') || exit 1; [ -z "$logs" ] || exit 3`
-	exitTookJob   = 3
-)
-
-// TookJob asks a container only. A virtual machine powers off when its runner exits
-// (ADR 0010), so it is never there to be used again.
-func (b StdinBootstrapper) TookJob(ctx context.Context, name string) (bool, error) {
-	if !b.ContainerGuest {
-		return false, nil
-	}
-	if domain.ValidateInstanceName(name) != nil || b.Runner == nil {
-		return false, operations.ErrInvalid
-	}
-	ctx, cancel := b.limit(ctx)
-	defer cancel()
-	err := b.Runner.Run(ctx, strings.NewReader(""), "exec", name, "bash", "-c", tookJobScript)
-	var status exitStatus
-	if errors.As(err, &status) && status.ExitCode() == exitTookJob {
-		return true, nil
-	}
-	return false, err
-}
-
-func (b StdinBootstrapper) limit(ctx context.Context) (context.Context, context.CancelFunc) {
-	timeout := b.Timeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	return context.WithTimeout(ctx, timeout)
-}
-
 func (b StdinBootstrapper) Bootstrap(ctx context.Context, name string, secret *githubscaleset.JITSecret,
 	capabilities []string) error {
 	if domain.ValidateInstanceName(name) != nil || secret == nil || b.Runner == nil {
@@ -1023,7 +993,11 @@ func (b StdinBootstrapper) Bootstrap(ctx context.Context, name string, secret *g
 	if b.ContainerGuest {
 		args = append(args, guestbootstrap.ContainerFlag)
 	}
-	commandCtx, cancel := b.limit(ctx)
+	timeout := b.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	commandCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := b.selectGate(commandCtx, name); err != nil {
 		return err

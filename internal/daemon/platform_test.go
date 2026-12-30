@@ -95,9 +95,6 @@ func TestNonAppleNodesObserveFromProcWithNoBackend(t *testing.T) {
 		if err := node.readiness(cfg).Wait(context.Background(), operations.Instance{}); !errors.Is(err, noexecutor.ErrNoBackend) {
 			t.Errorf("%s readiness = %v", goos, err)
 		}
-		if took, err := node.bootstrap(cfg).TookJob(context.Background(), "trf-small-1"); took || !errors.Is(err, noexecutor.ErrNoBackend) {
-			t.Fatalf("took a job on a node with no backend = %v, %v", took, err)
-		}
 		if err := node.bootstrap(cfg).Bootstrap(context.Background(), "trf-small-1", nil, nil); !errors.Is(err, noexecutor.ErrNoBackend) {
 			t.Errorf("%s bootstrap = %v", goos, err)
 		}

@@ -266,10 +266,6 @@ func (unreachableGuest) Wait(context.Context, operations.Instance) error {
 	return noexecutor.ErrNoBackend
 }
 
-func (unreachableGuest) TookJob(context.Context, string) (bool, error) {
-	return false, noexecutor.ErrNoBackend
-}
-
 func (unreachableGuest) Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error {
 	return noexecutor.ErrNoBackend
 }

@@ -2263,13 +2263,35 @@ func (readyProbe) Wait(context.Context, operations.Instance) error { return nil 
 
 type bootstrapProbe struct{}
 
-func (bootstrapProbe) TookJob(context.Context, string) (bool, error) { return false, nil }
-
 func (bootstrapProbe) Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error {
 	return nil
 }
 
 func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
+	provisionUntil(t, writeConfig(t, true), 0, isAssigned)
+}
+
+// Only a node that runs containers replaces a guest that got a runner before.
+func TestRuntimeExecutorsReplaceAUsedContainer(t *testing.T) {
+	provisionUntil(t, writeConfig(t, true), 41, isAssigned)
+	path := writeConfig(t, true)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.Replace(raw, []byte(`{"baseVm"`), []byte(`{"executor":{"backend":"podman","image":"localhost/runner:1"},"baseVm"`), 1)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provisionUntil(t, path, 41, func(state operations.State) bool { return state.TearingDown() || state == operations.StateDeleted })
+}
+
+func isAssigned(state operations.State) bool { return state == operations.StateAssigned }
+
+// provisionUntil runs the daemon until its own executors bring a planned guest, whose
+// row may name an earlier runner, to its end.
+func provisionUntil(t *testing.T, configPath string, runnerID int64, reached func(operations.State) bool) {
+	t.Helper()
 	d := testDependencies(t)
 	vm := &lifecycleVM{}
 	d.newVM = func(runtimeStore, config.Config, lifecycle.DrainControl) lifecycle.VMControl { return vm }
@@ -2299,6 +2321,10 @@ func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
 			return nil, err
 		}
 		opened = store
+		if _, err := store.RecordRunner(ctx, instance, runnerID); err != nil {
+			_ = store.Close()
+			return nil, err
+		}
 		return store, nil
 	}
 
@@ -2310,7 +2336,7 @@ func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runWithDependencies(ctx, options{ConfigPath: writeConfig(t, true), DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0", Mode: reconcile.Authority}, d)
+		done <- runWithDependencies(ctx, options{ConfigPath: configPath, DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0", Mode: reconcile.Authority}, d)
 	}()
 	select {
 	case <-ready:
@@ -2324,7 +2350,7 @@ func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		instance, err := opened.Instance(context.Background(), "trf-small-runtime")
-		if err == nil && instance.State == operations.StateAssigned {
+		if err == nil && reached(instance.State) {
 			cancel()
 			if err := <-done; err != nil {
 				t.Fatal(err)
@@ -2338,7 +2364,7 @@ func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
 	}
 	cancel()
 	<-done
-	t.Fatal("provision operation did not reach assigned")
+	t.Fatal("the provision did not reach its end")
 }
 
 // TestFailureReporterCountsEveryOccurrenceItDoesNotLog is the pairing that made

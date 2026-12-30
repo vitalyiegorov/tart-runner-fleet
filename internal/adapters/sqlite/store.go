@@ -1156,6 +1156,12 @@ func (s *Store) RecordRunner(ctx context.Context, instance operations.Instance, 
 	return instance, nil
 }
 
+// ReplaceGuest drains an instance behind the provision that made it, exactly as a
+// completion read during that provision does.
+func (s *Store) ReplaceGuest(ctx context.Context, instance operations.Instance) error {
+	return s.enqueueDemandDrain(ctx, instance, operations.DrainPhaseProvisionStalled, []string{instance.Ownership.OperationID})
+}
+
 func (s *Store) LiveInstances(ctx context.Context) ([]operations.Instance, error) {
 	rows, err := s.dbQuery(ctx, "instances.live.query", selectInstance+`WHERE state<>? ORDER BY id`, operations.StateDeleted)
 	if err != nil {

@@ -1141,7 +1141,7 @@ func runWithDependencies(ctx context.Context, opts options, d dependencies) (ret
 					Registration: control, Bootstrap: withCacheGate(d.bootstrap(cfg),
 						newCacheGate(ctx, cfg, health, d.now, d.gateFetch, d.after, reporter.logger.Warn), newNPMRoute(ctx, cfg, health, d.now, d.gateFetch), cfg.CacheGate), Bases: map[domain.Platform]string{
 						domain.PlatformLinux: d.linuxImage(cfg), domain.PlatformMacOS: cfg.MacOS.BaseVM}, DiskGiB: diskGiB,
-					Capabilities: profileCapabilities(cfg)},
+					Capabilities: profileCapabilities(cfg), ContainerGuest: runsContainers(cfg)},
 				lifecycle.OperationDrain: lifecycle.DrainExecutor{State: store, VM: vm, Control: control,
 					ConfirmationMaxAge: deletionConfirmationMaxAge, Guest: guestProbe(d.guestExec, cfg), Now: d.now,
 					OnAbort: reporter.reportDrainAbort, OnStop: reporter.reportGuestStop, Traffic: traffic, Refusal: d.runnerRefusalReader(cfg, store, refusals)},

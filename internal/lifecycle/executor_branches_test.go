@@ -22,6 +22,10 @@ func (missingState) Advance(context.Context, StateChange) (operations.Instance, 
 	return operations.Instance{}, operations.ErrNotFound
 }
 
+func (missingState) ReplaceGuest(context.Context, operations.Instance) error {
+	return operations.ErrNotFound
+}
+
 func (missingState) RecordRunner(context.Context, operations.Instance, int64) (operations.Instance, error) {
 	return operations.Instance{}, operations.ErrNotFound
 }
@@ -34,6 +38,8 @@ func (s stuckState) Instance(context.Context, string) (operations.Instance, erro
 func (s stuckState) Advance(context.Context, StateChange) (operations.Instance, error) {
 	return s.instance, nil
 }
+
+func (s stuckState) ReplaceGuest(context.Context, operations.Instance) error { return nil }
 
 func (s stuckState) RecordRunner(context.Context, operations.Instance, int64) (operations.Instance, error) {
 	return s.instance, nil

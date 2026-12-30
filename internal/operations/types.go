@@ -221,7 +221,8 @@ const (
 	// re-verified: a fresh probe that the guest answers aborts the drain (ADR 0040).
 	DrainPhaseGuestUnresponsive = 7
 	// DrainPhaseProvisionStalled reclaims an instance whose provisioning has
-	// failed to get past one step for longer than the provisioning deadline. It
+	// failed to get past one step for longer than the provisioning deadline, or a
+	// container whose failed bootstrap may have started a runner (ADR 0010). It
 	// never became a runner, so there is no Running state to abort back to: busy
 	// evidence on its runner name fails the guard and retries instead, and the
 	// drain otherwise proceeds to a fresh clone for the same demand (ADR 0067).

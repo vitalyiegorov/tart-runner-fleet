@@ -21,8 +21,8 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/operations"
 )
 
-// No guest is stopped while GitHub has a job on its runner (ADR 0115), and none gets
-// a second runner after its job (ADR 0010).
+// No guest is stopped while GitHub has a job on its runner (ADR 0115), and no
+// container gets a second runner configuration (ADR 0010).
 //
 // The world runs the real provision and drain executors, control router, store
 // and scale-set adapter against a GitHub that answers as measured on 2026-12-29:
@@ -52,7 +52,8 @@ type removalWorld struct {
 	// The one guest: its listener's runner, zero for none, and its power.
 	listener  int64
 	power     domain.InstancePower
-	worked    bool // a job ran in it
+	container bool // it outlives its runner
+	replaced  bool // by a retry of its provision
 	violation string
 }
 
@@ -180,10 +181,6 @@ func (w *removalWorld) Wait(context.Context, operations.Instance) error {
 	return w.around(func() error { return nil })
 }
 
-func (w *removalWorld) TookJob(context.Context, string) (bool, error) {
-	return w.worked, w.around(func() error { return nil })
-}
-
 func (w *removalWorld) Bootstrap(_ context.Context, _ string, secret *githubscaleset.JITSecret, _ []string) error {
 	return w.around(func() error {
 		id, err := strconv.ParseInt(strings.TrimPrefix(secret.Reveal(), "jit-"), 10, 64)
@@ -193,8 +190,8 @@ func (w *removalWorld) Bootstrap(_ context.Context, _ string, secret *githubscal
 		if w.busy != 0 && w.busy == w.listener {
 			w.violation = "bootstrap replaced a working runner"
 		}
-		if w.worked {
-			w.violation = "a guest that ran a job got a second runner"
+		if w.container && len(w.configured) > 0 {
+			w.violation = "a container that may have run a job got another runner"
 		}
 		w.listener, w.configured[id] = id, true
 		return nil
@@ -272,7 +269,7 @@ func (r removalRun) planDrain(phase int) {
 func (r removalRun) finishJob() {
 	if r.world.busy != 0 {
 		r.world.forget(r.world.busy) // a one-time runner leaves with its job
-		r.world.busy, r.world.listener, r.world.worked = 0, 0, true
+		r.world.busy, r.world.listener = 0, 0
 	}
 }
 
@@ -282,6 +279,7 @@ func (r removalRun) step() {
 	case 0, 1:
 		if !r.instance().State.TearingDown() {
 			r.attempt(r.provision.Execute, lifecycle.OperationProvision)
+			w.replaced = w.replaced || r.instance().State.TearingDown()
 		}
 	case 2:
 		if w.busy == 0 && w.listener != 0 && w.registered(w.listener) {
@@ -308,7 +306,7 @@ func (r removalRun) step() {
 func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	t.Helper()
 	w := &removalWorld{random: rand.New(rand.NewPCG(seed, 115)), faults: true, names: map[string]int64{}, configured: map[int64]bool{}, nextID: 100, set: 7,
-		power: domain.InstancePowerStopped}
+		power: domain.InstancePowerStopped, container: seed%4 < 2}
 	helps, job := int64(0), operations.PreassignedRequestIDFloor|int64(seed+1)
 	if seed%2 == 1 {
 		w.set, helps, job = helpedSet, helpedSet, int64(seed+1)
@@ -321,7 +319,7 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 	if err := store.CreateInstance(context.Background(), operations.Instance{ID: id, Repo: "owner/repo", Platform: domain.PlatformLinux,
 		Profile: "small", Route: "linux-small", Resources: domain.Resources{CPU: 1, MemoryMB: 2048, Slots: 1},
 		Demand: domain.DemandKey{Repo: "owner/repo", RunID: 1, Attempt: 1, JobID: job}, HelpsSet: helps, State: operations.StatePlanned, Version: 1,
-		Ownership: operations.Ownership{ControllerID: "controller", ResourceID: id, OperationID: "spawn-" + id}}); err != nil {
+		Ownership: operations.Ownership{ControllerID: "controller", ResourceID: id, OperationID: "spawn"}}); err != nil {
 		t.Fatal(err)
 	}
 	router := lifecycle.ControlRouter{State: store, Demand: removalEvidence{helps: helps != 0}, Sources: map[lifecycle.SourceKey]lifecycle.SourceBinding{
@@ -332,7 +330,7 @@ func newRemovalRun(t *testing.T, store *sqlite.Store, seed uint64) removalRun {
 		return ready
 	}
 	return removalRun{t: t, world: w, store: store, id: id,
-		provision: lifecycle.ProvisionExecutor{State: store, VM: w, Ready: w, Registration: router, Bootstrap: w,
+		provision: lifecycle.ProvisionExecutor{State: store, VM: w, Ready: w, Registration: router, Bootstrap: w, ContainerGuest: w.container,
 			Bases: map[domain.Platform]string{domain.PlatformLinux: "linux-base"}},
 		drain:   lifecycle.DrainExecutor{State: store, VM: w, Control: router, After: immediately},
 		helpers: lifecycle.HelpingGuests{Store: store, Control: router, Report: func(string, string) {}}}
@@ -349,15 +347,25 @@ func TestNoGuestIsStoppedWhileAJobRunsOnIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = store.Close() }()
-			worked, protected := 0, 0
+			// The provision that a replaced guest's drain waits for; one stands for all.
+			if _, err := store.ApplyPlan(context.Background(), operations.Plan{ID: "plan", CreatedAt: time.Now(), Scheduler: operations.SchedulerState{Version: 1},
+				Operations: []operations.Operation{{ID: "spawn", IdempotencyKey: "spawn", EffectKey: "spawn", Kind: lifecycle.OperationProvision,
+					ResourceID: "guest", Payload: []byte(`{}`), AvailableAt: time.Now()}}}); err != nil {
+				t.Fatal(err)
+			}
+			worked, protected, replaced := 0, 0, 0
 			for seed := part * seeds; seed < (part+1)*seeds; seed++ {
-				hadJob, drained := newRemovalRun(t, store, seed).run(seed)
+				run := newRemovalRun(t, store, seed)
+				hadJob, drained := run.run(seed)
 				worked += hadJob
 				protected += drained
+				if run.world.replaced {
+					replaced++
+				}
 			}
 			// The faults must reach the state the property is about, or it proves nothing.
-			if worked < seeds/4 || protected == 0 {
-				t.Fatalf("too few runs reached a job (%d) or a drain beside one (%d)", worked, protected)
+			if worked < seeds/4 || protected == 0 || replaced == 0 {
+				t.Fatalf("too few runs reached a job (%d), a drain beside one (%d) or a replaced container (%d)", worked, protected, replaced)
 			}
 		})
 	}

@@ -602,6 +602,10 @@ func (s *portState) Advance(_ context.Context, change lifecycle.StateChange) (op
 	return s.instance, nil
 }
 
+func (s *portState) ReplaceGuest(context.Context, operations.Instance) error {
+	return operations.ErrConflict
+}
+
 func (s *portState) RecordRunner(_ context.Context, _ operations.Instance, runnerID int64) (operations.Instance, error) {
 	s.instance.RunnerID = runnerID
 	return s.instance, nil
@@ -619,8 +623,6 @@ func (portRegistration) AcquireAndGenerateJIT(context.Context, int64, string, st
 }
 
 type portBootstrap struct{}
-
-func (portBootstrap) TookJob(context.Context, string) (bool, error) { return false, nil }
 
 func (portBootstrap) Bootstrap(context.Context, string, *githubscaleset.JITSecret, []string) error {
 	return nil

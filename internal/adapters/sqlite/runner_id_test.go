@@ -45,6 +45,26 @@ func TestRecordRunnerKeepsTheRowItWasReadFrom(t *testing.T) {
 	}
 }
 
+func TestAReplacedGuestDrainsOnceItsProvisionEnds(t *testing.T) {
+	ctx := context.Background()
+	store := raceStore(t, operations.StateReachable, "")
+	read, err := store.Instance(ctx, "runner-alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReplaceGuest(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.Instance(ctx, read.ID)
+	if err != nil || stored.State != operations.StateDraining || stored.DrainPhase != operations.DrainPhaseProvisionStalled {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	var waitsFor string
+	if err := store.db.QueryRow(`SELECT depends_on FROM operation_dependencies WHERE operation_id='event-drain-runner-alpha'`).Scan(&waitsFor); err != nil || waitsFor != "spawn-101" {
+		t.Fatalf("the drain waits for %q, %v", waitsFor, err)
+	}
+}
+
 // A guest an older release created has no ID; the upgrade must read it as none.
 func TestMigrationEighteenAddsTheRunnerIDToExistingGuests(t *testing.T) {
 	ctx := context.Background()
