@@ -211,11 +211,14 @@ another Linux job has overtaken the reserved one, a macOS job behind it in its r
 nobody needs yet, until the next Linux pass has judged. Checking the order of the queue here was tried and rejected,
 because in random plans it gave the slot away in other ticks.
 
-A pass admits one macOS profile and may drain idle macOS runners for it. Three passes choose among jobs that are not first
-in the queue: behind a macOS head, beside a handoff, and beside a Linux head. They now share `startableMacDemands`, which
-takes the first profile with a job that can start: its repository has a slot, it leaves the room of a waiting Linux head
-(ADR 0049), and it fits. Otherwise a job that has to wait could end the pass for one that fits, or drain a runner although
-no drain frees its slot.
+A pass admits one macOS profile. Beside a Linux head and beside a handoff, `startableMacDemands` therefore takes the first
+profile with a job that can start: its repository has a slot, it leaves the room of a waiting Linux head (ADR 0049), and
+it fits. Otherwise a job that has to wait could end the pass for one that can start. Behind a macOS head only one other
+profile is left, so that pass drops just the jobs without a slot: it may drain an idle macOS runner, and no drain frees a
+slot.
+
+The instance that did not exist also hid the reserved head from ADR 0049, which then protected the Linux job behind it.
+The head itself is protected now, and that job no longer is.
 
 Only a **reserved** head keeps the slot. When a macOS head starts in the very tick in which an older Linux job is first
 found not to fit, a younger macOS job of its repository can still take the slot, because the macOS pass runs before the

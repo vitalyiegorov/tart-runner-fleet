@@ -21,8 +21,6 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 		guest.State = state
 		return []domain.Instance{guest}
 	}
-	base.Profiles["signer"] = domain.Profile{ID: "signer", Platform: domain.PlatformMacOS, Route: "macos-signer",
-		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
 	base.Profiles["wide"] = domain.Profile{ID: "wide", Platform: domain.PlatformLinux, Route: "tiered",
 		Resources: domain.Resources{CPU: 8, MemoryMB: 8_192, Slots: 1}}
 	idleSmall := liveInstance(base, "idle", "a/repo", "small")
@@ -53,12 +51,12 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 			cfg.RepoCaps = map[string]int{"a/repo": 4, "c/repo": test.limit}
 			reserved := job("c/repo", 2, 15*time.Minute, test.reserved)
 			macJob := job("c/repo", 3, age, "maestro")
-			other := job("a/repo", 4, 10*time.Minute, "signer")
+			other := job("a/repo", 4, 10*time.Minute, "maestro")
 			in := oversizedRemainderInput(cfg, []domain.Demand{test.head, reserved, macJob, other}, test.live)
 			in.Host.Value.Available = test.free
 			in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: reserved.Profile, Resources: cfg.Profiles[reserved.Profile].Resources}
 			plan := PlanTick(in)
-			if test.head.Profile != "maestro" && !admitted && !slices.Contains(spawnedKeys(plan), other.Key) {
+			if !admitted && !slices.Contains(spawnedKeys(plan), other.Key) {
 				t.Errorf("%s: the refused job ended the pass for a job that fits: %v", name, spawnedKeys(plan))
 			}
 			if containsDrain(plan.Operations) != (test.live != nil && test.live[0].State == domain.InstanceOnlineIdle) {
@@ -92,46 +90,6 @@ func TestIssue627AKeptSlotStopsNobodyElse(t *testing.T) {
 	first := profileDemand(cfg, "a/repo", 5, 20*time.Minute, "maestro")
 	if got := admitted(first, younger); !slices.Equal(got, []domain.DemandKey{first.Key, younger.Key}) {
 		t.Errorf("the reserved job is gone, and admitted was %v", got)
-	}
-}
-
-// The first macOS job leaves the slot and the next does not fit. The pass goes on to the one
-// that does. One owner has them all, so fair share does not change their order.
-func TestIssue627AJobThatDoesNotFitStopsNobodyElse(t *testing.T) {
-	cfg := oversizedRemainderConfig()
-	cfg.Profiles["signer"] = domain.Profile{ID: "signer", Platform: domain.PlatformMacOS, Route: "macos-signer",
-		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
-	signer := profileDemand(cfg, "org/d", 5, 8*time.Minute, "signer")
-	for _, live := range []domain.ProfileID{"builder", "xl"} {
-		for _, limit := range []int{1, 2} {
-			cfg.RepoCaps = map[string]int{"org/a": 4, "org/b": 4, "org/c": limit, "org/d": 4}
-			in := oversizedRemainderInput(cfg, []domain.Demand{profileDemand(cfg, "org/a", 1, 20*time.Minute, "builder"),
-				profileDemand(cfg, "org/c", 2, 15*time.Minute, "large"), profileDemand(cfg, "org/c", 3, 12*time.Minute, "signer"),
-				profileDemand(cfg, "org/b", 4, 10*time.Minute, "maestro"), signer}, []domain.Instance{liveInstance(cfg, "live", "org/c", live)})
-			in.Prior.Reservation = &domain.Reservation{Demand: in.Demands.Value[1].Key, Profile: "large", Resources: cfg.Profiles["large"].Resources}
-			in.Host.Value.Available = domain.Resources{CPU: 4, MemoryMB: 5_000, Slots: 4}
-			if got := spawnedKeys(PlanTick(in)); !slices.Equal(got, []domain.DemandKey{signer.Key}) {
-				t.Errorf("live %s, cap %d: spawned %v, want the signer that fits", live, limit, got)
-			}
-		}
-	}
-}
-
-// Without mixed cohorts the queue decides which profile the node switches to, not the live one.
-func TestIssue627ASingleCohortStillSwitchesInQueueOrder(t *testing.T) {
-	cfg := oversizedRemainderConfig()
-	cfg.MixedProfileCohorts = false
-	cfg.RepoCaps = map[string]int{"a/repo": 4}
-	cfg.Profiles["signer"] = domain.Profile{ID: "signer", Platform: domain.PlatformMacOS, Route: "macos-signer",
-		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
-	idle := liveInstance(cfg, "live", "b/repo", "maestro")
-	idle.State = domain.InstanceOnlineIdle
-	signer := profileDemand(cfg, "a/repo", 2, 15*time.Minute, "signer")
-	in := oversizedRemainderInput(cfg, []domain.Demand{profileDemand(cfg, "a/repo", 1, 20*time.Minute, "builder"), signer,
-		profileDemand(cfg, "a/repo", 3, 10*time.Minute, "maestro")}, []domain.Instance{idle})
-	in.Host.Value.Available = domain.Resources{CPU: 6, MemoryMB: 5_000, Slots: 4}
-	if plan := PlanTick(in); !containsDrain(plan.Operations) || !slices.Equal(spawnedKeys(plan), []domain.DemandKey{signer.Key}) {
-		t.Fatalf("planned %v, want the idle maestro drained for the signer", plan.Operations)
 	}
 }
 

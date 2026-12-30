@@ -2097,13 +2097,10 @@ func planBehindInfeasibleMacHead(in Input, plan Plan, linuxDemands, macDemands [
 	// by a backfill wave. With neither, refusing would wedge.
 	remaining := belowRepositoryCap(in, plan, demandsExcludingProfile(macDemands, macHead.Profile))
 	spent := handoff.BackfillAdmitted && hasConsumingForeignMacProfile(in.Instances.Value, macHead.Profile)
-	if len(remaining) == 0 || spent {
-		return plan
+	if len(remaining) > 0 && !spent {
+		plan = planMacOS(in, plan, remaining)
 	}
-	if startable := startableMacDemands(in, plan, remaining); len(startable) > 0 && in.Config.MixedProfileCohorts {
-		return appendMacSpawns(in, plan, startable, nil)
-	}
-	return planMacOS(in, plan, remaining)
+	return plan
 }
 
 // besideAgedForeignHead applies ADR 0045's reservation bound across the platform
