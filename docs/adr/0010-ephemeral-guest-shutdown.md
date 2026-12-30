@@ -107,7 +107,8 @@ job whose completion was lost, and would hold the container for hours.
 **The price** is a new container after each bootstrap that failed or got no answer in time.
 A container starts in seconds, and its job waited for a new registration before too. Each one
 counts as a guest that ended without a job, so from the third on the job is held as in ADR 0094.
-That bounds the loop when a bootstrap always fails, and `fleet doctor` shows it.
+That bounds the loop when a bootstrap always fails, and `fleet doctor` shows it. For a guest that
+helps another node, the pause between helps does that (ADR 0115).
 
 **Rejected:** asking the guest for the log that GitHub's runner writes for each job. The job
 runs as the same user and can delete it, and the fleet trusts no answer from a used guest.
