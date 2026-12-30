@@ -101,6 +101,10 @@ existing limit on a stalled assignment, and is deleted. If there is none, the sa
 used, as before. If the guest does not answer, the provision fails and is retried; no answer
 is never read as "no job". Virtual machines are not asked, because they power off.
 
-**Rejected:** always replacing the guest on a retry. It needs no question, but a deletion has
-to be confirmed by GitHub and the job's record while the provision still runs, and a slow
-bootstrap on a busy host would throw away a good container each time.
+**Limit.** The log lies in the guest, so a job that deletes it hides itself. Such a guest is
+used twice only if the controller also stopped in the short window above. Nothing outside the
+guest tells a used one from an unused one.
+
+**Rejected:** always replacing the guest on a retry. It would close that limit, but a deletion
+has to be confirmed by GitHub and the job's record while the provision still runs, and each
+slow bootstrap on a busy host would throw away a good container and make its job wait longer.

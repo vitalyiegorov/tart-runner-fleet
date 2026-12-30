@@ -187,9 +187,13 @@ func TestAContainerThatTookAJobIsToldByTheRunnersLog(t *testing.T) {
 			t.Fatalf("%s: took a job = %v, %v", step, took, err)
 		}
 	}
+	runner := filepath.Join(guest.home, "actions-runner")
+	if err := os.MkdirAll(runner, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	expect("no logs yet", false)
-	logs := filepath.Join(guest.home, "actions-runner", "_diag")
-	if err := os.MkdirAll(logs, 0o700); err != nil {
+	logs := filepath.Join(runner, "_diag")
+	if err := os.Mkdir(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
@@ -208,8 +212,9 @@ func TestAContainerThatTookAJobIsToldByTheRunnersLog(t *testing.T) {
 
 func TestAnUnreadableContainerIsNotAnUnusedOne(t *testing.T) {
 	for name, bootstrap := range map[string]StdinBootstrapper{
-		"podman failed": {Runner: &captureStdin{err: failing(125)}, ContainerGuest: true},
-		"no runner":     {ContainerGuest: true},
+		"podman failed":     {Runner: &captureStdin{err: failing(125)}, ContainerGuest: true},
+		"no such directory": {Runner: newGuestShell(t), ContainerGuest: true},
+		"no runner":         {ContainerGuest: true},
 	} {
 		if took, err := bootstrap.TookJob(context.Background(), "trf-small-1"); took || err == nil {
 			t.Errorf("%s: took a job = %v, %v", name, took, err)

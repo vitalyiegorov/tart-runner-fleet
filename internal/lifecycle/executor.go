@@ -972,9 +972,10 @@ type StdinBootstrapper struct {
 }
 
 // tookJobScript looks for the log that GitHub's runner opens for each job it takes,
-// and for nothing else: the image already holds a log of the runner itself.
+// and for nothing else: the image already holds a log of the runner itself. A
+// directory that find can't read is an error, never "no job".
 const (
-	tookJobScript = `for log in "$HOME"/actions-runner/_diag/Worker_*; do [ ! -e "$log" ] || exit 3; done`
+	tookJobScript = `logs=$(find "$HOME/actions-runner" -maxdepth 2 -path '*/_diag/Worker_*') || exit 1; [ -z "$logs" ] || exit 3`
 	exitTookJob   = 3
 )
 
