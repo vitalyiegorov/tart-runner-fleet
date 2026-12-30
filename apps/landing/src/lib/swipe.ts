@@ -4,7 +4,7 @@ const GLIDE = 330;
 const SPAN = 100;
 const LEAST_SPAN = 40;
 /** Less than this many pixels within that time is no swipe but reading on. One notch of a wheel is at most 120. */
-const LEAST_WAY = 150;
+const LEAST_WAY = 125;
 /** The next swipe may start in the tail of the last one. A rest this near, in windows, is where it starts from. */
 const NEAR = 0.2;
 /** Longer than the longest pause between two frames of one swipe. */
