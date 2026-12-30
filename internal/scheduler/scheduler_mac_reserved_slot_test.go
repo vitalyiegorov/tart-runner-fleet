@@ -57,6 +57,34 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 	}
 }
 
+// The slot is kept from one repository only, only while the reserved job waits, and a job
+// that is refused for it does not end the pass for a job of another profile.
+func TestIssue627AKeptSlotStopsNobodyElse(t *testing.T) {
+	cfg := oversizedRemainderConfig()
+	cfg.RepoCaps = map[string]int{"a/repo": 1, "c/repo": 2}
+	cfg.Profiles["signer"] = domain.Profile{ID: "signer", Platform: domain.PlatformMacOS, Route: "macos-signer",
+		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
+	older, reserved := profileDemand(cfg, "c/repo", 1, 20*time.Minute, "xl"), profileDemand(cfg, "c/repo", 2, 15*time.Minute, "xl")
+	younger := profileDemand(cfg, "c/repo", 3, 12*time.Minute, "maestro")
+	admitted := func(demands ...domain.Demand) []domain.DemandKey {
+		in := oversizedRemainderInput(cfg, demands, nil)
+		in.Host.Value.Available = domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4}
+		in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: "xl", Resources: cfg.Profiles["xl"].Resources}
+		return spawnedKeys(PlanTick(in))
+	}
+	for _, profile := range []domain.ProfileID{"maestro", "signer"} {
+		other := profileDemand(cfg, "a/repo", 4, 10*time.Minute, profile)
+		if got := admitted(older, reserved, younger, other); !slices.Equal(got, []domain.DemandKey{older.Key, other.Key}) {
+			t.Errorf("a %s of another repository: admitted %v", profile, got)
+		}
+	}
+	cfg.RepoCaps["c/repo"] = 1
+	first := profileDemand(cfg, "a/repo", 5, 20*time.Minute, "maestro")
+	if got := admitted(first, younger); !slices.Equal(got, []domain.DemandKey{first.Key, younger.Key}) {
+		t.Errorf("the reserved job is gone, and admitted was %v", got)
+	}
+}
+
 // Under macOS-exclusive admission a reserved Linux job waits until no macOS job is left. A
 // slot kept for it would stop both.
 func TestIssue627ExclusiveMacWorkIsNotStoppedByAReservedLinuxJob(t *testing.T) {

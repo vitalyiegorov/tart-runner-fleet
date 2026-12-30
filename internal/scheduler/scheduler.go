@@ -2333,14 +2333,14 @@ func reservedRemainderDemands(in Input, plan Plan, demands []domain.Demand) []do
 // release of the vector that the reserved job waits for.
 //
 // Both places that admit macOS work ask here, so no pass can forget the rule or apply it to
-// a job that goes first itself (issue #627). Only a job that still waits keeps a slot. Under
-// macOS-exclusive admission none does: Linux waits there until no macOS job is left, and a
+// a job that goes first itself (issue #627). A reserved job that no longer waits is no head
+// here, and keeps nothing. Under macOS-exclusive admission none does: Linux waits there until no macOS job is left, and a
 // slot kept for it would stop both.
 func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
-	head, waits := reservedDemand(plan.Next.Reservation, foreignQueue(in, plan, domain.PlatformLinux))
+	head, _ := reservedDemand(plan.Next.Reservation, foreignQueue(in, plan, domain.PlatformLinux))
 	rank := priorityRank(in)
 	return func(demand domain.Demand) int {
-		if waits && !in.Config.MacOSExclusive && demand.Key.Repo == head.Key.Repo && rank[head.Key] < rank[demand.Key] {
+		if !in.Config.MacOSExclusive && demand.Key.Repo == head.Key.Repo && rank[head.Key] < rank[demand.Key] {
 			return 1
 		}
 		return 0
