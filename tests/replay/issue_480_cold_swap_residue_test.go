@@ -47,7 +47,7 @@ func issue480Ticks(t *testing.T, pressure string) []domain.Observation[domain.Ho
 		files["proc/pressure/memory"] = &fstest.MapFile{Data: []byte(pressure)}
 	}
 	now := time.Date(2026, 11, 19, 8, 56, 0, 0, time.UTC)
-	probe := &linux.Probe{FS: files, Disk: inodeDisk{inodes: btrfsInodeBody}, Now: func() time.Time { return now }}
+	probe := &linux.Probe{FS: files, Disk: inodeDisk{body: btrfsInodeBody}, Now: func() time.Time { return now }}
 	inventory := app.ProductionInventory{Store: nodeCStore{}, Executor: nodeCExecutor{}, Host: probe,
 		Capacity: domain.Resources{CPU: 12, MemoryMB: 28_672, Slots: 6}, Guards: issue480Guards()}
 	var observations []domain.Observation[domain.Host]

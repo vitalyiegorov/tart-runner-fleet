@@ -52,6 +52,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -281,6 +282,9 @@ type info struct {
 			Rootless bool `json:"rootless"`
 		} `json:"security"`
 	} `json:"host"`
+	Store struct {
+		GraphRoot string `json:"graphRoot"`
+	} `json:"store"`
 }
 
 // Adapter is the Podman implementation of executor.Backend.
@@ -374,15 +378,9 @@ func (a *Adapter) Healthy(ctx context.Context) error {
 	if cached {
 		return nil
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
-	output, err := a.runner().Run(commandCtx, "info", "--format", "json")
-	cancel()
+	described, err := a.describe(ctx)
 	if err != nil {
-		return failure("info", ErrorUnhealthy, err)
-	}
-	var described info
-	if err := json.Unmarshal(output, &described); err != nil {
-		return failure("info", ErrorUnhealthy, errors.New("podman info is not readable JSON"))
+		return err
 	}
 	if !described.Host.Security.Rootless {
 		return failure("info", ErrorUnhealthy, errors.New("podman is not rootless; this node refuses to run untrusted jobs as root"))
@@ -391,6 +389,33 @@ func (a *Adapter) Healthy(ctx context.Context) error {
 	a.healthy = true
 	a.mu.Unlock()
 	return nil
+}
+
+// StorageRoot is the directory podman keeps this account's images and containers
+// in, which an operator can put on a disk of its own (issue #616).
+func (a *Adapter) StorageRoot(ctx context.Context) (string, error) {
+	described, err := a.describe(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(described.Store.GraphRoot) {
+		return "", failure("info", ErrorUnhealthy, errors.New("podman info names no storage directory"))
+	}
+	return described.Store.GraphRoot, nil
+}
+
+func (a *Adapter) describe(ctx context.Context) (info, error) {
+	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
+	defer cancel()
+	output, err := a.runner().Run(commandCtx, "info", "--format", "json")
+	if err != nil {
+		return info{}, failure("info", ErrorUnhealthy, err)
+	}
+	var described info
+	if err := json.Unmarshal(output, &described); err != nil {
+		return info{}, failure("info", ErrorUnhealthy, errors.New("podman info is not readable JSON"))
+	}
+	return described, nil
 }
 
 // List enumerates every container on this host, owned or not, so the fleet can
