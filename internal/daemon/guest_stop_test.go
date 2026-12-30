@@ -96,3 +96,17 @@ func TestAdmissionGateClosurePublishesTheSwapTotal(t *testing.T) {
 		t.Fatalf("published host pressure = %+v, want swap 8191 of 8191 MiB", published)
 	}
 }
+
+// The doctor names the disk that is short (issue #616).
+func TestPublishedHostPressureNamesTheMeasuredMounts(t *testing.T) {
+	ticker := engineTicker{health: reservationHealthForTest(t), reporter: newFailureReporter(&bytes.Buffer{}, nil),
+		gate: &admissionGate{}}
+	tick := gateTick(gateClock, false, "disk reserve")
+	tick.Host.Pressure.DiskMount, tick.Host.Pressure.InodeMount = "/srv", "/home"
+
+	ticker.recordMetrics(tick)
+
+	if published := ticker.health.Snapshot().HostPressure; published.DiskMount != "/srv" || published.InodeMount != "/home" {
+		t.Fatalf("published host pressure = %+v, want the mounts of both figures", published)
+	}
+}
