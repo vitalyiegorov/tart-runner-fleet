@@ -97,7 +97,7 @@ could fill up while the node kept taking jobs (issue #616; no incident is known)
   disagree with podman's own. It is asked until it answers once: moving the storage means
   restarting the daemon.
 - **A directory that is not known or not readable degrades the whole observation**, like any
-  unread capacity fact: the node takes no new work until it can be read. The start of a
+  unread capacity fact: the node starts no new guest until it can be read. The start of a
   container node already depends on `podman info` (issue #139).
 - **`fleet doctor` names the mount**: `disk 4 GiB free on /srv, floor 20`. `fleet.v1` keeps its
   fields; they carry the tighter values.

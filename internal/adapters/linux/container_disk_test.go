@@ -46,10 +46,6 @@ func containerProbe(disk *disks, storage func(context.Context) (string, error)) 
 	return probe
 }
 
-func at(path string) func(context.Context) (string, error) {
-	return func(context.Context) (string, error) { return path, nil }
-}
-
 func TestTheTighterOfTwoDisksDecides(t *testing.T) {
 	for name, test := range map[string]struct {
 		root, store  string
@@ -67,7 +63,8 @@ func TestTheTighterOfTwoDisksDecides(t *testing.T) {
 		"both are one disk":                       {rootRoomy, rootRoomy, "capacity available", 80, 900, "/", "/"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			snapshot := containerProbe(twoDisks(test.root, test.store), at(containerDisk)).Snapshot(context.Background())
+			storage := func(context.Context) (string, error) { return containerDisk, nil }
+			snapshot := containerProbe(twoDisks(test.root, test.store), storage).Snapshot(context.Background())
 			guards := executor.Guardrails{MinFreeDiskGB: 20, MinFreeInodePercent: 5}
 			if got := guards.Evaluate(snapshot, executor.AdmissionRequest{}); got.Reason != test.reason {
 				t.Errorf("admission = %#v, want %q", got, test.reason)
