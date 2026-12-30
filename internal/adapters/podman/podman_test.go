@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os/exec"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,7 +22,7 @@ var testOwnership = operations.Ownership{ControllerID: "node-b", ResourceID: "tr
 
 const rootlessInfo = `{"host":{"security":{"rootless":true}}}`
 
-// fakePodman is a container host with no containers in it: it answers the six
+// fakePodman is a container host with no containers in it: it answers the
 // verbs this adapter shells, remembers every argument vector it was given, and
 // can be told to fail one verb, to succeed at one without changing anything (the
 // silent no-op that a real runtime produces under load), or to become unreadable
@@ -39,6 +40,8 @@ type fakePodman struct {
 	onFailure  func(*fakePodman)
 	info       string
 	infoError  error
+	// inspected is a container's state and the directory with its own files.
+	inspected string
 	// deadlines is the last deadline each verb ran under; zero is none.
 	deadlines map[string]time.Time
 }
@@ -69,6 +72,9 @@ func (f *fakePodman) foreign(name, state string) *fakePodman {
 func (f *fakePodman) Run(ctx context.Context, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err // no process starts once its deadline has passed
+	}
 	f.argv = append(f.argv, append([]string(nil), args...))
 	verb := args[0]
 	f.deadlines[verb], _ = ctx.Deadline()
@@ -89,6 +95,9 @@ func (f *fakePodman) Run(ctx context.Context, args ...string) ([]byte, error) {
 			f.onFailure(f)
 		}
 		return []byte(err.Error()), err
+	}
+	if verb == "container" {
+		return []byte(f.inspected + "\n"), nil
 	}
 	if !f.inert[verb] {
 		f.apply(verb, args)
@@ -1123,6 +1132,90 @@ func TestARemovalKeepsItsCallersDeadline(t *testing.T) {
 				t.Errorf("ps deadline = %v, want CommandTimeout to bound it", got)
 			}
 		})
+	}
+}
+
+// testLayer is a container's own directory in podman's overlay store.
+var testLayer = "/home/ci/.local/share/containers/storage/overlay/" + strings.Repeat("0a", 32) + "/diff"
+
+// TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer replays issue #568:
+// `podman rm` holds the container's lock while it deletes the files, and the
+// controller's `podman ps` waits for that lock, so a big layer stopped the tick.
+func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
+	const instance = "trf-small-abc"
+	inspect := "container inspect --format " + inspectLayer + " " + instance
+	empty := "unshare setpriv --pdeathsig KILL find " + testLayer + " -xdev -mindepth 1 -delete"
+	verbs := map[string]struct {
+		remove func(*Adapter, context.Context) error
+		rm     string
+	}{
+		"Delete": {func(a *Adapter, ctx context.Context) error { return a.Delete(ctx, instance, testOwnership) }, "rm --force " + instance},
+		"Reap":   {func(a *Adapter, ctx context.Context) error { return a.Reap(ctx, instance, testOwnership) }, "rm " + instance},
+	}
+	for name, testCase := range map[string]struct {
+		inspected string
+		fail      string
+		// cutShort ends the caller's deadline while the files are being deleted.
+		cutShort bool
+		want     []string
+	}{
+		"the files go first": {inspected: "exited " + testLayer, want: []string{inspect, empty, "rm"}},
+		// podman rm deletes what is left, as it always did.
+		"files that cannot be deleted":     {inspected: "exited " + testLayer, fail: "unshare", want: []string{inspect, empty, "rm"}},
+		"a container that cannot be read":  {inspected: "exited " + testLayer, fail: "container", want: []string{inspect, "rm"}},
+		"a container that runs after all":  {inspected: "running " + testLayer, want: []string{inspect, "rm"}},
+		"a container still being mounted":  {inspected: "initialized " + testLayer, want: []string{inspect, "rm"}},
+		"a mount left by a broken cleanup": {inspected: "exited mounted " + testLayer, want: []string{inspect, "rm"}},
+		"a mount not yet cleaned up":       {inspected: "stopped " + testLayer, want: []string{inspect, "rm"}},
+		"a storage driver without layers":  {inspected: "exited <no value>", want: []string{inspect, "rm"}},
+		"an empty answer":                  {want: []string{inspect, "rm"}},
+		"the root directory":               {inspected: "exited /", want: []string{inspect, "rm"}},
+		"a directory above the layers":     {inspected: "exited /home/ci/.local/share/containers/storage/overlay", want: []string{inspect, "rm"}},
+		"a path that climbs out":           {inspected: "exited " + testLayer + "/../../..", want: []string{inspect, "rm"}},
+		"an answer with a second line":     {inspected: "warning\nexited " + testLayer, want: []string{inspect, "rm"}},
+		"a relative path":                  {inspected: "exited " + testLayer[1:], want: []string{inspect, "rm"}},
+		"a deletion cut by its deadline":   {inspected: "exited " + testLayer, fail: "unshare", cutShort: true, want: []string{inspect, empty}},
+	} {
+		for verb, tested := range verbs {
+			t.Run(verb+"/"+name, func(t *testing.T) {
+				host := newFakePodman().with(instance, "exited")
+				host.inspected = testCase.inspected
+				ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Hour))
+				defer cancel()
+				if testCase.fail != "" {
+					host.fail[testCase.fail] = errors.New("Error: it did not work")
+				}
+				if testCase.cutShort {
+					host.onFailure = func(*fakePodman) { cancel() }
+				}
+				adapter := adapterFor(host, ownedBy(instance, testOwnership))
+				adapter.CommandTimeout = time.Minute
+				err := tested.remove(adapter, ctx)
+				assertFailure(t, verb, err, testCase.cutShort, map[bool]ErrorKind{true: ErrorUncertain}[testCase.cutShort])
+				if gone := host.state(instance) == ""; gone == testCase.cutShort {
+					t.Errorf("container gone = %v", gone)
+				}
+				var got []string
+				for _, command := range host.commands() {
+					if !strings.HasPrefix(command, "ps ") {
+						got = append(got, command)
+					}
+				}
+				want := append([]string(nil), testCase.want...)
+				if last := len(want) - 1; want[last] == "rm" {
+					want[last] = tested.rm
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("commands = %q, want %q", got, want)
+				}
+				callers, _ := ctx.Deadline()
+				for _, verb := range []string{"container", "unshare"} {
+					if deadline, ran := host.deadlines[verb]; ran && !deadline.Equal(callers) {
+						t.Errorf("%s deadline = %v, want the caller's %v", verb, deadline, callers)
+					}
+				}
+			})
+		}
 	}
 }
 
