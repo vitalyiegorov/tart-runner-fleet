@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os/exec"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ type fakePodman struct {
 	onFailure  func(*fakePodman)
 	info       string
 	infoError  error
+	// layer is what podman says holds a container's own files.
+	layer string
 	// deadlines is the last deadline each verb ran under; zero is none.
 	deadlines map[string]time.Time
 }
@@ -69,6 +72,9 @@ func (f *fakePodman) foreign(name, state string) *fakePodman {
 func (f *fakePodman) Run(ctx context.Context, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err // no process starts once its deadline has passed
+	}
 	f.argv = append(f.argv, append([]string(nil), args...))
 	verb := args[0]
 	f.deadlines[verb], _ = ctx.Deadline()
@@ -89,6 +95,9 @@ func (f *fakePodman) Run(ctx context.Context, args ...string) ([]byte, error) {
 			f.onFailure(f)
 		}
 		return []byte(err.Error()), err
+	}
+	if verb == "container" {
+		return []byte(f.layer + "\n"), nil
 	}
 	if !f.inert[verb] {
 		f.apply(verb, args)
@@ -1099,6 +1108,87 @@ func TestARemovalKeepsItsCallersDeadline(t *testing.T) {
 	}
 }
 
+// testLayer is a container's own directory in podman's overlay store.
+var testLayer = "/home/ci/.local/share/containers/storage/overlay/" + strings.Repeat("0a", 32) + "/diff"
+
+// TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer replays issue #568:
+// `podman rm` holds the container's lock while it deletes the files, and the
+// controller's `podman ps` waits for that lock, so a big layer stopped the tick.
+func TestARemovalDeletesTheFilesBeforePodmanLocksTheContainer(t *testing.T) {
+	const instance = "trf-small-abc"
+	inspect := "container inspect --format {{.GraphDriver.Data.UpperDir}} " + instance
+	empty := "unshare find " + testLayer + " -xdev -mindepth 1 -delete"
+	verbs := map[string]struct {
+		remove func(*Adapter, context.Context) error
+		rm     string
+	}{
+		"Delete": {func(a *Adapter, ctx context.Context) error { return a.Delete(ctx, instance, testOwnership) }, "rm --force " + instance},
+		"Reap":   {func(a *Adapter, ctx context.Context) error { return a.Reap(ctx, instance, testOwnership) }, "rm " + instance},
+	}
+	for name, testCase := range map[string]struct {
+		layer string
+		fail  string
+		// cutShort ends the caller's deadline while the files are being deleted.
+		cutShort bool
+		want     []string
+	}{
+		"the files go first": {layer: testLayer, want: []string{inspect, empty, "rm"}},
+		// podman rm deletes what is left, as it always did.
+		"files that cannot be deleted":   {layer: testLayer, fail: "unshare", want: []string{inspect, empty, "rm"}},
+		"a layer podman cannot name":     {layer: testLayer, fail: "container", want: []string{inspect, "rm"}},
+		"a storage driver without one":   {layer: "<no value>", want: []string{inspect, "rm"}},
+		"an empty answer":                {want: []string{inspect, "rm"}},
+		"the root directory":             {layer: "/", want: []string{inspect, "rm"}},
+		"a directory above the layers":   {layer: "/home/ci/.local/share/containers/storage/overlay", want: []string{inspect, "rm"}},
+		"a path that climbs out":         {layer: testLayer + "/../../..", want: []string{inspect, "rm"}},
+		"an answer with a second line":   {layer: "warning\n" + testLayer, want: []string{inspect, "rm"}},
+		"a relative path":                {layer: testLayer[1:], want: []string{inspect, "rm"}},
+		"a deletion cut by its deadline": {layer: testLayer, fail: "unshare", cutShort: true, want: []string{inspect, empty}},
+	} {
+		for verb, tested := range verbs {
+			t.Run(verb+"/"+name, func(t *testing.T) {
+				host := newFakePodman().with(instance, "exited")
+				host.layer = testCase.layer
+				ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Hour))
+				defer cancel()
+				if testCase.fail != "" {
+					host.fail[testCase.fail] = errors.New("Error: it did not work")
+				}
+				if testCase.cutShort {
+					host.onFailure = func(*fakePodman) { cancel() }
+				}
+				adapter := adapterFor(host, ownedBy(instance, testOwnership))
+				adapter.CommandTimeout = time.Minute
+				err := tested.remove(adapter, ctx)
+				assertFailure(t, verb, err, testCase.cutShort, map[bool]ErrorKind{true: ErrorUncertain}[testCase.cutShort])
+				if gone := host.state(instance) == ""; gone == testCase.cutShort {
+					t.Errorf("container gone = %v", gone)
+				}
+				var got []string
+				for _, command := range host.commands() {
+					if !strings.HasPrefix(command, "ps ") {
+						got = append(got, command)
+					}
+				}
+				want := append([]string(nil), testCase.want...)
+				if last := len(want) - 1; want[last] == "rm" {
+					want[last] = tested.rm
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("commands = %q, want %q", got, want)
+				}
+				callers, _ := ctx.Deadline()
+				if inspected := host.deadlines["container"]; inspected.IsZero() || !inspected.Before(callers) {
+					t.Errorf("inspect deadline = %v, want CommandTimeout to bound it", inspected)
+				}
+				if emptied, ran := host.deadlines["unshare"]; ran && !emptied.Equal(callers) {
+					t.Errorf("deletion deadline = %v, want the caller's %v", emptied, callers)
+				}
+			})
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // List and Running
 // ---------------------------------------------------------------------------
@@ -1290,6 +1380,23 @@ func TestExecRunnerShellsThePodmanBinaryDirectly(t *testing.T) {
 	// unhealthy classification rather than a successful command.
 	if _, err := (ExecRunner{}).Run(context.Background(), "info"); err == nil {
 		t.Skip("this machine has podman on PATH; the default-binary path is covered by the live smoke test")
+	}
+}
+
+// TestACommandsChildDoesNotHoldItsCaller: podman runs `find` as a child that
+// outlives a killed podman and keeps its output open.
+func TestACommandsChildDoesNotHoldItsCaller(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	_, err := ExecRunner{Binary: "/bin/sh"}.Run(ctx, "-c", "sleep 8 & wait")
+	var adapterError *Error
+	if !errors.As(err, &adapterError) || adapterError.Kind != ErrorTimeout {
+		t.Fatalf("a command cut short classified as %#v", err)
+	}
+	if took := time.Since(started); took > 6*time.Second {
+		t.Fatalf("Run returned after %v, when the child ended", took)
 	}
 }
 

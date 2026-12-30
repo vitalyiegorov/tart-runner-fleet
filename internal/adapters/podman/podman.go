@@ -48,6 +48,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,6 +143,9 @@ func (r ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	// #nosec G204 -- Binary is a trusted adapter dependency; every external name
 	// in args is validated before it gets here and nothing passes through a shell.
 	command := exec.CommandContext(ctx, binary, args...)
+	// A killed podman can leave a child that keeps the output open. The caller's
+	// deadline still counts.
+	command.WaitDelay = 2 * time.Second
 	var output []byte
 	var err error
 	if r.OutputLimit > 0 {
@@ -807,6 +811,29 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 	return a.remove(ctx, "rm", name, "rm", "--force", name)
 }
 
+// writableLayer is the only directory empty may be pointed at: one container's
+// own files in podman's overlay store.
+var writableLayer = regexp.MustCompile(`^/.+/overlay/[0-9a-f]{64}/diff$`)
+
+// empty deletes a stopped container's files. `podman rm` would delete them under
+// the container's lock, and `podman ps` waits for that lock, so one big layer
+// used to stop the controller's tick (issue #568). Here no lock is held, and a
+// deletion that is cut short has still made progress.
+//
+// It returns no error: what it leaves behind, `podman rm` deletes.
+func (a *Adapter) empty(ctx context.Context, name string) {
+	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
+	output, err := a.runner().Run(commandCtx, "container", "inspect", "--format", "{{.GraphDriver.Data.UpperDir}}", name)
+	cancel()
+	layer := strings.TrimSpace(string(output))
+	if err != nil || !writableLayer.MatchString(layer) {
+		return
+	}
+	// The files belong to the user namespace's IDs, so the daemon's own user cannot
+	// delete them.
+	_, _ = a.runner().Run(ctx, "unshare", "find", layer, "-xdev", "-mindepth", "1", "-delete")
+}
+
 // remove runs one podman removal and re-observes the host when it fails, so a
 // container that is gone is success no matter which way it went. It is shared by
 // Delete and Reap because the difference between those verbs is entirely in the
@@ -814,7 +841,9 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 //
 // Only the caller's deadline bounds it, never CommandTimeout: killing a removal
 // makes the next podman process finish it under the storage lock (ADR 0107).
+// The caller has already confirmed that the container is stopped.
 func (a *Adapter) remove(ctx context.Context, op, name string, args ...string) error {
+	a.empty(ctx, name)
 	_, commandErr := a.runner().Run(ctx, args...)
 	if commandErr == nil {
 		return nil
