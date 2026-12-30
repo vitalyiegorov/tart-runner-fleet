@@ -138,12 +138,12 @@ func tierInversionChecker(cfg worldConfig) checker {
 // admitted, because the question here is whether one demand could have taken ANOTHER'S
 // slot, and the property has no repeat tolerance.
 //
-// The exemption cannot hide an inverted tier, because of what the head is: a
-// reservation is only ever held for the demand `priorityOrder` ranked first in
-// the aged band, by effective tier and then by age (ADR 0037 §4), and it is
-// re-derived the moment anything outranks it. So the demand this term leaves
-// waiting is waiting for one that outranks it, and property (n) still bounds how
-// long any tier-based pass-over may last.
+// Except for an older macOS job (issue #627), the exemption cannot hide an inverted
+// tier, because of what the head is: a reservation is only ever held for the demand
+// `priorityOrder` ranked first in the aged band, by effective tier and then by age
+// (ADR 0037 §4), and it is re-derived the moment anything outranks it. So the demand
+// this term leaves waiting is waiting for one that outranks it, and property (n) still
+// bounds how long any tier-based pass-over may last.
 func capAllowsSwap(cfg worldConfig, observation tickObservation, waiting, chosen domain.Demand) bool {
 	occupied := 0
 	// The macOS remainder pass keeps the slot from an older macOS job too (issue #627).
