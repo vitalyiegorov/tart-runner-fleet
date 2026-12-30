@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -2065,12 +2066,11 @@ func macBackfillBesideHandoff(in Input, plan Plan, macDemands []domain.Demand) P
 	if !in.Config.MixedProfileCohorts {
 		return plan
 	}
-	remaining := demandsExcludingProfile(macDemands, macDemands[0].Profile)
-	profile, admissible := remainderMacProfile(in, plan, remaining)
-	if !admissible {
+	remaining := belowRepositoryCap(in, plan, demandsExcludingProfile(macDemands, macDemands[0].Profile))
+	if len(remaining) == 0 {
 		return plan
 	}
-	return appendMacSpawns(in, plan, demandsForProfile(remaining, profile), nil)
+	return appendMacSpawns(in, plan, demandsForProfile(remaining, chosenMacProfile(in, remaining)), nil)
 }
 
 // planBehindInfeasibleMacHead admits feasible work behind a macOS head an idle
@@ -2099,14 +2099,9 @@ func planBehindInfeasibleMacHead(in Input, plan Plan, linuxDemands, macDemands [
 	// or overlapping replacement waves could keep its vector from ever freeing.
 	// The head's own profile does not count: it holds the head by MaxActive, not
 	// by a backfill wave. With neither, refusing would wedge.
-	remaining := demandsExcludingProfile(macDemands, macHead.Profile)
+	remaining := belowRepositoryCap(in, plan, demandsExcludingProfile(macDemands, macHead.Profile))
 	spent := handoff.BackfillAdmitted && hasConsumingForeignMacProfile(in.Instances.Value, macHead.Profile)
 	if len(remaining) > 0 && !spent {
-		// A pass admits one profile. A job that has to wait, for example because it leaves
-		// its repository's slot to a reserved one, must not end it for a job that fits.
-		if profile, admissible := remainderMacProfile(in, plan, remaining); admissible && in.Config.MixedProfileCohorts {
-			remaining = demandsForProfile(remaining, profile)
-		}
 		plan = planMacOS(in, plan, remaining)
 	}
 	return plan
@@ -2338,8 +2333,8 @@ func reservedRemainderDemands(in Input, plan Plan, demands []domain.Demand) []do
 // the queue, otherwise none (ADR 0030). A job that took the slot would hold it past the
 // release of the vector that the reserved job waits for.
 //
-// Both places that admit macOS work ask here, so no pass can forget the rule or apply it to
-// a job that goes first itself (issue #627). A reserved job that no longer waits is no head
+// Every macOS admission passes through appendMacSpawns, which asks here, so no pass can
+// forget the rule or apply it to a job that goes first itself (issue #627). A reserved job that no longer waits is no head
 // here, and keeps nothing. Under macOS-exclusive admission none does: Linux waits there until no macOS job is left, and a
 // slot kept for it would stop both.
 func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
@@ -2351,6 +2346,17 @@ func reservedSlot(in Input, plan Plan) func(domain.Demand) int {
 		}
 		return 0
 	}
+}
+
+// belowRepositoryCap drops the macOS jobs whose repository has no slot for them. A pass
+// admits one profile and may drain idle macOS runners for it, so it chooses among jobs that
+// can start: one that waits for a slot must not end the pass for a job that fits, and no
+// drain frees its slot.
+func belowRepositoryCap(in Input, plan Plan, demands []domain.Demand) []domain.Demand {
+	counts, keepsSlot := activeRepoCounts(in.Instances.Value), reservedSlot(in, plan)
+	return slices.DeleteFunc(slices.Clone(demands), func(demand domain.Demand) bool {
+		return counts[demand.Key.Repo]+keepsSlot(demand) >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo)
+	})
 }
 
 // fillLinuxRemainder admits Linux work in the envelope left after the macOS head
@@ -2402,8 +2408,8 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 	if !ok {
 		return plan
 	}
-	sub := Plan{Status: PlanReady, Next: plan.Next}
-	target, admissible := remainderMacProfile(augmented, sub, macos)
+	macos = belowRepositoryCap(augmented, plan, macos)
+	target, admissible := remainderMacProfile(augmented, macos)
 	if !admissible {
 		return plan
 	}
@@ -2412,7 +2418,7 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 		return plan
 	}
 	savedCursor := plan.Next.DRRCursor
-	sub = appendMacSpawns(augmented, sub, profileDemands, nil)
+	sub := appendMacSpawns(augmented, Plan{Status: PlanReady, Next: plan.Next}, profileDemands, nil)
 	plan.Operations = append(plan.Operations, sub.Operations...)
 	plan.Next.DRRCursor = savedCursor
 	return plan
@@ -2444,9 +2450,9 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 // exhausted repository cap.
 //
 // "Cannot be admitted" is every veto `appendMacSpawns` will apply, read against
-// the same inputs it reads — profile `maxActive`, the aged-or-throttled
-// envelope for that demand, and the repository cap over live instances plus this
-// tick's planned spawns. Naming the target on `maxActive` alone was the third
+// the same inputs it reads — profile `maxActive` and the aged-or-throttled
+// envelope for that demand here, and the repository cap over live instances plus
+// this tick's planned spawns in belowRepositoryCap, which the caller applies first. Naming the target on `maxActive` alone was the third
 // instance of this seam's one bug: a `builder` (6 CPU / 12288 MB) with no
 // sibling live has `maxActive` room in a four-core residual it cannot fit, so it
 // won the target, was refused on the envelope, and the pass returned having
@@ -2458,22 +2464,18 @@ func fillMacRemainder(in Input, plan Plan, macos, linux []domain.Demand) Plan {
 // residual cannot hold is not waiting on this pass at all: it is waiting on the
 // live instances holding what it needs, which is ADR 0017's rule and the same
 // reason a reserved head that does not fit lends its vector.
-func remainderMacProfile(in Input, plan Plan, macos []domain.Demand) (domain.ProfileID, bool) {
+func remainderMacProfile(in Input, macos []domain.Demand) (domain.ProfileID, bool) {
 	if !in.Config.MixedProfileCohorts {
 		if active, live := activeMacProfile(in.Instances.Value); live {
 			return active, macProfileCanGrow(in, active)
 		}
 	}
 	free, agedFree := linuxFree(in), linuxFreeAged(in)
-	counts, keepsSlot := activeRepoCounts(in.Instances.Value), reservedSlot(in, plan)
 	for _, demand := range priorityOrder(in, macos) {
 		if !macProfileCanGrow(in, demand.Profile) {
 			continue
 		}
 		if !demandEnvelope(in, demand, free, agedFree).CanFit(in.Config.Profiles[demand.Profile].Resources) {
-			continue
-		}
-		if counts[demand.Key.Repo]+keepsSlot(demand) >= repoCapLimit(in.Config.RepoCaps, demand.Key.Repo) {
 			continue
 		}
 		return demand.Profile, true

@@ -96,6 +96,21 @@ func TestIssue627AKeptSlotStopsNobodyElse(t *testing.T) {
 	}
 }
 
+// No macOS runner is drained for a job that leaves the slot: a drain cannot free it.
+func TestIssue627NoRunnerIsDrainedForAJobThatLeavesTheSlot(t *testing.T) {
+	cfg := oversizedRemainderConfig()
+	cfg.RepoCaps["c/repo"] = 1
+	idle := busyBuilder()
+	idle.State = domain.InstanceOnlineIdle
+	reserved := profileDemand(cfg, "c/repo", 2, 15*time.Minute, "large")
+	in := oversizedRemainderInput(cfg, []domain.Demand{profileDemand(cfg, "a/repo", 1, 20*time.Minute, "builder"), reserved,
+		profileDemand(cfg, "c/repo", 3, 12*time.Minute, "maestro")}, []domain.Instance{idle})
+	in.Host.Value.Available = domain.Resources{CPU: 4, MemoryMB: 7_500, Slots: 4}
+	if plan := PlanTick(in); len(plan.Operations) != 0 || plan.Next.Reservation == nil || plan.Next.Reservation.Demand != reserved.Key {
+		t.Fatalf("operations %v, reservation %v, want none and the Linux job's", plan.Operations, plan.Next.Reservation)
+	}
+}
+
 // Under macOS-exclusive admission a reserved Linux job waits until no macOS job is left. A
 // slot kept for it would stop both.
 func TestIssue627ExclusiveMacWorkIsNotStoppedByAReservedLinuxJob(t *testing.T) {

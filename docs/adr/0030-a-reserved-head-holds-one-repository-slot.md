@@ -206,9 +206,9 @@ macOS job leaves the slot if the reserved head goes before it in the queue. `cha
 as an instance that does not exist, is deleted. Under macOS-exclusive admission nothing is kept: Linux waits there until
 no macOS job is left, so a kept slot would stop both.
 
-A pass admits one macOS profile. Where it chose the first job's, a job that left the slot could end the pass for a job
-of another profile that fits. Behind a macOS head, `remainderMacProfile` now names the profile, as it does beside a Linux
-head: the first one that can start.
+A pass admits one macOS profile and may drain idle macOS runners for it. A job without a free slot in its repository is
+therefore dropped before the profile is chosen (`belowRepositoryCap`). Otherwise it could end the pass for a job of another
+profile that fits, or drain a runner although no drain frees its slot.
 
 Only a **reserved** head keeps the slot. When a macOS head starts in the very tick in which an older Linux job is first
 found not to fit, a younger macOS job of its repository can still take the slot, because the macOS pass runs before the
