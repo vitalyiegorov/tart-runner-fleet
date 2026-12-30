@@ -2,7 +2,6 @@ package githubscaleset
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/actions/scaleset"
@@ -102,15 +101,13 @@ func RunnerFailureDetail(err error) string {
 	}
 }
 
-// deniedCall is how the pinned official client renders a call GitHub answered with
-// 401 or 403, the same rendering heldSessionCreate reads. It matches the calls that
-// fetch a token too: that is where a missing permission of the App shows first.
-// runnerdenied_test.go drives the real client.
-var deniedCall = regexp.MustCompile(`request \S+ \S+ failed\(status="40[13] `)
-
-// runnerAccessDenied leaves a throttled call out: GitHub answers that with 403 as
-// well, and only the text of the answer tells the two apart.
+// runnerAccessDenied reads the status from how the pinned official client renders a
+// refused call, the same rendering heldSessionCreate reads. That covers the calls that
+// fetch a token, where a missing permission of the App shows first. A throttled call is
+// left out: GitHub answers that with 403 as well, and only its message tells the two
+// apart. runnerdenied_test.go drives the real client.
 func runnerAccessDenied(err error) bool {
 	text := err.Error()
-	return deniedCall.MatchString(text) && !strings.Contains(text, "rate limit")
+	denied := strings.Contains(text, `failed(status="401`) || strings.Contains(text, `failed(status="403`)
+	return denied && !strings.Contains(text, "rate limit")
 }
