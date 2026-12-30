@@ -22,7 +22,7 @@ var testOwnership = operations.Ownership{ControllerID: "node-b", ResourceID: "tr
 
 const rootlessInfo = `{"host":{"security":{"rootless":true}}}`
 
-// fakePodman is a container host with no containers in it: it answers the six
+// fakePodman is a container host with no containers in it: it answers the
 // verbs this adapter shells, remembers every argument vector it was given, and
 // can be told to fail one verb, to succeed at one without changing anything (the
 // silent no-op that a real runtime produces under load), or to become unreadable

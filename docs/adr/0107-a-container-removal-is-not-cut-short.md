@@ -44,6 +44,8 @@ after that took 0.26 s.
 - One `podman container inspect` gives the state, the mount and the path. The state
   must be `exited`, the layer must not be mounted, and the path must be one
   container's `overlay/<id>/diff` directory. Anything else is left to `podman rm`.
+- Both commands are part of the removal, so they run under its deadline and not the
+  command timeout: an `inspect` that timed out would hand a full layer to `podman rm`.
 - If it is cut short, `find` ends with it (`setpriv --pdeathsig`), no `podman rm`
   starts, and the retry has less to delete.
 - If it fails, `podman rm` deletes what is left, as before.
