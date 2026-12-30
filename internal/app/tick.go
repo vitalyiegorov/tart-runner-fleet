@@ -67,8 +67,11 @@ type TickResult struct {
 	// sharing its profile, which is the question an incident actually asks.
 	ScopeQueues []ScopeQueue
 	Instances   []domain.Instance
-	HostMode    domain.HostMode
-	Host        domain.Host
+	// InstancesUnread says the inventory could not be read this tick, so an empty
+	// Instances is no evidence of an idle node (Rule 4).
+	InstancesUnread bool
+	HostMode        domain.HostMode
+	Host            domain.Host
 	// HostHealthy is a fresh host observation whose guardrails pass. Host above
 	// is a value only, which cannot tell a healthy host from an unobserved one.
 	HostHealthy bool
@@ -348,7 +351,7 @@ func (e Engine) Tick(ctx context.Context) (TickResult, error) {
 	}
 	return TickResult{At: now, Plan: plan, Applied: applied, Demands: append([]domain.Demand(nil), demands...), Queues: queues, ScopeQueues: scopeQueues,
 			ScopeInstances: ScaleSetInstances(e.Bindings, instances),
-			Instances:      append([]domain.Instance(nil), instances.Value...), HostMode: mode, Host: host.Value,
+			Instances:      append([]domain.Instance(nil), instances.Value...), InstancesUnread: !instances.Usable(), HostMode: mode, Host: host.Value,
 			HostHealthy:    hostHealthy(host),
 			ExpiredOverdue: expiredOverdue, CompletedDrains: completedDrains, Helped: helped, Headroom: headroom,
 			EmptyExitBackoffs: backoffs, RunnerRefusals: readings,

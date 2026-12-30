@@ -99,7 +99,11 @@ Four constraints make the rule safe:
 
 1. **Withdrawal is not drain.** Running instances finish, and the sessions they
    report completion through are never cut: a node with a live instance or a
-   retrying operation holds its sessions regardless of admission.
+   retrying operation holds its sessions regardless of admission. Amended
+   2026-12-30: the blocked bound counts from the first tick that proves the node
+   idle. A tick that could not list the guests never withdraws, and stops that
+   clock only for work it knows of. A starting daemon has no session to cut yet,
+   so there the durable rows alone prove the node idle.
 2. **Both directions are hysteretic.** Admission must be refused continuously
    for `sessionYieldBlockedForSeconds` (default 600) before withdrawing, and
    allowed continuously for `sessionYieldHealthyForSeconds` (default 120)

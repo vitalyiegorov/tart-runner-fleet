@@ -70,6 +70,9 @@ type sessionYieldFacts struct {
 	// is not only intake.
 	LiveInstances  int
 	BusyOperations int
+	// InstancesUnread is a tick that could not list the guests. On its own it proves
+	// neither work nor idleness, so it never withdraws and leaves the clock alone.
+	InstancesUnread bool
 }
 
 // sessionYieldState tracks the current refusal and whether this node has already
@@ -85,9 +88,9 @@ type sessionYieldState struct {
 	// only after HealthyFor of continuous admission. It is the same episode the
 	// residual advertisement holds its gate through (app.RefusalEpisode).
 	refusal app.RefusalEpisode
-	// idleSince is when the node last had work in flight during the current
-	// refusal, or when the refusal began if it had none: the start of the
-	// withdrawal clock. Zero outside a refusal.
+	// idleSince is the first tick of the current refusal that proved the node
+	// idle since it last had work in flight: the start of the withdrawal clock.
+	// Zero outside a refusal and while work is in flight.
 	idleSince time.Time
 	// withdrawnAt dates a withdrawal, and healthySince the end of the last
 	// refusal (the first tick, on a node never refused), so an operator can
@@ -176,19 +179,25 @@ func (s *sessionYieldState) Observe(facts sessionYieldFacts) sessionYieldAction 
 	if s.yielded.Load() {
 		return sessionYieldNone
 	}
-	// Work in flight is not idleness. Hold the sessions and restart the clock,
-	// so the node cannot withdraw the instant the last instance retires. A
-	// clock that moved backwards restarts it too, rather than let a correction
+	// Work in flight is not idleness. Hold the sessions and stop the clock, so
+	// the node cannot withdraw the instant the last instance retires.
+	if facts.LiveInstances > 0 || facts.BusyOperations > 0 {
+		s.idleSince = time.Time{}
+		return sessionYieldNone
+	}
+	if facts.InstancesUnread {
+		return sessionYieldNone
+	}
+	// A clock that moved backwards restarts it too, rather than let a correction
 	// satisfy a bound no elapsed time earned.
-	busy := facts.LiveInstances > 0 || facts.BusyOperations > 0
-	if busy || s.idleSince.IsZero() || facts.At.Before(s.idleSince) {
+	if s.idleSince.IsZero() || facts.At.Before(s.idleSince) {
 		s.idleSince = facts.At
 	}
 	// Withdraw only on a tick the gate actually refuses. The episode outlives
 	// the gate's last refusal by HealthyFor, so the bound can pass while the
 	// node is already admitting again; withdrawing there would close sessions
 	// the next tick reopens.
-	if !busy && !facts.AdmissionAllowed && facts.At.Sub(s.idleSince) >= s.policy.BlockedFor {
+	if !facts.AdmissionAllowed && facts.At.Sub(s.idleSince) >= s.policy.BlockedFor {
 		s.yielded.Store(true)
 		s.withdrawnAt = facts.At
 		return sessionYieldWithdraw

@@ -2126,6 +2126,7 @@ shorter than `sessionYieldHealthyForSeconds` do not restart that clock, so a
 gate that flaps still withdraws an idle node; a node with live guests keeps its
 sessions and instead advertises only what it holds
 ([ADR 0096](adr/0096-a-gate-reopens-only-once-it-has-held-open.md)).
+A tick that cannot list the guests never withdraws.
 `sessionYield.since` in `fleet status --output json` dates a refusal from its
 first refused tick. It rejoins by itself once admission has been allowed
 continuously for `sessionYieldHealthyForSeconds` (default 120). The operator's job is the cause,
