@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { followPage, restAt } from '../../src/stage/pace';
+import { followPage, isElsewhere, restAt } from '../../src/stage/pace';
 
 import type { Travel } from '../../src/stage/pace';
 
@@ -30,44 +30,65 @@ const change = (passed: number): number => (passed < 0.6 ? swipe(passed) : swipe
 
 for (const rate of [30, 60, 120]) {
     test.describe(`at ${rate} frames a second`, () => {
-        test('one swipe plays the way to the next scene, and back, in 1.2 to 1.7 seconds', () => {
+        test('one swipe plays the way to the next scene, and back, in 2 to 2.5 seconds', () => {
             const ways = [0, 1, 2, 3, 4, 5].flatMap(scene => [
                 follow(passed => scene + swipe(passed), rate),
                 follow(passed => scene + 1 - swipe(passed), rate)
             ]);
             expect(ways.map(way => way.at(-1)?.progress)).toEqual([1, 0, 2, 1, 3, 2, 4, 3, 5, 4, 6, 5]);
             const times = ways.map(way => lasts(way, rate));
-            expect(Math.min(...times)).toBeGreaterThan(1.2);
-            expect(Math.max(...times)).toBeLessThan(1.7);
+            expect(Math.min(...times)).toBeGreaterThan(2);
+            expect(Math.max(...times)).toBeLessThan(2.5);
+            /* Things move only in the middle of a way, so that part must not be rushed. */
+            const middles = ways.map(way => way.filter(({ progress }) => Math.abs((progress % 1) - 0.5) < 0.25).length / rate);
+            expect(Math.min(...middles)).toBeGreaterThan(1.2);
             expect(ways.flat().every(({ cut }) => cut === 0)).toBe(true);
         });
 
-        test('three quick swipes do not build up a queue', () => {
+        test('three quick swipes do not build up a queue, and none of them is cut', () => {
             const way = follow(passed => swipe(passed) + swipe(passed - 0.55) + swipe(passed - 1.1), rate);
             expect(way.at(-1)?.progress).toBe(3);
             /* The page itself stands after 1.9 seconds. */
-            expect(lasts(way, rate)).toBeLessThan(2.8);
+            expect(lasts(way, rate)).toBeLessThan(4.1);
+            expect(way.every(({ cut }) => cut === 0)).toBe(true);
+            /* The scenes that are only passed do not hold the reader back. */
+            expect(Math.max(...way.map(({ goal, progress }) => goal - progress))).toBeLessThan(1.2);
         });
 
         test('a link cuts to the end of the way', () => {
             const way = follow(passed => 6 * swipe(passed), rate);
             const seen = way.filter(({ cut }) => cut === 0).map(({ progress }) => progress);
             expect(seen.filter(progress => progress > 2 && progress < 5)).toEqual([]);
-            expect(lasts(way, rate)).toBeLessThan(1.7);
+            expect(lasts(way, rate)).toBeLessThan(2.1);
         });
 
         test('a slow page is followed as it moves', () => {
-            const way = follow(passed => Math.min(2, passed * 0.4), rate);
-            const behind = way.map(({ goal, progress }) => goal - progress);
-            expect(Math.max(...behind)).toBeLessThan(0.06);
+            const behind = [0.2, 0.4, 0.9].map(speed =>
+                Math.max(...follow(passed => Math.min(3, passed * speed), rate).map(({ goal, progress }) => goal - progress))
+            );
+            expect(Math.max(...behind)).toBeLessThan(0.1);
         });
 
-        test('a reader who turns back turns the picture at once', () => {
+        test('a reader who turns back stops the picture at once, and takes it along', () => {
             const way = follow(change, rate).map(({ progress }) => progress);
-            const turn = way.findIndex((progress, frame) => progress < (way[frame - 1] ?? 0));
-            const isBehind = way.findIndex((progress, frame) => progress > change((frame + 1) / rate));
-            expect(turn - isBehind).toBeLessThanOrEqual(1);
+            /* The page turns after 0.6 seconds. */
+            const turned = way[Math.round(0.6 * rate)] ?? 0;
+            expect(Math.max(...way) - turned).toBeLessThan(0.06);
             expect(way.at(-1)).toBe(0);
+            expect(way.findIndex((progress, frame) => frame > rate && progress === 0) / rate).toBeLessThan(1.6);
+        });
+
+        test('the new words wait for their scene, but not for the end of the way', () => {
+            const ways = [0, 1, 2, 3, 4, 5].map(scene => follow(passed => scene + swipe(passed), rate));
+            const waits = ways.map(way => way.findLastIndex(travel => isElsewhere(travel)) / rate);
+            expect(Math.min(...waits)).toBeGreaterThan(1);
+            expect(Math.max(...waits)).toBeLessThan(1.8);
+            /* Not for a moment before, when the page has just come to the new scene and the picture is close behind it. */
+            const early = ways.flatMap((way, scene) =>
+                way.filter(travel => travel.goal > scene + 0.5 && travel.progress < scene + 0.5 && !isElsewhere(travel))
+            );
+            expect(early).toEqual([]);
+            expect(follow(passed => Math.min(2, passed * 0.9), rate).some(travel => isElsewhere(travel))).toBe(false);
         });
     });
 }

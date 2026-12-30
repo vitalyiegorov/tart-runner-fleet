@@ -6,7 +6,7 @@ import { measureStory } from './measure';
 import { canStart } from './playground';
 import { grow } from './shapes';
 import { createSize, createStage } from './stage';
-import { storyStep } from './story-clock';
+import { tellPage } from './tell';
 
 import type { Gaze } from './gaze';
 import type { Places } from './hang';
@@ -30,15 +30,6 @@ const QUEUE_FROM = 5.35;
 
 /** The switch in the header writes it; see `components/motion-switch.tsx`. */
 const isPaused = (): boolean => 'paused' in document.documentElement.dataset;
-
-/** Ticks off the steps of a runner's life that have happened by now, and says whether the picture is being cut. */
-const mark = (canvas: HTMLCanvasElement, steps: readonly Element[], { progress, cut }: Gaze['travel']) => {
-    const done = storyStep(progress);
-    steps.forEach((step, index) => {
-        step.toggleAttribute('data-done', index <= done);
-    });
-    canvas.toggleAttribute('data-cut', cut > 0);
-};
 
 /** Measures the page again. The picture stands where the reader is, without having to get there. */
 const remeasure = (gaze: Gaze, story: HTMLElement, canvas: HTMLCanvasElement): Measure => {
@@ -104,7 +95,7 @@ export const runStory = (options: StoryOptions) => {
         }
         const { progress } = gaze.travel;
         const queue = playground.tick(progress > QUEUE_FROM ? passed : 0);
-        mark(canvas, steps, gaze.travel);
+        tellPage(options, steps, gaze.travel);
         stage.draw(compose({ ...gaze, progress, seconds, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {

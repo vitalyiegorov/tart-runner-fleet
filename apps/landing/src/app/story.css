@@ -235,8 +235,12 @@
             visibility 0s 120ms;
     }
 
-    /* The old words are gone before these arrive. */
-    .story:not([data-still]) .scene[data-now] .scene-copy {
+    /*
+     * The old words are gone before these arrive. The live picture takes longer than a swipe, and its words wait until it
+     * shows their scene. A control in use is not kept waiting.
+     */
+    .story:not([data-still], [data-live][data-elsewhere]) .scene[data-now] .scene-copy,
+    .story:not([data-still]) .scene[data-now]:focus-within .scene-copy {
         visibility: visible;
         opacity: 1;
         translate: none;
@@ -245,11 +249,6 @@
             opacity 320ms ease-out 120ms,
             translate 420ms ease-out 120ms,
             visibility 0s;
-    }
-
-    /* The live picture takes longer than a swipe, and its words come as it arrives. A control in use is not kept waiting. */
-    .story[data-live] .scene[data-now]:not(:focus-within) .scene-copy {
-        transition-delay: 550ms, 550ms, 0s;
     }
 }
 
