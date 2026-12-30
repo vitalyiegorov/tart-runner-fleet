@@ -23,8 +23,9 @@ const restAt = (page: Page, top: number) =>
                 const look = () => {
                     const read = copies.map(copy => Number(getComputedStyle(copy).opacity));
                     frames += 1;
-                    /* What has started ends by itself, without another scroll. */
-                    if (frames <= 3 || document.getAnimations().some(change => change instanceof CSSTransition)) {
+                    /* What has started ends by itself, without another scroll: the picture arrives, then the words fade in. */
+                    const isOnItsWay = document.querySelector('[data-elsewhere]') !== null;
+                    if (frames <= 3 || isOnItsWay || document.getAnimations().some(change => change instanceof CSSTransition)) {
                         if (frames > 3 && read.filter(opacity => opacity > 0).length > 1) {
                             found.push(`${place}, changing: ${read.join(' ')}`);
                         }

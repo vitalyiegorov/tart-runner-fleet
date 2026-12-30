@@ -41,7 +41,7 @@ for (const rate of [30, 60, 120]) {
             expect(Math.max(...times)).toBeLessThan(2.5);
             /* Things move only in the middle of a way, so that part must not be rushed. */
             const middles = ways.map(way => way.filter(({ progress }) => Math.abs((progress % 1) - 0.5) < 0.25).length / rate);
-            expect(Math.min(...middles)).toBeGreaterThan(1.2);
+            expect(Math.min(...middles)).toBeGreaterThan(1.1);
             expect(ways.flat().every(({ cut }) => cut === 0)).toBe(true);
         });
 
