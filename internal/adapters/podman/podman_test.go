@@ -337,6 +337,14 @@ func TestCreateBuildsTheWholeContainerSpecificationInOneVector(t *testing.T) {
 				"--device /dev/dri/renderD128 ghcr.io/example/runner:1 sleep infinity",
 		},
 		{
+			name: "a name without a profile gets nothing", instance: "small",
+			kvm: []string{""}, gpu: []string{""},
+			want: "create --name small --cpus 2 --memory 4096m --memory-swap 4096m --shm-size 1024m --restart no --init " +
+				jobOOMEnv + vectorEnv +
+				"--label trf.controller=node-b --label trf.resource=trf-small-1 --label trf.operation=op-7 " +
+				"ghcr.io/example/runner:1 sleep infinity",
+		},
+		{
 			// `linux-4x8` and `linux-4x8-web` are two profiles, and a grant to the
 			// first is not one to the second.
 			name: "a profile gets no grant of one whose name it extends", instance: "trf-android-web-abc",

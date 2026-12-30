@@ -683,7 +683,8 @@ const gpuDevice = "/dev/dri/renderD128"
 // reconcile.Controller mints, up to and including the last dash: a profile whose
 // name merely extends that of a granted one gets nothing.
 func grants(prefixes []string, name string) bool {
-	return slices.Contains(prefixes, name[:strings.LastIndex(name, "-")+1])
+	last := strings.LastIndex(name, "-")
+	return last > 0 && slices.Contains(prefixes, name[:last+1])
 }
 
 // Start powers the container on and returns only once podman confirms it is

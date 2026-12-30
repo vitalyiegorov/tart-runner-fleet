@@ -43,7 +43,8 @@ executor port.
 
 - A node whose render node is missing fails to create the container, and the job waits for another node.
 - **Every node that serves the label must have the grant.** Without it the profile is still valid, and
-  its jobs, also those it takes over from another node (ADR 0115), draw on the CPU.
+  its jobs, also those it takes over from another node (ADR 0115), find no chip. The same happens when the
+  device exists but the container's user may not open it.
 - Graphics buffers in system memory are not charged to the container's `--memory`, and the 2.6 GiB above may
   not include them. Only the kernel's `ttm` limit bounds them, by default half of the machine's memory
   (13.5 GiB on omarchy, 29.7 GiB on ubuntu-vitalii). So the profile is for trusted repositories only.
@@ -58,4 +59,5 @@ executor port.
 
 - **A graphics budget in the scheduler.** The node's CPU runs out first, and one project uses the chip.
 - **The device path as a setting.** Both nodes have one chip. A node with two needs it.
-- **A health check for the device.** The game's tests fail without a usable adapter, and the rollout checks it once per node.
+- **A health check for the device.** The rollout checks it once per node. Without the chip Chromium falls back to
+  the CPU adapter by itself, and the game's tests, which then ask for the chip, failed at once when tried.
