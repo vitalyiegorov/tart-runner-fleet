@@ -84,3 +84,20 @@ func TestIssue625AKeptSlotKeepsTheCount(t *testing.T) {
 		t.Fatalf("%+v, want one finding, for the second pass-over", findings)
 	}
 }
+
+// A reserved Linux job keeps no slot from a macOS job that goes before it. If a younger one
+// of another repository starts instead, that is an inverted tier.
+func TestIssue627AnOlderMacJobMayTakeTheKeptSlot(t *testing.T) {
+	t.Parallel()
+	for limit, want := range map[int]int{1: 0, 2: 1, 3: 1} {
+		cfg := tieredWorld()
+		cfg.Scheduler.RepoCaps["c/repo"] = limit
+		live := []domain.Instance{oracleInstance(cfg, "trf-small-1", "c/repo", "small")}
+		head := oracleDemand(cfg, "c/repo", 3, 13*time.Minute, "xl")
+		older, younger := oracleDemand(cfg, "c/repo", 6, 19*time.Minute, "maestro"), oracleDemand(cfg, "a/repo", 2, 7*time.Minute, "maestro")
+		observation := oracleObservation(0, []domain.Demand{head, older, younger}, live, domain.Resources{CPU: 5, MemoryMB: 14_336, Slots: 3}, reservationOf(cfg, head))
+		if findings := tierInversionChecker(cfg)(&world{}, admitting(observation, younger)); len(findings) != want {
+			t.Errorf("cap %d: %d findings, want %d", limit, len(findings), want)
+		}
+	}
+}

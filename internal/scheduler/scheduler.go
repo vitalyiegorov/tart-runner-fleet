@@ -2066,10 +2066,11 @@ func macBackfillBesideHandoff(in Input, plan Plan, macDemands []domain.Demand) P
 		return plan
 	}
 	remaining := demandsExcludingProfile(macDemands, macDemands[0].Profile)
-	if len(remaining) == 0 {
+	profile, admissible := remainderMacProfile(in, plan, remaining)
+	if !admissible {
 		return plan
 	}
-	return appendMacSpawns(in, plan, demandsForProfile(remaining, chosenMacProfile(in, remaining)), nil)
+	return appendMacSpawns(in, plan, demandsForProfile(remaining, profile), nil)
 }
 
 // planBehindInfeasibleMacHead admits feasible work behind a macOS head an idle
@@ -2101,6 +2102,11 @@ func planBehindInfeasibleMacHead(in Input, plan Plan, linuxDemands, macDemands [
 	remaining := demandsExcludingProfile(macDemands, macHead.Profile)
 	spent := handoff.BackfillAdmitted && hasConsumingForeignMacProfile(in.Instances.Value, macHead.Profile)
 	if len(remaining) > 0 && !spent {
+		// A pass admits one profile. A job that has to wait, for example because it leaves
+		// its repository's slot to a reserved one, must not end it for a job that fits.
+		if profile, admissible := remainderMacProfile(in, plan, remaining); admissible && in.Config.MixedProfileCohorts {
+			remaining = demandsForProfile(remaining, profile)
+		}
 		plan = planMacOS(in, plan, remaining)
 	}
 	return plan

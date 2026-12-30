@@ -21,6 +21,10 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 		guest.State = state
 		return []domain.Instance{guest}
 	}
+	base.Profiles["signer"] = domain.Profile{ID: "signer", Platform: domain.PlatformMacOS, Route: "macos-signer",
+		Resources: domain.Resources{CPU: 2, MemoryMB: 4_096, Slots: 1}, MaxActive: 1}
+	base.Profiles["wide"] = domain.Profile{ID: "wide", Platform: domain.PlatformLinux, Route: "tiered",
+		Resources: domain.Resources{CPU: 8, MemoryMB: 8_192, Slots: 1}}
 	for name, test := range map[string]struct {
 		head     domain.Demand
 		reserved domain.ProfileID
@@ -36,19 +40,26 @@ func TestIssue627TheReservedSlotIsKeptFromYoungerMacJobsOnly(t *testing.T) {
 		"with a macOS head that starts": {job("a/repo", 1, 20*time.Minute, "maestro"), "xl",
 			live("c/repo", "small", domain.InstanceRunning), domain.Resources{CPU: 9, MemoryMB: 15_500, Slots: 4}, 2},
 		"after a drain of idle Linux guests": {job("a/repo", 1, 20*time.Minute, "maestro"), "xl",
-			live("a/repo", "small", domain.InstanceOnlineIdle), domain.Resources{CPU: 9, MemoryMB: 15_500, Slots: 4}, 1},
+			live("a/repo", "wide", domain.InstanceOnlineIdle), domain.Resources{CPU: 10, MemoryMB: 15_500, Slots: 4}, 1},
 		"beside a Linux head that starts": {job("c/repo", 1, 20*time.Minute, "xl"), "xl",
 			nil, domain.Resources{CPU: 10, MemoryMB: 24_576, Slots: 4}, 2},
 	} {
 		for age, admitted := range map[time.Duration]bool{12 * time.Minute: false, 18 * time.Minute: true} {
-			cfg := oversizedRemainderConfig()
-			cfg.RepoCaps["c/repo"] = test.limit
+			cfg := base
+			cfg.RepoCaps = map[string]int{"a/repo": 4, "c/repo": test.limit}
 			reserved := job("c/repo", 2, 15*time.Minute, test.reserved)
 			macJob := job("c/repo", 3, age, "maestro")
-			in := oversizedRemainderInput(cfg, []domain.Demand{test.head, reserved, macJob}, test.live)
+			other := job("a/repo", 4, 10*time.Minute, "signer")
+			in := oversizedRemainderInput(cfg, []domain.Demand{test.head, reserved, macJob, other}, test.live)
 			in.Host.Value.Available = test.free
 			in.Prior.Reservation = &domain.Reservation{Demand: reserved.Key, Profile: reserved.Profile, Resources: cfg.Profiles[reserved.Profile].Resources}
 			plan := PlanTick(in)
+			if test.head.Profile == "builder" && !admitted && !slices.Contains(spawnedKeys(plan), other.Key) {
+				t.Errorf("%s: the refused job ended the pass for a job that fits: %v", name, spawnedKeys(plan))
+			}
+			if containsDrain(plan.Operations) != (test.live != nil && test.live[0].State == domain.InstanceOnlineIdle) {
+				t.Errorf("%s: drains %v", name, plan.Operations)
+			}
 			if got := slices.Contains(spawnedKeys(plan), macJob.Key); got != admitted {
 				t.Errorf("%s: a macOS job of %s beside a reserved one of 15m was admitted = %t, want %t: %v, reservation %v",
 					name, age, got, admitted, spawnedKeys(plan), plan.Next.Reservation)
