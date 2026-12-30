@@ -215,7 +215,7 @@ fail closed and rerun the complete CI workflow to regenerate it, rather than
 rebuilding only the publish job or mixing storage routes. A failed-jobs-only
 re-run of publish reads attempt 1's candidate through the same-run reads
 amendment; an artifact uploaded before that amendment still needs a complete CI
-re-run. Every `linux-go-4x8` provider must
+re-run. Every `linux-go-4x8` provider, and since #644 every `linux-go-2x4` provider, must
 reach the same owner (the roaming MacBook, #446, must leave that label or reach
 Omarchy) before routing is enabled. Enablement, rollback
 proof and live release evidence remain separate operational tasks.

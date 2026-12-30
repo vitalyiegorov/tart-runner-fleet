@@ -32,7 +32,8 @@ jobs:
     # a fork containment guard rather than an authorization gate.
     if: github.repository == 'vitalyiegorov/tart-runner-fleet'
     runs-on: [self-hosted, trf-linux-amd64-4x8]
-    timeout-minutes: 60
+    # Below the 60 minutes after which a node ends a Linux job by default.
+    timeout-minutes: 55
     env:
       VERSION: ${{ inputs.version || github.ref_name }}
     steps:
@@ -109,7 +110,7 @@ jobs:
     needs: build
     permissions:
       contents: write
-    runs-on: [self-hosted, trf-linux-amd64-2x4]
+    runs-on: [self-hosted, linux-go-2x4]
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -119,14 +120,16 @@ jobs:
       - name: Publish verified tag assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           (cd dist && shasum -a 256 -c SHA256SUMS)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true || {
+            IS_DRAFT="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)"
+            if [ "$IS_DRAFT" != true ]; then
               printf 'release %s is already published and immutable\n' "$GITHUB_REF_NAME"
               exit 0
-            }
+            fi
           else
             gh release create "$GITHUB_REF_NAME" \
               --verify-tag --generate-notes --draft

@@ -121,6 +121,8 @@ func TestSuccessfulMainCIBuildPublishesItsVerifiedArtifact(t *testing.T) {
 	}
 	for _, required := range []string{
 		"needs: verify",
+		// Any Linux node: a finished release must not wait for a PC (issue #644).
+		"runs-on: [self-hosted, linux-go-2x4]",
 		"github.repository == 'vitalyiegorov/tart-runner-fleet'",
 		"github.event_name == 'push'",
 		"github.ref == 'refs/heads/main'",
@@ -164,6 +166,19 @@ func TestSuccessfulMainCIBuildPublishesItsVerifiedArtifact(t *testing.T) {
 	}
 	if !strings.Contains(string(manualRelease), `!v*.*.*\+main.*`) {
 		t.Error("the manual tag workflow must ignore automatically generated main release tags")
+	}
+	build, publish, _ := strings.Cut(string(manualRelease), "\n  publish:\n")
+	if !strings.Contains(build, "timeout-minutes: 55\n") {
+		t.Error("a hung build must end before the node ends its guest after 60 minutes (issue #633)")
+	}
+	for _, required := range []string{
+		"runs-on: [self-hosted, linux-go-2x4]",
+		"GH_REPO: ${{ github.repository }}", // no checkout, so gh needs the repository's name
+		`IS_DRAFT="$(gh release view`,       // on its own line, or a failed lookup reads as "already published"
+	} {
+		if !strings.Contains(publish, required) {
+			t.Errorf("the tag release's publish job must contain %q", required)
+		}
 	}
 
 	buildScript, err := os.ReadFile("../../scripts/build-release.sh") // #nosec G304 -- fixed repository fixture.

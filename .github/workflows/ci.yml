@@ -387,7 +387,7 @@ jobs:
     concurrency:
       group: main-production-release
       cancel-in-progress: false
-    runs-on: [self-hosted, trf-linux-amd64-2x4]
+    runs-on: [self-hosted, linux-go-2x4]
     permissions:
       contents: write
     timeout-minutes: 10
