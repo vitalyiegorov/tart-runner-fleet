@@ -2,7 +2,6 @@ package simulation_test
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1319,8 +1318,6 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 		return nil
 	}
 	hold := reservedResidual(cfg, observation, free)
-	// A slot kept for a head that is no longer queued is a hold that never ends.
-	headWaits := slices.ContainsFunc(observation.Demands, func(demand domain.Demand) bool { return demand.Key == hold.head })
 	var feasible []domain.Demand
 	for _, demand := range observation.Demands {
 		profile := cfg.Scheduler.Profiles[demand.Profile]
@@ -1332,8 +1329,8 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 			continue
 		}
 		occupied := repos[demand.Key.Repo]
-		if headWaits && demand.Key != hold.head {
-			occupied += reservedRepoSlot(observation, demand.Key.Repo)
+		if slotKeptFrom(cfg, observation, demand) {
+			occupied++
 		}
 		if occupied >= repoCap(cfg, demand.Key.Repo) {
 			continue
@@ -1387,8 +1384,7 @@ func feasibleDemands(cfg worldConfig, observation tickObservation) []domain.Dema
 // oracle; only a reservation the scheduler admits to holding can.
 //
 // The one capacity a head does hold is a slot of its repository's cap (ADR 0030).
-// The Linux backfill honours it since issue #625, so feasibleDemands charges it to
-// the other demands of that repository while the head is queued, and to nobody else.
+// The Linux backfill honours it since issue #625, and slotKeptFrom says from whom.
 func reservedResidual(cfg worldConfig, observation tickObservation, free domain.Resources) reservedHold {
 	reservation := observation.Plan.Next.Reservation
 	if reservation == nil {
@@ -1965,7 +1961,7 @@ func scopeShareChecker(cfg worldConfig) checker {
 			// passed over is that order working, not a scope holding the node.
 			// Nor one whose repository has a single slot, which its own head holds.
 			if occupancy[scope] > 0 || !aged(cfg, observation.Now, demand) || holdsReservation(observation, demand) ||
-				reservedRepoSlot(observation, demand.Key.Repo) >= repoCap(cfg, demand.Key.Repo) {
+				(repoCap(cfg, demand.Key.Repo) == 1 && slotKeptFrom(cfg, observation, demand)) {
 				continue
 			}
 			waiting[scope] = true

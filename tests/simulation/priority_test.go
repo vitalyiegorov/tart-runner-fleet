@@ -177,6 +177,18 @@ func reservedRepoSlot(observation tickObservation, repo string) int {
 	return 1
 }
 
+// slotKeptFrom reports whether the reserved head holds a slot that this demand of its
+// repository may not take. The head must still be queued and rank ahead: a slot kept for
+// a head that is gone is a hold that never ends, and an older macOS job goes first.
+func slotKeptFrom(cfg worldConfig, observation tickObservation, demand domain.Demand) bool {
+	for _, head := range observation.Demands {
+		if holdsReservation(observation, head) {
+			return head.Key != demand.Key && head.Key.Repo == demand.Key.Repo && outranksInAgedFIFO(cfg, observation, head, demand)
+		}
+	}
+	return false
+}
+
 // sameSlot reports whether two demands compete for one identical vector on one
 // platform. Anything else is a packing question, and packing is what properties
 // (b) and (g) already arbitrate.

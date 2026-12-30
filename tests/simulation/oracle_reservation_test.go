@@ -271,6 +271,7 @@ func TestTheHeadsRepositorySlotIsNoWedge(t *testing.T) {
 		"the last slot":                   {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small")},
 		"a second slot":                   {limit: 3, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), wedged: true},
 		"the slot of a head that is gone": {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 24*time.Minute, "small"), headGone: true, wedged: true},
+		"the slot, for an older job":      {limit: 2, waiting: oracleDemand(cfg, "c/repo", 9, 26*time.Minute, "small"), wedged: true},
 		"another repository's job":        {limit: 2, waiting: oracleDemand(cfg, "a/repo", 9, 24*time.Minute, "small"), wedged: true},
 		"the head":                        {limit: 1, waiting: head, wedged: true},
 	} {
