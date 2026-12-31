@@ -2234,9 +2234,9 @@ func mixedRemainderInput(in Input, plan Plan) (Input, bool) {
 
 // demandsAwaitingAdmission drops the demands this plan already spawns.
 //
-// mixedRemainderInput teaches a complementary pass what the first pass COST —
-// appendPlannedSpawns models the planned spawns as live occupancy — but never
-// which demands it already claimed, and both passes receive the same queue. A
+// mixedRemainderInput teaches a complementary pass what the first pass cost, and
+// applies this filter to that pass's Input. The fill passes apply it to the
+// candidates they are handed, which were cut from the queue before the first pass. A
 // demand admitted by a bounded handoff backfill and then again by the remainder
 // pass yields two operations with one content address and two instance intents
 // with one instance name. reconcile.Controller.Commit translates both and the
