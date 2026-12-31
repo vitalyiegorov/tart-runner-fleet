@@ -2,6 +2,10 @@ import { createServer } from 'node:http';
 
 import { expect, test } from '@playwright/test';
 
+import { progressAt } from '../../src/stage/measure';
+import { restAt } from '../../src/stage/pace';
+import { wordsAt } from '../../src/stage/words';
+
 import { inTurn, openLiveUndrawn } from './live-page';
 
 import type { Page } from '@playwright/test';
@@ -9,12 +13,18 @@ import type { Page } from '@playwright/test';
 test.use({ viewport: { width: 480, height: 640 }, deviceScaleFactor: 1 });
 
 /* Rests on either side of the places where the words change, in parts of the way to the next scene. */
-const ON_A_WAY = [0.2, 0.35, 0.5, 0.65];
+const ON_A_WAY = [0.2, 0.37, 0.5, 0.65];
 
-/** Stops at `top` and says what is wrong there: two texts at once on the way, or not exactly one in the end. */
-const restAt = (page: Page, top: number) =>
+interface Stop {
+    readonly top: number;
+    /** The scene whose words are due there. */
+    readonly due: number;
+}
+
+/** Stops there and says what is wrong: two texts at once on the way, or not exactly the one that is due in the end. */
+const stopAt = (page: Page, stop: Stop) =>
     page.evaluate(
-        place =>
+        ({ top: place, due }) =>
             new Promise<string[]>(resolve => {
                 const copies = [...document.querySelectorAll('.scene-copy')];
                 const found: string[] = [];
@@ -22,8 +32,8 @@ const restAt = (page: Page, top: number) =>
                 const look = () => {
                     const read = copies.map(copy => Number(getComputedStyle(copy).opacity));
                     frames += 1;
-                    /* What has started ends by itself, without another scroll: the picture arrives, then the words fade in. */
-                    const isOnItsWay = document.querySelector('[data-now]') === null;
+                    /* All of it ends by itself, without another scroll: the picture arrives, then the words fade in. */
+                    const isOnItsWay = copies[due]?.closest('[data-now]') === null;
                     if (frames <= 3 || isOnItsWay || document.getAnimations().some(change => change instanceof CSSTransition)) {
                         if (frames > 3 && read.filter(opacity => opacity > 0).length > 1) {
                             found.push(`${place}, changing: ${read.join(' ')}`);
@@ -31,7 +41,7 @@ const restAt = (page: Page, top: number) =>
                         requestAnimationFrame(look);
                         return;
                     }
-                    if (read.toSorted((one, other) => one - other).join('') !== '0000001') {
+                    if (read.some((opacity, index) => opacity !== (index === due ? 1 : 0))) {
                         found.push(`${place}, at rest: ${read.join(' ')}`);
                     }
                     resolve(found);
@@ -39,7 +49,7 @@ const restAt = (page: Page, top: number) =>
                 window.scrollTo({ top: place, behavior: 'instant' });
                 requestAnimationFrame(look);
             }),
-        top
+        stop
     );
 
 /** Where the page comes to rest after `act`. */
@@ -85,7 +95,17 @@ test('at every resting place exactly one scene can be read, on the way down and 
     await openLiveUndrawn(page);
     const rests = await topsOf(page, '.scene-rest');
     const places = rests.slice(1).flatMap((to, index) => ON_A_WAY.map(part => Math.round(to + (part - 1) * (to - (rests[index] ?? 0)))));
-    const wrong = await inTurn([...places, ...places.toReversed()], place => restAt(page, place));
+    /* On a touch screen the page itself moves on to the nearest scene. */
+    const landed = await page.evaluate(tops => {
+        const ends = tops.map(top => {
+            window.scrollTo({ top, behavior: 'instant' });
+            return window.scrollY;
+        });
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        return ends;
+    }, places);
+    const stopsOn = (way: number) => landed.map((top): Stop => ({ top, due: wordsAt(restAt(progressAt(rests, top), way)).scene }));
+    const wrong = await inTurn([...stopsOn(1), ...stopsOn(-1).toReversed()], stop => stopAt(page, stop));
     expect(wrong.flat()).toEqual([]);
 });
 
@@ -193,7 +213,8 @@ test.describe('with a wheel', () => {
         const turn = (distance: number) =>
             inTurn([1, 2, 3], async () => {
                 await page.mouse.wheel(0, distance);
-                await page.waitForTimeout(30);
+                /* Nearer to each other, four of them would fit into the time in which `lib/swipe.ts` counts them. */
+                await page.waitForTimeout(40);
             });
         const place = () => page.evaluate(() => Math.round(window.scrollY));
         await turn(100);

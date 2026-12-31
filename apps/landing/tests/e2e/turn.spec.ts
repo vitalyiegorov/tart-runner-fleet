@@ -1,9 +1,13 @@
 import { expect, test } from '@playwright/test';
 
 import { compose } from '../../src/stage/compose';
+import { NEVER } from '../../src/stage/job';
 import { OPEN } from '../../src/stage/measure';
 import { SHAPES } from '../../src/stage/shapes';
 import { CHANGES } from '../../src/stage/words';
+
+import type { Frame } from '../../src/stage/frame';
+import type { Pose } from '../../src/stage/job';
 
 /** The picture at one place of the story. */
 const at = (progress: number) =>
@@ -15,7 +19,7 @@ const at = (progress: number) =>
         pointer: [0, 0],
         aspect: 1.6,
         measure: { stops: [], rooms: Array.from({ length: 7 }, () => OPEN), isTall: false },
-        queue: { jobs: [], now: 0 },
+        queue: { jobs: [{ shape: SHAPES.medium, queued: 0, landed: 5, ended: NEVER, deleted: NEVER }], now: 50 },
         canStart: true,
         queueFresh: 1,
         own: SHAPES.giant
@@ -62,4 +66,61 @@ test.describe('the turn of the big job', () => {
 test('the machine is seen clean with the words that promise it', () => {
     const clean = Array.from({ length: 400 }, (_, index) => 2 + index / 1000).find(place => (giantAt(place)?.burn ?? 1) > 0.65) ?? 3;
     expect((CHANGES[2]?.[0].leave ?? 0) - clean).toBeGreaterThan(0.05);
+});
+
+type Sight = (frame: Frame) => boolean;
+
+/** The big box or its paper, the only one of its size. */
+const giant =
+    (holds: (pose: Pose) => boolean): Sight =>
+    ({ poses }) =>
+        poses.some(pose => pose.sheet.name === SHAPES.giant.name && holds(pose));
+
+/** The box or paper of any other job. */
+const other =
+    (holds: (pose: Pose) => boolean): Sight =>
+    ({ poses }) =>
+        poses.some(pose => pose.sheet.name !== SHAPES.giant.name && holds(pose));
+
+const isMachineFree: Sight = ({ poses }) => poses.every(({ sheet, y }) => sheet.name === SHAPES.giant.name || y > 0.2);
+const isDrawerIn: Sight = ({ drawer }) => drawer < 0.5;
+const isSecondNear: Sight = ({ machines }) => (machines[1]?.origin[0] ?? Infinity) < 30;
+const isCameraLow: Sight = ({ view }) => view.eye[1] < (at(1).view.eye[1] + at(2).view.eye[1]) / 2;
+
+/** On one way: what shows that the old scene has come apart, and the first thing that belongs to the new one. */
+const SIGHTS: readonly (readonly [string, Sight, Sight])[] = [
+    ['the opening boxes rise, and the paper of the label comes', other(({ y }) => y > 2), giant(({ width }) => width > 0.5)],
+    ['the box rises, and its open paper makes room for the opening boxes', giant(({ y }) => y > 2), giant(({ y }) => y > 2.6)],
+    ['the light goes out, and the camera has come down to the box', giant(({ glow }) => glow < 0.5), isCameraLow],
+    ['the burned box is whole again, and lit', giant(({ glow }) => glow > 0.8), giant(({ glow }) => glow > 0.8)],
+    ['the first small sheet comes over the clean machine', other(({ width }) => width > 0.3), other(({ width }) => width > 0.3)],
+    ['one box rises, and at last none of them stands on the machine', other(({ y }) => y > 0.2), isMachineFree],
+    ['the big paper folds, and its box stands', giant(({ fold }) => fold > 0.3), giant(({ fold, y }) => fold === 1 && y < 0.5)],
+    ['the host reports again, and the big box is lit', ({ fresh }) => fresh > 0.5, giant(({ glow }) => glow > 0.5)],
+    ['the big box burns, and the second machine comes', giant(({ burn }) => burn > 0.4), isSecondNear],
+    ['the drawer goes in, and the big box is there again', isDrawerIn, giant(({ burn }) => burn < 0.9)],
+    [
+        'the drawer goes in, and the queue says what fits',
+        isDrawerIn,
+        ({ marks }) => marks.some(({ sheet, ink }) => sheet !== null && ink > 0)
+    ],
+    ['the box of the queue rises, and the second machine comes', other(({ y }) => y > 2), isSecondNear]
+];
+
+/** This near to each other, in parts of the way, words and thing are one event. */
+const NEAR = 0.1;
+
+test.describe('the words change with the picture', () => {
+    for (const [row, [name, isApart, isThere]] of SIGHTS.entries()) {
+        const scene = Math.floor(row / 2);
+        const way = row % 2 === 0 ? 1 : -1;
+        const from = way > 0 ? scene : scene + 1;
+        test(`from scene ${from} to ${from + way}: ${name}`, () => {
+            const { leave, come } = CHANGES[scene]?.[row % 2] ?? { leave: NaN, come: NaN };
+            const parts = Array.from({ length: 201 }, (_, index) => index / 200);
+            const find = (holds: Sight) => parts.find(part => holds(at(from + way * part))) ?? NaN;
+            expect((leave - from) * way).toBeLessThanOrEqual(find(isApart));
+            expect(Math.abs((come - from) * way - find(isThere))).toBeLessThan(NEAR);
+        });
+    }
 });
