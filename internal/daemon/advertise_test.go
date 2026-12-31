@@ -38,7 +38,7 @@ func TestRunWiresResidualCapacityIntoTruthfulScaleSets(t *testing.T) {
 	select {
 	case <-all:
 		cancel()
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("scale-set sessions were not opened")
 	}

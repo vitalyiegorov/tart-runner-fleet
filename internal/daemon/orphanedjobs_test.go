@@ -289,7 +289,7 @@ func TestOrphanRecoveryWiringRequiresDurableActionAdapter(t *testing.T) {
 					if err == nil || !strings.Contains(err.Error(), "orphan recovery requires") {
 						t.Fatalf("err=%v", err)
 					}
-				case <-time.After(5 * time.Second):
+				case <-time.After(hangLimit):
 					t.Fatal("unsupported action adapter was accepted")
 				}
 				return
@@ -299,7 +299,7 @@ func TestOrphanRecoveryWiringRequiresDurableActionAdapter(t *testing.T) {
 				cancel()
 			case err := <-done:
 				t.Fatalf("runtime stopped early: %v", err)
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				t.Fatal("runtime never became ready")
 			}
 			if err := <-done; err != nil {

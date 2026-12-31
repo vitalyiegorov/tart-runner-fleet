@@ -52,7 +52,7 @@ func TestAuthoritySurvivesTheOmarchyFsyncStalls(t *testing.T) {
 			err := context.Cause(harness.guard.held)
 			t.Fatalf("authority surrendered %ds into a storage stall: %v", attempt*20, err)
 		case <-harness.delays:
-		case <-time.After(2 * time.Second):
+		case <-time.After(hangLimit):
 			t.Fatal("renewal loop neither rescheduled nor surrendered")
 		}
 	}
@@ -206,7 +206,7 @@ func TestCloseInterruptsAStalledRenewal(t *testing.T) {
 	go func() { guard.Close(); close(closed) }()
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("shutdown waited for a stalled renewal")
 	}
 }
@@ -547,7 +547,7 @@ func TestADischargeThatOutlivesShutdownKeepsTheLock(t *testing.T) {
 	case <-stuck.entered:
 	case err := <-done:
 		t.Fatalf("daemon ended before the discharge: %v", err)
-	case <-time.After(20 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("the discharge never reached the host")
 	}
 	stop()
@@ -707,7 +707,7 @@ func TestADischargeInFlightIsCancelledByTheLoss(t *testing.T) {
 	held, lose := context.WithCancel(context.Background())
 	inner := waitingMutator{entered: make(chan struct{})}
 	go func() { <-inner.entered; lose() }()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hangLimit)
 	defer cancel()
 	if _, err := (heldMutator{Mutator: inner, held: held}).DischargeDeadLetter(ctx, reapRequest); !errors.Is(err, context.Canceled) {
 		t.Fatalf("discharge under a lost authority ended with %v", err)
@@ -724,7 +724,7 @@ func TestAnAuthorityLostDuringStartupEndsIt(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hangLimit)
 	defer cancel()
 	err := runWithDependencies(ctx, options{Mode: reconcile.Authority, ConfigPath: writeConfig(t, true),
 		DatabasePath: filepath.Join(t.TempDir(), "fleet.db"), HealthAddress: "127.0.0.1:0"}, d)

@@ -235,7 +235,7 @@ func TestRunWiresTheMembershipLadderOnAnAuthorityThatDeclaredOne(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("runtime stopped: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("runtime not ready")
 	}

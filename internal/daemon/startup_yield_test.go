@@ -211,7 +211,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 	case <-tickObserved:
 	case err := <-done:
 		t.Fatalf("daemon stopped early: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("timed out waiting for first tick")
 	}
 
@@ -231,7 +231,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 	for range 2 {
 		select {
 		case <-healthyTicks:
-		case <-time.After(5 * time.Second):
+		case <-time.After(hangLimit):
 			cancel()
 			<-done
 			t.Fatal("timed out waiting for healthy tick")
@@ -251,7 +251,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 	case <-rejoined:
 	case err := <-done:
 		t.Fatalf("daemon stopped before rejoining: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		<-done
 		t.Fatalf("recovered node never rejoined after HealthyFor: opened=%d", opens.Load())
@@ -326,7 +326,9 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 		return &capacityRecordingSource{capacity: cfg.Capacity, polled: firstPolls}, nil
 	}
 
-	configPath := writeYieldConfig(t, 25, 2*time.Minute, time.Second)
+	// The poll interval also releases the first polls when tick 1 hangs. It must
+	// not end while this test holds tick 1.
+	configPath := writeYieldConfig(t, 25, 2*time.Minute, 2*hangLimit)
 	dbPath := filepath.Join(t.TempDir(), "fleet.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -344,7 +346,7 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 	case <-tickEntered:
 	case err := <-done:
 		t.Fatalf("daemon stopped early: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("timed out waiting for tick 1")
 	}
 
@@ -372,7 +374,7 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 			}
 		case err := <-done:
 			t.Fatalf("daemon stopped early: %v", err)
-		case <-time.After(5 * time.Second):
+		case <-time.After(hangLimit):
 			cancel()
 			<-done
 			t.Fatalf("timed out waiting for poll %d", i+1)
@@ -393,16 +395,13 @@ type firstTickStore struct {
 }
 
 func (s *firstTickStore) SchedulerState(ctx context.Context) (operations.SchedulerState, error) {
-	first := false
-	s.once.Do(func() { first = true; close(s.started) })
-	if !first {
-		return s.runtimeStore.SchedulerState(ctx)
+	fail := false
+	s.once.Do(func() { fail = !s.hang; close(s.started) })
+	if fail {
+		return operations.SchedulerState{}, errors.New("scheduler state unreadable")
 	}
-	if s.hang {
-		<-ctx.Done()
-		return operations.SchedulerState{}, ctx.Err()
-	}
-	return operations.SchedulerState{}, errors.New("scheduler state unreadable")
+	<-ctx.Done() // a later tick must not release the polls for the first one
+	return operations.SchedulerState{}, ctx.Err()
 }
 
 func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
@@ -424,7 +423,7 @@ func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
 				return &capacityRecordingSource{capacity: func() int { return cfg.Capacity() - cfg.MaxCapacity }, polled: firstPolls}, nil
 			}
 
-			pollInterval := 10 * time.Second // the failed tick must release polls before the timeout
+			pollInterval := 2 * hangLimit // only the failed tick itself can release polls in time
 			if mode == "hung tick" {
 				pollInterval = time.Second
 			}
@@ -445,10 +444,10 @@ func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
 
 			select {
 			case <-started:
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				t.Fatal("scheduler never attempted tick 1")
 			}
-			deadline := time.After(3 * time.Second)
+			deadline := time.After(min(hangLimit, 10*pollInterval))
 			for i := range 5 {
 				select {
 				case delta := <-firstPolls:
