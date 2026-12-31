@@ -60,7 +60,9 @@ test('leads to the donation page for Ukraine from the first screen and from the 
         })
     );
     await expect(badge).toBeInViewport({ ratio: 1 });
-    await button.scrollIntoViewIfNeeded();
+    await page.locator('#label .scene-rest').evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+    });
     await expect(badge).not.toBeInViewport();
 });
 
