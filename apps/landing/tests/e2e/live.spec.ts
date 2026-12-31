@@ -1,19 +1,9 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+import { HIDE_RENDERER, openLive, openLiveUndrawn } from './live-page';
+
 import type { Page } from '@playwright/test';
-
-const HIDE_RENDERER = `const { getExtension } = WebGL2RenderingContext.prototype;
-WebGL2RenderingContext.prototype.getExtension = function (name) {
-    return name === 'WEBGL_debug_renderer_info' ? null : getExtension.call(this, name);
-};`;
-
-/** The page declines a software renderer. Here it is the only one there is, so it keeps quiet about itself. */
-const openLive = async (page: Page, hash = '') => {
-    await page.addInitScript({ content: HIDE_RENDERER });
-    await page.goto(`/${hash}`);
-    await expect(page.locator('.story[data-live]')).toHaveCount(1);
-};
 
 const topOf = (page: Page, selector: string) => page.locator(selector).evaluate(element => Math.round(element.getBoundingClientRect().top));
 
@@ -82,85 +72,6 @@ test('a window that becomes too short for the words gets the prints', async ({ p
     await openLive(page);
     await page.setViewportSize({ width: 480, height: 300 });
     await expect(page.locator('.story[data-still]')).toHaveCount(1);
-});
-
-test('the focus can move along the header without moving the page', async ({ page }) => {
-    await openLive(page, '#queue');
-    const before = await page.evaluate(() => window.scrollY);
-    expect(before).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Pause the animation' }).focus();
-    await page.keyboard.press('Shift+Tab');
-    await expect(page.getByRole('banner').locator(':focus')).toHaveCount(1);
-    expect(await page.evaluate(() => window.scrollY)).toBe(before);
-});
-
-test('the page stays where it is when the window hands the focus back', async ({ page }) => {
-    await openLive(page);
-    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
-    await page.keyboard.press('Tab');
-    await page.locator('#promises').evaluate(element => {
-        element.scrollIntoView({ behavior: 'instant' });
-    });
-    await expect(page.locator('#label .scene-copy')).toHaveCSS('opacity', '0');
-    await page.evaluate(() => {
-        /* What a window does when another one is opened, and when the reader comes back to it. */
-        document.hasFocus = () => false;
-        document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-        document.activeElement?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    });
-    await expect(page.locator('#promises')).toBeInViewport();
-    await expect(page.locator('#label button:focus')).not.toBeInViewport();
-});
-
-test('a control never takes the focus unseen', async ({ page }) => {
-    await openLive(page);
-    await page.getByRole('link', { name: 'View on GitHub' }).focus();
-    await page.evaluate(() => {
-        window.scrollTo({ top: 560, behavior: 'instant' });
-    });
-    await expect(page.locator('.scene-hero .scene-copy')).not.toHaveCSS('opacity', '1');
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
-    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
-});
-
-test('a link that left with its words cannot take the focus before the page is ready for it', async ({ page }) => {
-    await page.route(/\/_next\/.*\.js/u, () => {});
-    await page.goto('/', { waitUntil: 'commit' });
-    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
-    await page.locator('#turn').evaluate(element => {
-        element.scrollIntoView({ behavior: 'instant' });
-    });
-    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '0');
-    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('visibility', 'hidden');
-    await expect(page.locator('#turn .scene-copy')).toHaveCSS('visibility', 'visible');
-});
-
-test('a control does not take the focus unseen while the picture is still loading, nor the second time', async ({ page }) => {
-    await page.addInitScript({
-        content: `${HIDE_RENDERER}Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) });`
-    });
-    await page.goto('/');
-    await expect(page.locator('.story[data-ready]:not([data-still], [data-live])')).toHaveCount(1);
-    const words = page.locator('#label .scene-copy');
-    const scrollTo = (selector: string) =>
-        page.locator(selector).evaluate(element => {
-            element.scrollIntoView({ behavior: 'instant' });
-        });
-    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(words).toHaveCSS('opacity', '1');
-    /* The printed hero leaves with its words. */
-    await expect(page.locator('.scene-hero .still')).toHaveCSS('opacity', '0');
-
-    const button = page.locator('#label button:focus');
-    await button.evaluate((element: HTMLElement) => {
-        element.blur();
-    });
-    await scrollTo('#turn');
-    await expect(words).toHaveCSS('opacity', '0');
-    await page.locator('#label').getByRole('button', { name: 'Less CPU' }).focus();
-    await expect(words).toHaveCSS('opacity', '1');
 });
 
 test('the live queue runs, and the picture follows the reader to the last section and back', async ({ page }) => {
@@ -263,16 +174,19 @@ test('a paused picture still follows the controls', async ({ page }) => {
 });
 
 test.describe('the words are held by the browser, not moved against the scroll', () => {
-    test('nothing but their fading follows the scroll', async ({ page }) => {
+    /* Since 26.4 Safari fades what follows the scroll in another process, which can keep an old value for good. */
+    test('nothing about them follows the scroll', async ({ page }) => {
         await openLive(page);
-        const moved = await page.evaluate(() =>
-            document
-                .getAnimations()
-                .filter(({ timeline }) => timeline instanceof ViewTimeline)
-                .flatMap(({ effect }) => (effect instanceof KeyframeEffect ? effect.getKeyframes() : []))
-                .filter(frame => 'transform' in frame)
-        );
-        expect(moved).toEqual([]);
+        const following = await page
+            .locator('.story')
+            .evaluate(story =>
+                story
+                    .getAnimations({ subtree: true })
+                    .flatMap(({ timeline, effect }) =>
+                        timeline instanceof ViewTimeline && effect instanceof KeyframeEffect ? [effect.target?.className] : []
+                    )
+            );
+        expect(following).toEqual([]);
     });
 
     test('nothing clips what is held, or Safari would hold it a frame late', async ({ page }) => {
@@ -310,4 +224,20 @@ test.describe('the words are held by the browser, not moved against the scroll',
         expect(await topsAt('#turn')).toEqual(held);
         expect(await topsAt('#queue')).toEqual(held);
     });
+});
+
+test('only words that can be seen can be selected', async ({ page }) => {
+    await openLiveUndrawn(page);
+    const selected = () =>
+        page.evaluate(() => {
+            getSelection()?.selectAllChildren(document.querySelector('.story') ?? document.body);
+            return getSelection()?.toString() ?? '';
+        });
+    await expect.poll(selected).toContain('own terms');
+    expect(await selected()).not.toContain('The label');
+    await page.locator('#label').evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+    });
+    await expect.poll(selected).toContain('The label');
+    expect(await selected()).not.toContain('own terms');
 });

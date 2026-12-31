@@ -17,7 +17,11 @@ uniform vec4 uBoxPlace[BOXES];
 uniform vec4 uBoxState[BOXES];
 const vec3 LANTERN = vec3(1.0, 0.50, 0.15);
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+/* In whole numbers: the usual sine gives each graphics chip another noise, and a box then burns unlike its print. */
+float hash(vec2 p) {
+    highp uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+    return float((q.x ^ q.y) * 1597334673u) / 4294967295.0;
+}
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);

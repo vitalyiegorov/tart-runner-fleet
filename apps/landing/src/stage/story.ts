@@ -1,15 +1,16 @@
-import { compose } from './compose';
+import { HERO_GONE, HERO_LIFT, compose } from './compose';
 import { composeEncore } from './encore';
-import { advanceGaze, createGaze } from './gaze';
-import { hang, spotNow } from './hang';
-import { measureStory, progressAt } from './measure';
+import { advanceGaze, createGaze, settleGaze } from './gaze';
+import { SETTLE_EVENT, hang, spotNow } from './hang';
+import { measureStory } from './measure';
 import { canStart } from './playground';
 import { grow } from './shapes';
 import { createSize, createStage } from './stage';
-import { storyStep } from './story-clock';
+import { tellPage } from './tell';
 
 import type { Gaze } from './gaze';
 import type { Places } from './hang';
+import type { Measure } from './measure';
 import type { Playground } from './playground';
 
 import { DARK } from '@/lib/theme';
@@ -30,12 +31,11 @@ const QUEUE_FROM = 5.35;
 /** The switch in the header writes it; see `components/motion-switch.tsx`. */
 const isPaused = (): boolean => 'paused' in document.documentElement.dataset;
 
-/** Ticks off the steps of a runner's life that have happened by now. */
-const markSteps = (steps: readonly Element[], progress: number) => {
-    const done = storyStep(progress);
-    steps.forEach((step, index) => {
-        step.toggleAttribute('data-done', index <= done);
-    });
+/** Measures the page again. The picture stands where the reader is, without having to get there. */
+const remeasure = (gaze: Gaze, story: HTMLElement, canvas: HTMLCanvasElement): Measure => {
+    const measure = measureStory(story, canvas.clientHeight);
+    settleGaze(gaze, measure.stops);
+    return measure;
 };
 
 /** Wires the loop to what can start, stop or resize it. */
@@ -46,6 +46,7 @@ const listen = ({ story, canvas, playground, signal }: StoryOptions, { wake, ref
     sizes.observe(canvas);
     sizes.observe(story);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
+    story.addEventListener(SETTLE_EVENT, refit, { signal });
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
     signal.addEventListener('abort', () => {
@@ -67,18 +68,32 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
     );
 };
 
+/** The opening loop runs only while its boxes stand on the mat, and starts anew each time they come back. */
+const createLoop = () => {
+    let loop = 0;
+    return (progress: number, passed: number): number => {
+        if (progress > HERO_GONE) {
+            loop = 0;
+        } else if (progress < HERO_LIFT) {
+            loop += passed;
+        }
+        return loop;
+    };
+};
+
 export const runStory = (options: StoryOptions) => {
     const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
-    const steps = [...story.querySelectorAll('.steps li')];
+    const told = { canvas, scenes: [...story.querySelectorAll('.scene')], steps: [...story.querySelectorAll('.steps li')] };
     const gaze = createGaze();
     const size = createSize(canvas);
-    let measure = measureStory(story, canvas.clientHeight);
+    let measure = remeasure(gaze, story, canvas);
     let frame = 0;
     let last = 0;
     let seconds = 0;
     let own = playground.read().draft;
     let encoreFrom = 0;
+    const runLoop = createLoop();
     let spot = spotNow(options);
     signal.addEventListener('abort', () => {
         cancelAnimationFrame(frame);
@@ -93,9 +108,11 @@ export const runStory = (options: StoryOptions) => {
             stage.draw(composeEncore({ ...gaze, seconds: seconds - encoreFrom, own, isTall, aspect, height: canvas.clientHeight }));
             return;
         }
-        const queue = playground.tick(gaze.progress > QUEUE_FROM ? passed : 0);
-        markSteps(steps, gaze.progress);
-        stage.draw(compose({ ...gaze, seconds, queue, canStart: canStart(playground.read()), own, measure, aspect }));
+        const { progress } = gaze.travel;
+        const queue = playground.tick(progress > QUEUE_FROM ? passed : 0);
+        tellPage(told, gaze);
+        const loop = runLoop(progress, passed);
+        stage.draw(compose({ ...gaze, progress, seconds, loop, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {
         const elapsed = Math.max((now - last) / 1000, 0);
@@ -104,16 +121,14 @@ export const runStory = (options: StoryOptions) => {
         size.pace(elapsed);
         const before = spot;
         spot = spotNow(options);
-        if (spot === 'closing' && before !== 'closing') {
-            encoreFrom = seconds;
-        }
+        encoreFrom = spot === 'closing' && before !== 'closing' ? seconds : encoreFrom;
         if (spot === 'none') {
             frame = 0;
             return;
         }
         hang(canvas, options, spot);
         if (spot === 'story' && before !== 'story') {
-            measure = measureStory(story, canvas.clientHeight);
+            measure = remeasure(gaze, story, canvas);
         }
         const passed = isPaused() ? 0 : delta;
         seconds += passed;
@@ -136,9 +151,8 @@ export const runStory = (options: StoryOptions) => {
             return;
         }
         if (spot !== 'closing') {
-            measure = measureStory(story, canvas.clientHeight);
+            measure = remeasure(gaze, story, canvas);
         }
-        gaze.progress = progressAt(measure.stops, window.scrollY);
         size.fit();
         draw(0);
         wake();

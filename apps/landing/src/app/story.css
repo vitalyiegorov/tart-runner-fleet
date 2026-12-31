@@ -1,8 +1,43 @@
 /* The scroll story: one picture behind the words, native scrolling only. */
+:root {
+    /* From one scene to the next, and from the top to the second. */
+    --apart: 150lvh;
+    --first: 118lvh;
+    /* Where a scene rests: in the middle of its length. */
+    --rest: calc((var(--apart) - 100lvh) / 2);
+    /* All seven scenes. */
+    --story: calc(var(--first) + 6 * var(--apart));
+}
+
+/*
+ * Everything in the story fades through these. While a trackpad swipe is still running, Safari on a Mac stops the
+ * transitions it hands to the graphics chip, of `opacity` and `translate` too, and then jumps to their end. Transitions
+ * of a property of our own it draws itself, frame by frame.
+ */
+@property --ink {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 1;
+}
+
+@property --drop {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
 .story {
     position: relative;
     isolation: isolate;
     margin-top: -4.5rem;
+}
+
+/* A finger that has moved half a window on lands on the next scene. Further apart, a slow one would always fall back. */
+@media (pointer: coarse) {
+    :root {
+        --apart: 110lvh;
+        --first: 105lvh;
+    }
 }
 
 .story-stage {
@@ -17,21 +52,28 @@
     display: block;
     width: 100%;
     height: 100lvh;
-    opacity: 0;
-    transition: opacity 600ms ease-out;
+    opacity: var(--ink);
+    transition: --ink 600ms ease-out;
 }
 
-.story[data-live] canvas {
-    opacity: 1;
+/* It has the ground of the page, so it is there at once, and only the print on top of it fades. */
+.story:not([data-live]) canvas {
+    visibility: hidden;
+}
+
+/* Too far behind the reader, the picture skips what lies between; see `stage/pace.ts`. */
+.story canvas[data-cut] {
+    --ink: 0;
+    transition-duration: 120ms;
 }
 
 .scene {
     position: relative;
-    height: 150lvh;
+    height: var(--apart);
 }
 
 .scene-hero {
-    height: 118lvh;
+    height: var(--first);
 }
 
 /* The length over which the words stand still. */
@@ -84,12 +126,14 @@
 
 @media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
+        --side: max(3vw, calc(50vw - 45rem));
+        --share: 0.38;
         align-items: safe center;
-        padding: 5rem max(3vw, calc(50vw - 45rem)) 3rem;
+        padding: 5rem var(--side) 3rem;
     }
 
     .scene-copy {
-        width: 38%;
+        width: calc(100% * var(--share));
         max-width: 37rem;
     }
 
@@ -108,7 +152,7 @@
 
 /* Right from the first paint, so that a link into the story need not be corrected later. */
 .story:not([data-still]) .scene {
-    scroll-margin-top: -25lvh;
+    scroll-margin-top: calc(-1 * var(--rest));
 }
 
 .story:not([data-still]) .scene-hero {
@@ -117,76 +161,134 @@
 
 /*
  * The words stand still and trade places, like captions under one picture. The
- * browser holds all of them for the length of the story, and only their fading
- * follows the scroll. Moved against the scroll instead, they shake: Safari may do
- * that a frame late. Held for less, they enter from below, seen or not, and Safari
- * paints its lower bar in the colour of the first button or panel to pass it.
+ * browser holds all of them for the length of the story. Moved against the scroll
+ * instead, they shake: Safari may do that a frame late. Held for less, they enter
+ * from below, seen or not, and Safari paints its lower bar in the colour of the
+ * first button or panel to pass it.
+ *
+ * `stage/words.ts` says whose words are due, and `lib/words.ts` until the picture is live. The fading runs on time: tied to the
+ * scroll, it rests half way where the reader stops, and Safari keeps old words on
+ * screen after a fast swipe.
  */
 @media (prefers-reduced-motion: no-preference) {
-    @supports (animation-timeline: view()) {
-        @keyframes word-in {
-            from {
-                opacity: 0;
-                pointer-events: none;
-                translate: 0 1rem;
-            }
+    /* Until the scripts can bring a scene back for a link that takes the focus, none of its links takes it. */
+    .story:not([data-ready]) {
+        --gone: hidden;
+    }
+
+    /*
+     * One swipe never skips a scene: the browser ends it at the next place of rest. Everything after the story is one
+     * more such place, taller than the window, and inside it the page rests anywhere. It has to be a single one: Safari
+     * 26 flies over the whole of a second one, or never gets to the last lines of the page.
+     *
+     * Not before the footer, the last part, has arrived: until the scenes are there, that place is the only one, and a
+     * page that opens on a slow line would jump to it, past the whole story.
+     */
+    @media (pointer: coarse) {
+        :root:has(.story:not([data-still])):has(.closing) {
+            scroll-snap-type: y mandatory;
         }
 
-        @keyframes word-out {
-            to {
-                visibility: var(--gone, visible);
-                opacity: 0;
-                pointer-events: none;
-                translate: 0 -1rem;
-            }
+        body {
+            position: relative;
         }
 
-        /* Until the scripts can bring a scene back for a link that takes the focus, none of its links takes it. */
-        .story:not([data-ready]) {
-            --gone: hidden;
-        }
-
-        .story:not([data-still]) .scene {
-            view-timeline: --scene block;
-            position: static;
-        }
-
-        .story:not([data-still]) .scene-track {
+        body::after {
+            content: '';
             position: absolute;
-            inset: 0;
+            inset: var(--story) auto 0 0;
+            width: 1px;
             pointer-events: none;
+            scroll-snap-align: start;
         }
 
-        .story:not([data-still]) .scene-copy {
-            pointer-events: auto;
-            animation:
-                word-in 1ms linear both,
-                word-out 1ms linear forwards;
-            animation-timeline: --scene;
-            animation-range:
-                entry 48% entry 50%,
-                exit 46% exit 48%;
+        /* A swipe that would go past the end of the page stops there. Safari 26 threw it back to the start of that part. */
+        .closing::after {
+            content: '';
+            position: absolute;
+            inset: auto 0 0;
+            height: 1px;
+            scroll-snap-align: end;
         }
+    }
 
-        .story:not([data-still]) .scene-hero :is(.scene-copy, .still) {
-            animation: word-out 1ms linear forwards;
-            animation-timeline: --scene;
-            animation-range: exit 46% exit 48%;
+    /* It would pull the page back after every notch of a mouse wheel, so here only for a strong swipe; see `lib/swipe.ts`. */
+    @media (pointer: fine) {
+        :root[data-swiped] {
+            scroll-snap-type: y mandatory;
         }
+    }
 
-        .story:not([data-still]) .scene-queue .scene-copy {
-            animation-name: word-in, none;
-        }
+    .story:not([data-still]) .scene {
+        position: static;
+        padding-top: var(--rest);
+    }
+
+    .story:not([data-still]) .scene-hero {
+        padding-top: 0;
+    }
+
+    .story:not([data-still]) .scene-rest {
+        display: block;
+        height: 1px;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+    }
+
+    /* A press on the picture would select the words of every scene, also those that nobody sees. */
+    .story:not([data-still]) {
+        user-select: none;
+    }
+
+    .story:not([data-still]) .scene-track {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
+
+    /* A layer each: words that change in one place would otherwise leave parts of the old ones behind. */
+    .story:not([data-still]) .scene-copy {
+        --ink: 0;
+        --drop: 1rem;
+        visibility: var(--gone, visible);
+        opacity: var(--ink);
+        translate: 0 var(--drop);
+        will-change: opacity;
+        transition:
+            --ink 120ms ease-in,
+            --drop 0s 120ms,
+            visibility 0s 120ms;
+    }
+
+    /* The old words are gone before these arrive. */
+    .story:not([data-still]) .scene[data-now] .scene-copy {
+        --ink: 1;
+        --drop: 0px;
+        visibility: visible;
+        pointer-events: auto;
+        user-select: text;
+        transition:
+            --ink 320ms ease-out 120ms,
+            --drop 420ms ease-out 120ms,
+            visibility 0s;
+    }
+
+    /* Beside a print, in its time. */
+    .story:not([data-still], [data-live]) .scene-copy {
+        transition-duration: 80ms, 0s, 0s;
+        transition-delay: 0s, 80ms, 80ms;
+    }
+
+    .story:not([data-still], [data-live]) .scene[data-now] .scene-copy {
+        transition-duration: 200ms, 200ms, 0s;
+        transition-delay: 80ms, 80ms, 0s;
     }
 }
 
 @media (orientation: landscape) and (max-height: 640px) {
     .scene-hold {
+        --share: 0.46;
         padding-block: 5rem 0;
-    }
-
-    .scene-copy {
-        width: 46%;
     }
 
     .scene-title {
@@ -310,27 +412,62 @@
     display: block;
 }
 
-/* Until the live picture is ready, the printed hero stands in the room the camera will use, at the same size. */
-.story:not([data-still]) .scene-hero .still {
-    display: block;
+/*
+ * Until the live picture is ready, the printed scenes stand in the room its camera will use, at the same size; see
+ * `stage/still.ts`. Only the reader's own scene is asked for, and none once the live picture is there.
+ */
+.story:not([data-still]) .still {
+    --from: calc(var(--side) + min(var(--share) * (100% - 2 * var(--side)), 37rem));
     container-type: size;
     position: absolute;
-    inset: 4.5rem 0 0 38.7vw;
+    inset: 3.375rem 0 1.125rem var(--from);
     z-index: -1;
     width: auto;
     aspect-ratio: auto;
     mask: none;
+    --ink: 0;
+    opacity: var(--ink);
+    visibility: hidden;
+    /* The old print dims by a third, there the new one takes its place, and that one comes up: never both, never dark. */
     transition:
-        opacity 500ms ease-out,
-        visibility 500ms;
+        --ink 80ms linear(0, 0.35 99.9%, 1),
+        visibility 80ms,
+        display 80ms;
 }
 
-.story:not([data-still]) .scene-hero .still span {
-    --wide: min(128cqw, 172cqh);
+/* On its own: beside the shorthand, the build puts it first and so undoes it. */
+.story:not([data-still]) .scene .still {
+    transition-behavior: allow-discrete;
+}
+
+.story:not([data-still], [data-live]) .scene[data-now] .still {
+    display: block;
+    --ink: 1;
+    visibility: visible;
+    transition:
+        --ink 200ms linear(0.65, 1) 80ms,
+        visibility 0s 80ms,
+        display 0s;
+}
+
+/* The first one is there from the first paint, and also leaves softly where `display` cannot. */
+.story:not([data-still]) .scene-hero .still {
+    display: block;
+}
+
+@starting-style {
+    .story:not([data-still], [data-live]) .scene:not(.scene-hero)[data-now] .still {
+        --ink: 0;
+        visibility: hidden;
+    }
+}
+
+.story:not([data-still]) .still span {
+    --width: var(--beside-width);
     position: absolute;
-    top: calc(50cqh - 0.393 * var(--wide));
-    left: calc(50cqw - 0.4994 * var(--wide));
-    width: var(--wide);
+    top: calc(50cqh - var(--beside-y) * var(--width));
+    left: calc(50cqw - var(--beside-x) * var(--width));
+    width: var(--width);
     height: auto;
     aspect-ratio: 4 / 3;
     mask:
@@ -338,19 +475,14 @@
         linear-gradient(transparent, #000 10% 90%, transparent);
 }
 
-.story[data-live] .scene-hero .still {
-    opacity: 0;
-    visibility: hidden;
-}
-
 @media (max-width: 899px) and (orientation: portrait), (max-width: 899px) and (min-height: 641px) {
-    .story:not([data-still]) .scene-hero .scene-hold {
+    .story:not([data-still]) .scene-hold {
         flex-direction: column-reverse;
         align-items: stretch;
         justify-content: flex-start;
     }
 
-    .story:not([data-still]) .scene-hero .still {
+    .story:not([data-still]) .still {
         position: relative;
         inset: auto;
         flex: 1;
@@ -358,9 +490,79 @@
         margin: -1rem -1.25rem 1.5rem;
     }
 
-    .story:not([data-still]) .scene-hero .still span {
-        --wide: min(128cqw, 154cqh);
-        left: calc(50cqw - 0.486 * var(--wide));
+    .story:not([data-still]) .still span {
+        --width: var(--above-width);
+        top: calc(50cqh - var(--above-y) * var(--width));
+        left: calc(50cqw - var(--above-x) * var(--width));
+    }
+}
+
+/* Under the words and on their line. Not where they need that room. */
+.scroll-cue {
+    display: none;
+    position: absolute;
+    inset: auto 1.25rem 0.75rem;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--fg-muted);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    pointer-events: none;
+    user-select: none;
+    opacity: var(--ink);
+    animation: cue-in 600ms 1s ease-out backwards;
+    transition:
+        --ink 200ms ease-out,
+        visibility 200ms;
+}
+
+.scroll-cue svg {
+    width: 0.875rem;
+    animation: cue-nod 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes cue-in {
+    from {
+        --ink: 0;
+    }
+}
+
+@keyframes cue-nod {
+    from {
+        translate: 0 -0.125rem;
+    }
+
+    to {
+        translate: 0 0.1875rem;
+    }
+}
+
+:root[data-paused] .scroll-cue svg {
+    animation: none;
+}
+
+.story[data-scrolled] .scroll-cue {
+    --ink: 0;
+    visibility: hidden;
+    animation: none;
+}
+
+@media (max-width: 899px) and (orientation: portrait) and (min-height: 42rem) {
+    .story:not([data-still]) .scene-hero .scene-hold {
+        padding-bottom: 3.25rem;
+    }
+
+    .story:not([data-still]) .scroll-cue {
+        display: flex;
+    }
+}
+
+/* Below 60rem the words beside the picture run so long that nothing fits under them. */
+@media (min-width: 60rem) and (min-height: 42rem) {
+    .story:not([data-still]) .scroll-cue {
+        display: flex;
+        inset-inline: var(--side);
     }
 }
 

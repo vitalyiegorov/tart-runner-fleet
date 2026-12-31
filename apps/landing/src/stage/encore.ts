@@ -30,7 +30,7 @@ const FOOTER = 104;
 const DAY: Vec3 = [0.0844, 0.6724, 0.4508];
 const NIGHT: Vec3 = [0, 0.0843, 0.0497];
 
-const WIDE: Shot = { target: [0, 1.1, 0], width: 20.5, height: 18.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72 };
+const WIDE: Shot = { target: [0, 1.1, 0], width: 20.5, height: 18.5, azimuth: Math.PI / 4 - 0.12, elevation: 0.72, rise: 0 };
 const TALL: Shot = { ...WIDE, target: [0, 0.2, 0], width: 21.5, height: 22 };
 
 const posesAt = ({ own, seconds, isTall }: Encore): readonly Pose[] => {

@@ -167,6 +167,16 @@
     color: var(--accent-text);
 }
 
+/*
+ * Safari fills the room under its lower bar, past the end of the page, with the colour of the body. A colour that is
+ * tied to the scroll does not get there in Safari 27, so `lib/theme.ts` says when the last section is in view.
+ */
+@media screen {
+    :root[data-closing] body {
+        background: var(--closing);
+    }
+}
+
 /* The header stands on whatever is under it: it turns with the green sections when their edge has passed its middle. */
 @supports (animation-timeline: view()) {
     @keyframes on-mat {
@@ -189,18 +199,8 @@
         }
     }
 
-    @keyframes beyond-closing {
-        from,
-        to {
-            background: var(--closing);
-        }
-    }
-
-    /* Safari fills the room under its lower bar, past the end of the page, with the colour of the body. */
     body {
         timeline-scope: --trade, --closing;
-        animation: beyond-closing 1ms linear;
-        animation-timeline: --closing;
     }
 
     .site-header {

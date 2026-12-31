@@ -113,6 +113,39 @@ The picture has to stay true to the scheduler:
 - A job that does not fit is drawn in amber with its name on the part that sticks
   out; one that fits is a pale footprint inside the free room. Those two marks and
   the lost signal are the only warnings on the page.
+- The words of one scene can be read at every place the page may rest. The scroll
+  only says whose turn it is; the change itself runs on time and ends by itself.
+- One swipe is one scene. Scrolling stays the browser's own, a mouse wheel is
+  never pulled back, and the page below the story rests anywhere.
+- The picture has a pace of its own: one swipe takes the page to the next scene in
+  half a second, and the picture plays the way in 2 to 2.5 seconds, slowly where
+  things move and quickly where nothing does. It follows a slow finger directly,
+  hurries for a reader who swipes on, and cuts to the finished scene at the end of
+  a long way. It turns with its reader, but not when the browser pulls the page back
+  a little between two drags (`src/stage/pace.ts`; the table at its top sets the pace).
+- The words follow the picture and nothing else. Those of a scene go when it starts
+  to come apart, and those of the next one come with its first object. The words of a
+  scene that the picture only hurries through do not come (`src/stage/words.ts`; its
+  table has both places for each way). In between, their place is empty for about
+  half a second. Where only the camera moves, they change half way at the earliest: a
+  drag that falls back never gets that far.
+  Who stops on the way reads the words of the scene that the resting picture shows,
+  whichever way they came (`TURNS` in the same file).
+- What a scene says must be true of the picture beside it. A job ends before the host
+  goes quiet, a box burns for a third of a second, and the machine is seen clean with
+  the words that promise it. The mat says of the big job that it waits until the boxes
+  in its way burn, and that it fits until its paper is called (`tests/e2e/turn.spec.ts`).
+- Fades in the story run on `--ink`, never on `opacity` itself: Safari on a Mac holds
+  such a fade still while a trackpad swipe runs, and then cuts to its end
+  (`src/app/story.css`).
+- Until the live picture is ready, a reader sees the printed scene they are in, in
+  its place and size. The print and the words before stay until the next print is
+  there, for 0.4 seconds at most. Its framing is worked out from the cameras
+  (`src/stage/still.ts`), never set by hand. The live camera stands where the print
+  was taken from and only its lens changes with the window, so the live picture can
+  take over without a jump. On a tall window the scene with the cache is the one
+  exception: it looks at the second machine from closer by.
+- The first scene says "Scroll" until the first scroll, where there is room for it.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
 - The printed scenes in `apps/landing/public/stills` and the ground of the social

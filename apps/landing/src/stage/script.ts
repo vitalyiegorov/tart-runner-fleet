@@ -1,3 +1,4 @@
+import { FOLD_TIME } from './job';
 import { SHAPES } from './shapes';
 
 import type { Job } from './job';
@@ -37,18 +38,21 @@ export const loopJobs = (now: number): readonly Job[] => {
     return [round - 1, round, round + 1].flatMap(turn => loop.map(entry => shift(entry, turn * LOOP_TIME)));
 };
 
+/** On the clock of the scroll story: the boxes the big job waits for have ended, there is room for it, and it is let in. */
+export const TURN = { ended: 31.2, free: 34.1, admitted: 38.2 } as const;
+
 /**
  * The scroll story. Its clock is the scroll position, so every fold, flame and
  * wait below runs backwards when the reader does.
  */
 const STORY: readonly Job[] = [
-    /* The last to come is the first to go, so no box has to move up while the big job waits. */
-    job(SHAPES.small, [25, 33.4], { queued: 22.3 }),
-    job(SHAPES.medium, [25.8, 32.2], { queued: 22.5 }),
+    /* They end almost together: the big job waits, and then it fits. The last to come is the first to go, so no box moves up. */
+    job(SHAPES.small, [25, TURN.ended], { queued: 22.3 }),
+    job(SHAPES.medium, [25.8, 31.1], { queued: 22.5 }),
     job(SHAPES.small, [26.6, 31], { queued: 22.7 }),
-    job(SHAPES.giant, [40.6, 43.5], { queued: 36.9, deleted: 49 }),
-    job(SHAPES.small, [42.6, 60]),
-    job(SHAPES.medium, [53.2, 58.5], { queued: 42 })
+    job(SHAPES.giant, [TURN.admitted + FOLD_TIME, 42], { queued: 36.9, deleted: 49 }),
+    job(SHAPES.small, [42.2, 57.6]),
+    job(SHAPES.medium, [53.2, 57], { queued: 42 })
 ];
 
 /** The story opens with the size the reader has set, and goes on with the rest. */

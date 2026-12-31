@@ -10,7 +10,8 @@ export type SceneName = (typeof SCENES)[number];
 const CLOCK: readonly (readonly [number, number])[] = [
     [0, 5.6],
     [0.3, 6.2],
-    [0.42, 9.6],
+    [0.38, 9],
+    [0.45, 9.95],
     [0.55, 10.55],
     [0.76, 11.1],
     [0.9, 12.05],
@@ -18,20 +19,26 @@ const CLOCK: readonly (readonly [number, number])[] = [
     [1.3, 13.2],
     [1.7, 20],
     [2, 20.98],
-    [2.3, 22.2],
+    [2.15, 21.45],
     [2.46, 22.4],
     [2.9, 28.9],
     [3, 29.5],
-    [3.04, 30.6],
-    [3.17, 35.6],
-    [3.36, 38.2],
-    [3.5, 41],
+    [3.035, 31.4],
+    [3.18, 32.6],
+    [3.2, 34.1],
+    [3.325, 38.2],
+    [3.34, 38.5],
+    [3.52, 40.2],
+    [3.55, 41.1],
     [3.62, 42],
     [4, 45],
-    [4.4, 48.8],
+    [4.3, 48.95],
+    [4.4, 50.05],
+    [4.46, 51],
     [4.72, 53.6],
     [5, 55],
-    [5.3, 58],
+    [5.3, 58.4],
+    [5.4, 61.5],
     [5.72, 64]
 ];
 
@@ -54,7 +61,7 @@ export const storyStep = (progress: number): number => {
 };
 
 /** 1 while the host still reports; it goes quiet in the fourth scene. */
-export const storyFresh = (progress: number): number => 1 - ramp(progress, 3.62, 3.82) + ramp(progress, 4.25, 4.42);
+export const storyFresh = (progress: number): number => 1 - ramp(progress, 3.65, 3.81) + ramp(progress, 4.2, 4.3);
 
 const ISO = Math.PI / 4;
 
@@ -63,21 +70,23 @@ interface SceneShots {
     readonly tall: Shot;
 }
 
-const shot = (target: Shot['target'], size: readonly [number, number], angle: readonly [number, number]): Shot => ({
+const shot = (target: Shot['target'], size: readonly [number, number], angle: readonly [number, number, number?]): Shot => ({
     target,
     width: size[0],
     height: size[1],
     azimuth: ISO + angle[0],
-    elevation: angle[1]
+    elevation: angle[1],
+    rise: angle[2] ?? 0
 });
 
+/* The prints were taken in the wide shots. A tall one looks from the same side, so that it can take over from a print. */
 export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
-    hero: { wide: shot([0.3, 0.4, 0], [21.5, 16], [-0.1, 0.56]), tall: shot([0, 0, 0], [21.6, 18], [0, 0.6]) },
-    label: { wide: shot([0, 0.9, 0], [21.5, 21], [0.1, 1.02]), tall: shot([0, 0.9, 0], [21, 20.6], [0.06, 1]) },
-    throwaway: { wide: shot([-0.4, 1, 0.4], [20.6, 17], [-0.16, 0.44]), tall: shot([-0.2, 0.9, 0.2], [20.6, 14.5], [-0.06, 0.48]) },
+    hero: { wide: shot([0.3, 0.4, 0], [21.5, 16], [-0.1, 0.56]), tall: shot([0.3, 0.4, 0], [21, 17], [-0.1, 0.56, 0.8]) },
+    label: { wide: shot([0, 0.9, 0], [21.5, 21], [0.1, 1.02]), tall: shot([0, 0.9, 0], [21, 20.6], [0.1, 1.02]) },
+    throwaway: { wide: shot([-0.4, 1, 0.4], [20.6, 17], [-0.16, 0.44]), tall: shot([-0.4, 1, 0.4], [21.8, 14.5], [-0.16, 0.44]) },
     /* From above, with the rulers square to the page: this scene is about the sums. */
     turn: { wide: shot([1, 0, -1.7], [21.5, 20.6], [-ISO, 1.36]), tall: shot([1, 0, -1.7], [21, 20], [-ISO, 1.36]) },
-    signal: { wide: shot([0, 2, 0], [21, 20.5], [-0.16, 0.5]), tall: shot([0, 2.2, 0], [21.6, 20], [-0.06, 0.52]) },
+    signal: { wide: shot([0, 2, 0], [21, 20.5], [-0.16, 0.5]), tall: shot([0, 2, 0], [22.8, 20], [-0.16, 0.5]) },
     keep: { wide: shot([12.8, -1, 4.2], [35, 26], [-0.1, 0.66]), tall: shot([17.6, -1, 3.4], [21.5, 25], [-0.5, 0.86]) },
-    queue: { wide: shot([1.4, 2.3, -1.4], [24.5, 21.5], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72]) }
+    queue: { wide: shot([1.4, 2.3, -1.4], [24.5, 21.5], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72, 0.75]) }
 };

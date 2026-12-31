@@ -4,6 +4,9 @@ export interface Places {
     readonly closing: HTMLElement;
 }
 
+/** Asks the live picture to stand where the reader is, without having to get there. */
+export const SETTLE_EVENT = 'settle';
+
 export type Spot = 'story' | 'closing' | 'none';
 
 export const isSeen = (element: HTMLElement): boolean => {

@@ -1,6 +1,6 @@
 import { MARK_BAR, MARK_U } from '@/lib/brand';
 import { tune } from '@/stage/gl/texture';
-import { family } from '@/stage/labels';
+import { family, middle } from '@/stage/labels';
 import { GIB_PER_UNIT, HOST } from '@/stage/shapes';
 
 const MAT = 2048;
@@ -57,15 +57,14 @@ const drawRulers = (pen: CanvasRenderingContext2D, mono: string) => {
     pen.fillRect(place(RULER.near), place(-EDGE), depth, 2 * EDGE * UNIT);
     pen.fillStyle = RED;
     pen.textAlign = 'center';
-    pen.textBaseline = 'middle';
     pen.font = `600 54px ${mono}`;
-    const middle = place((RULER.near + RULER.far) / 2) + 3;
+    const line = place((RULER.near + RULER.far) / 2) + 3;
     for (let step = 1; step <= HOST.cpu; step += 1) {
-        pen.fillText(String(step), place(step - EDGE - 0.5), middle);
+        pen.fillText(String(step), place(step - EDGE - 0.5), line + middle(54));
         pen.save();
-        pen.translate(middle, place(EDGE - step + 0.5));
+        pen.translate(line, place(EDGE - step + 0.5));
         pen.rotate(-Math.PI / 2);
-        pen.fillText(String(step * GIB_PER_UNIT), 0, 0);
+        pen.fillText(String(step * GIB_PER_UNIT), 0, middle(54));
         pen.restore();
     }
 };
@@ -80,12 +79,12 @@ const printMat = (): HTMLCanvasElement => {
     pen.fillStyle = RED;
     pen.font = `600 40px ${mono}`;
     pen.textAlign = 'right';
-    pen.fillText('CPU', place(-EDGE) - 14, place(6.5) + 3);
+    pen.fillText('CPU', place(-EDGE) - 14, place(6.5) + 3 + middle(40));
     pen.save();
     pen.translate(place(6.5) + 3, place(-EDGE) - 14);
     pen.rotate(-Math.PI / 2);
     pen.textAlign = 'left';
-    pen.fillText('GiB', 0, 0);
+    pen.fillText('GiB', 0, middle(40));
     pen.restore();
     pen.save();
     /* Turned to face the reader, who looks across the corner of the machine. */
