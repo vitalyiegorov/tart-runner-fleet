@@ -48,6 +48,24 @@ test('renders the page structure without errors or horizontal overflow', async (
     expect(errors).toEqual([]);
 });
 
+test('leads to the donation page for Ukraine from the first screen and from the end', async ({ page }) => {
+    await page.goto('/');
+    const badge = page.getByRole('link', { name: /^Stand with Ukraine.*new tab$/u });
+    const button = page.getByRole('region', { name: 'russia must lose. Ukraine must win.' }).getByRole('link', { name: /new tab$/u });
+    await Promise.all(
+        [badge, button].map(async link => {
+            await expect(link).toHaveAttribute('href', 'https://savelife.in.ua/en/donate-en/');
+            await expect(link).toHaveAttribute('target', '_blank');
+            await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        })
+    );
+    await expect(badge).toBeInViewport({ ratio: 1 });
+    await page.locator('#label .scene-rest').evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+    });
+    await expect(badge).not.toBeInViewport();
+});
+
 test('keeps the inline brand drawing identical to the shipped SVG', async ({ page, request }) => {
     const mark = await readFile(join(brandDir, 'logo-mark.svg'), 'utf8');
     const markPath = /\sd="([^"]+)"/u.exec(mark)?.[1];

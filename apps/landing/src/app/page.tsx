@@ -5,6 +5,7 @@ import { QuickStart } from '@/components/quick-start';
 import { SiteHeader } from '@/components/site-header';
 import { Story } from '@/components/story';
 import { Trade } from '@/components/trade';
+import { UkraineSection } from '@/components/ukraine';
 
 const HomePage = () => (
     <>
@@ -15,6 +16,7 @@ const HomePage = () => (
                 <Promises />
                 <Trade />
                 <QuickStart />
+                <UkraineSection />
             </div>
         </main>
         <Closing />

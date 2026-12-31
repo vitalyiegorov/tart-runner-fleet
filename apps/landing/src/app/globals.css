@@ -43,6 +43,7 @@
 @theme inline {
     --color-fg: var(--fg);
     --color-fg-muted: var(--fg-muted);
+    --color-line: var(--line);
     --color-accent-text: var(--accent-text);
     --color-accent-solid: var(--accent-solid);
     --color-accent-on: var(--accent-on);

@@ -1,5 +1,6 @@
 import { GitHubIcon } from '@/components/icons';
 import { Still } from '@/components/still';
+import { UkraineBadge } from '@/components/ukraine';
 import { site } from '@/lib/site';
 
 /** Says that the page goes on, until the reader has found out; see `WAIT_SCRIPT`. */
@@ -15,6 +16,7 @@ const ScrollCue = () => (
 export const Hero = () => (
     <section id="top" aria-labelledby="hero" data-scene="hero" data-now="" className="scene scene-hero" suppressHydrationWarning>
         <span className="scene-rest" />
+        <UkraineBadge />
         <div className="scene-track">
             <div className="scene-hold">
                 <div className="scene-copy" data-copy>

@@ -497,6 +497,77 @@
     }
 }
 
+/*
+ * In the free strip under the header. It lies on the page and leaves with the first screen, while the words and the
+ * picture stand still.
+ */
+.ukraine-badge {
+    position: absolute;
+    z-index: 1;
+    top: 5.375rem;
+    left: 1.25rem;
+    display: flex;
+    height: 2rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 1rem;
+    /* Further out, the soft edge of the header would wash it out. */
+    outline-offset: -2px;
+    background: var(--surface);
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+/* A finger gets 44 pixels, also where the badge is smaller. More of them below it, for the header is above. */
+.ukraine-badge::after {
+    content: '';
+    position: absolute;
+    inset: -0.4rem 0 -1.1rem;
+}
+
+@media (hover: hover) {
+    .ukraine-badge:hover {
+        border-color: var(--fg);
+    }
+}
+
+/* A short or narrow window leaves less room above the picture. */
+@media (max-height: 700px), (max-width: 374px) {
+    .ukraine-badge {
+        top: 4.875rem;
+        height: 1.5rem;
+        gap: 0.375rem;
+        padding-inline: 0.625rem;
+        font-size: 0.8125rem;
+    }
+}
+
+/* The boxes reach up to it here. */
+@media (max-width: 374px) and (max-height: 700px), (orientation: portrait) and (max-height: 600px) {
+    .ukraine-badge svg:last-child {
+        display: none;
+    }
+}
+
+/* The headline has three short lines here and begins right under the header. */
+@media (max-width: 339px) and (max-height: 600px) {
+    .ukraine-badge {
+        right: 1.25rem;
+        left: auto;
+    }
+}
+
+/* Beside the picture the words may begin right under the header, so here it stands above the picture, under the last icon. */
+@media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
+    .ukraine-badge {
+        right: calc(max(0px, 50% - 45rem) + 3vw + 0.625rem);
+        left: auto;
+    }
+}
+
 /* Under the words and on their line. Not where they need that room. */
 .scroll-cue {
     display: none;
