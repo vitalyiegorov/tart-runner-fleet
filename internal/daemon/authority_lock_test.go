@@ -707,7 +707,7 @@ func TestADischargeInFlightIsCancelledByTheLoss(t *testing.T) {
 	held, lose := context.WithCancel(context.Background())
 	inner := waitingMutator{entered: make(chan struct{})}
 	go func() { <-inner.entered; lose() }()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hangLimit)
 	defer cancel()
 	if _, err := (heldMutator{Mutator: inner, held: held}).DischargeDeadLetter(ctx, reapRequest); !errors.Is(err, context.Canceled) {
 		t.Fatalf("discharge under a lost authority ended with %v", err)
