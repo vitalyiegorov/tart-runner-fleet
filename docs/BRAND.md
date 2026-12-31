@@ -146,6 +146,9 @@ The picture has to stay true to the scheduler:
   take over without a jump. On a tall window the scene with the cache is the one
   exception: it looks at the second machine from closer by.
 - The first scene says "Scroll" until the first scroll, where there is room for it.
+- The first screen carries a small "Stand with Ukraine" badge, and a quiet section before the footer
+  asks for a donation (`src/components/ukraine.tsx`). The badge lies on the page, not in the window: it
+  covers neither words nor picture, and scrolls away with the first screen.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
 - The printed scenes in `apps/landing/public/stills` and the ground of the social

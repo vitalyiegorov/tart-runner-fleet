@@ -497,6 +497,80 @@
     }
 }
 
+/*
+ * In the free strip under the header. It lies on the page and leaves with the first screen, while the words and the
+ * picture stand still. What can be seen is smaller than what can be tapped.
+ */
+.ukraine-badge {
+    --edge: max(1.25rem, 3vw, calc(50% - 45rem));
+    position: absolute;
+    z-index: 1;
+    top: 4.75rem;
+    left: var(--edge);
+    display: flex;
+    height: 2.75rem;
+    align-items: center;
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.ukraine-badge > span {
+    display: flex;
+    height: 2rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 1rem;
+    background: var(--surface);
+}
+
+.ukraine-badge:focus-visible {
+    outline: none;
+}
+
+.ukraine-badge:focus-visible > span {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+@media (hover: hover) {
+    .ukraine-badge:hover > span {
+        border-color: var(--fg);
+    }
+}
+
+/* A short window leaves less room above the picture. */
+@media (max-height: 700px) {
+    .ukraine-badge {
+        top: 4.5rem;
+        font-size: 0.8125rem;
+    }
+
+    .ukraine-badge > span {
+        height: 1.625rem;
+        gap: 0.375rem;
+        padding-inline: 0.625rem;
+    }
+}
+
+/* Beside the picture the words may begin right under the header, so here it stands above the picture. */
+@media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
+    .ukraine-badge {
+        right: var(--edge);
+        left: auto;
+    }
+}
+
+/* Where every caption starts lower, it is above the words. */
+@media (min-width: 900px) and (min-height: 760px) {
+    .story:not([data-still]) .ukraine-badge {
+        right: auto;
+        left: var(--edge);
+    }
+}
+
 /* Under the words and on their line. Not where they need that room. */
 .scroll-cue {
     display: none;

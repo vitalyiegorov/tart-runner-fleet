@@ -27,6 +27,9 @@ all changes as safety critical.
 10. Do not enable authority mode in a code change. Promotion is an explicit
    operational action after observe/shadow/canary evidence and rollback proof.
 
+Write "russia" and "russian" in lowercase, always: at the start of a sentence too, in every text, translation,
+commit, and PR (owner directive, 2026-12-31).
+
 ## Repository map
 
 - `cmd/fleet`: the single control-plane executable; subcommand dispatch only.
