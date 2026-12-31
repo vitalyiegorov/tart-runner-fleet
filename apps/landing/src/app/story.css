@@ -502,11 +502,10 @@
  * picture stand still.
  */
 .ukraine-badge {
-    --edge: max(1.25rem, 3vw, calc(50% - 45rem));
     position: absolute;
     z-index: 1;
     top: 5.375rem;
-    left: var(--edge);
+    left: 1.25rem;
     display: flex;
     height: 2rem;
     align-items: center;
@@ -522,11 +521,11 @@
     white-space: nowrap;
 }
 
-/* A finger gets 44 pixels, also where the badge is smaller. */
+/* A finger gets 44 pixels, also where the badge is smaller. More of them below it, for the header is above. */
 .ukraine-badge::after {
     content: '';
     position: absolute;
-    inset: -0.7rem 0;
+    inset: -0.4rem 0 -1.1rem;
 }
 
 @media (hover: hover) {
@@ -538,8 +537,8 @@
 /* A short window leaves less room above the picture. */
 @media (max-height: 700px) {
     .ukraine-badge {
-        top: 5rem;
-        height: 1.625rem;
+        top: 4.875rem;
+        height: 1.5rem;
         gap: 0.375rem;
         padding-inline: 0.625rem;
         font-size: 0.8125rem;
@@ -547,16 +546,24 @@
 }
 
 /* The boxes reach up to it here. */
-@media (max-width: 374px), (orientation: portrait) and (max-height: 600px) {
+@media (max-width: 374px) and (max-height: 700px), (orientation: portrait) and (max-height: 600px) {
     .ukraine-badge svg:last-child {
         display: none;
     }
 }
 
-/* Beside the picture the words may begin right under the header, so here it stands above the picture. */
+/* The headline has three short lines here and begins right under the header. */
+@media (max-width: 339px) and (max-height: 600px) {
+    .ukraine-badge {
+        right: 1.25rem;
+        left: auto;
+    }
+}
+
+/* Beside the picture the words may begin right under the header, so here it stands above the picture, under the last icon. */
 @media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .ukraine-badge {
-        right: var(--edge);
+        right: calc(max(3vw, 50% - 45rem) + 0.625rem);
         left: auto;
     }
 }

@@ -23,7 +23,7 @@ export const UkraineBadge = () => (
 export const UkraineSection = () => (
     <section aria-labelledby="ukraine" className="pb-20 sm:pb-28">
         <div className="sheet-wrap">
-            <div className="grid gap-x-6 gap-y-5 border-t-[1.5px] border-line pt-12 sm:pt-16 lg:grid-cols-[1.25fr_1fr]">
+            <div className="grid gap-x-6 gap-y-5 border-t-[1.5px] border-line pt-12 lg:grid-cols-[1.25fr_1fr] lg:items-baseline">
                 <Flag className="h-6 w-9 rounded-xs lg:col-span-2" />
                 <h2 id="ukraine" className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
                     russia must lose. <span className="inline-block">Ukraine must win.</span>
