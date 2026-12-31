@@ -12,7 +12,7 @@ const Flag = ({ className }: { className: string }) => (
 
 /** On the first screen only: it lies on the page, not in the window, and scrolls away with it. */
 export const UkraineBadge = () => (
-    <a href={DONATE_URL} target="_blank" rel="noopener" className="ukraine-badge">
+    <a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="ukraine-badge">
         <Flag className="h-3 w-4.5 rounded-xs" />
         Stand with Ukraine
         <span className="sr-only">: donate to Come Back Alive, opens in a new tab</span>
@@ -33,7 +33,7 @@ export const UkraineSection = () => (
                         Ukraine is defending its people and its freedom.{' '}
                         <span className="inline-block">Every dollar helps its defenders.</span>
                     </p>
-                    <a href={DONATE_URL} target="_blank" rel="noopener" className="button-solid mt-6">
+                    <a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="button-solid mt-6">
                         Donate to Come Back Alive
                         <span className="sr-only">, opens in a new tab</span>
                         <ArrowOutIcon />

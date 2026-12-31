@@ -563,7 +563,7 @@
 /* Beside the picture the words may begin right under the header, so here it stands above the picture, under the last icon. */
 @media (min-width: 900px), (orientation: landscape) and (max-height: 640px) {
     .ukraine-badge {
-        right: calc(max(3vw, 50% - 45rem) + 0.625rem);
+        right: calc(max(0px, 50% - 45rem) + 3vw + 0.625rem);
         left: auto;
     }
 }

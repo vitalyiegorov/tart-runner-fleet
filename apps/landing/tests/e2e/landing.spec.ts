@@ -56,7 +56,7 @@ test('leads to the donation page for Ukraine from the first screen and from the 
         [badge, button].map(async link => {
             await expect(link).toHaveAttribute('href', 'https://savelife.in.ua/en/donate-en/');
             await expect(link).toHaveAttribute('target', '_blank');
-            await expect(link).toHaveAttribute('rel', 'noopener');
+            await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
         })
     );
     await expect(badge).toBeInViewport({ ratio: 1 });
