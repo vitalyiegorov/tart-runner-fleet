@@ -148,7 +148,8 @@ The picture has to stay true to the scheduler:
 - The first scene says "Scroll" until the first scroll, where there is room for it.
 - The first screen carries a small "Stand with Ukraine" badge, and a quiet section before the footer
   asks for a donation (`src/components/ukraine.tsx`). The badge lies on the page, not in the window: it
-  covers neither words nor picture, and scrolls away with the first screen.
+  scrolls away with the first screen. It stands in the free strip under the header, above the
+  picture. Only a portrait window under 600 px high has no such strip; there it may touch the picture.
 - Printing the page prints that box as a net to cut out and fold, and nothing else.
 - Without fresh evidence the mat goes grey, nothing starts and no new burn begins.
 - The printed scenes in `apps/landing/public/stills` and the ground of the social
