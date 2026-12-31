@@ -3,8 +3,9 @@ import { expect, test } from '@playwright/test';
 import { compose } from '../../src/stage/compose';
 import { NEVER } from '../../src/stage/job';
 import { OPEN } from '../../src/stage/measure';
+import { restAt } from '../../src/stage/pace';
 import { SHAPES } from '../../src/stage/shapes';
-import { CHANGES } from '../../src/stage/words';
+import { CHANGES, wordsAt } from '../../src/stage/words';
 
 import type { Frame } from '../../src/stage/frame';
 import type { Pose } from '../../src/stage/job';
@@ -37,6 +38,11 @@ const giantAt = (progress: number) => at(progress).poses.find(({ sheet, x }) => 
 /** From the burning of the small boxes to the scene of the big one, in thousandths. */
 const PLACES = Array.from({ length: 1001 }, (_, index) => 3 + index / 1000);
 
+const isGiantLit = (progress: number): boolean => (giantAt(progress)?.glow ?? 0) > 0.05;
+
+/** Whether the light of the host has started to go out. */
+const isHostQuiet = (progress: number): boolean => at(progress).fresh < 0.95;
+
 /** Whether no box stands on the mat. One is gone from sight a little before its fire is out. */
 const isEmpty = (progress: number): boolean => at(progress).poses.every(({ burn, y }) => burn > 0.62 || y > 0);
 
@@ -54,12 +60,18 @@ test.describe('the turn of the big job', () => {
     });
 
     test('it has finished when the words say so, and before the host goes quiet', () => {
-        const dark = PLACES.findLast(place => (giantAt(place)?.glow ?? 0) > 0.05) ?? 0;
-        /* The words come in within a fifth of a second, in which the picture goes about a tenth of the way. */
-        expect(dark).toBeLessThan((CHANGES[3]?.[0].come ?? 0) + 0.17);
-        const quiet = PLACES.find(place => at(place).fresh < 0.95) ?? 0;
+        const dark = PLACES.findLast(place => isGiantLit(place)) ?? 0;
+        const quiet = PLACES.find(place => isHostQuiet(place)) ?? 0;
         expect(quiet).toBeGreaterThan(dark);
         expect(at(4).fresh).toBe(0);
+
+        /* The words come in within a fifth of a second, in which the picture goes about this far. */
+        const read = (CHANGES[3]?.[0].come ?? 0) + 0.08;
+        expect(dark).toBeLessThan(read);
+        /* Who stops there reads about what is seen. */
+        const signal = PLACES.filter(place => place >= read && wordsAt(restAt(place, 1)).scene === 4);
+        expect(signal.length).toBeGreaterThan(100);
+        expect(signal.filter(place => isGiantLit(place) || !isHostQuiet(place))).toEqual([]);
     });
 });
 
@@ -82,6 +94,7 @@ const other =
     ({ poses }) =>
         poses.some(pose => pose.sheet.name !== SHAPES.giant.name && holds(pose));
 
+const isGiantStanding = giant(({ fold, y }) => fold === 1 && y < 0.5);
 const isMachineFree: Sight = ({ poses }) => poses.every(({ sheet, y }) => sheet.name === SHAPES.giant.name || y > 0.2);
 const isDrawerIn: Sight = ({ drawer }) => drawer < 0.5;
 const isSecondNear: Sight = ({ machines }) => (machines[1]?.origin[0] ?? Infinity) < 30;
@@ -95,7 +108,7 @@ const SIGHTS: readonly (readonly [string, Sight, Sight])[] = [
     ['the burned box is whole again, and lit', giant(({ glow }) => glow > 0.8), giant(({ glow }) => glow > 0.8)],
     ['the first small sheet comes over the clean machine', other(({ width }) => width > 0.3), other(({ width }) => width > 0.3)],
     ['one box rises, and at last none of them stands on the machine', other(({ y }) => y > 0.2), isMachineFree],
-    ['the big paper folds, and its box stands', giant(({ fold }) => fold > 0.3), giant(({ fold, y }) => fold === 1 && y < 0.5)],
+    ['the big box stands folded on the machine', isGiantStanding, isGiantStanding],
     ['the host reports again, and the big box is lit', ({ fresh }) => fresh > 0.5, giant(({ glow }) => glow > 0.5)],
     ['the big box burns, and the second machine comes', giant(({ burn }) => burn > 0.4), isSecondNear],
     ['the drawer goes in, and the big box is there again', isDrawerIn, giant(({ burn }) => burn < 0.9)],

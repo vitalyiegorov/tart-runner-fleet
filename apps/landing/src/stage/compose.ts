@@ -150,7 +150,8 @@ export const compose = (moment: Moment): Frame => {
         ...lift(moment.queue.jobs, moment.queue.now, 1 - ramp(progress, 5.05, 5.65))
     ];
     const isPlaying = progress > QUEUE_MARKS;
-    const doesGiantFit = fits(usageOf(story), SHAPES.giant);
+    const storyUsage = usageOf(story);
+    const doesGiantFit = fits(storyUsage, SHAPES.giant);
     const wish = isPlaying
         ? {
               shape: moment.own,
@@ -162,7 +163,7 @@ export const compose = (moment: Moment): Frame => {
           }
         : {
               shape: SHAPES.giant,
-              usage: usageOf(story),
+              usage: storyUsage,
               doesFit: doesGiantFit,
               show: ramp(progress, 2.7, 2.92) * tellTurn(story.now, doesGiantFit),
               held: 0,

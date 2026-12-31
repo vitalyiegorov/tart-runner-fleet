@@ -11,11 +11,12 @@ import { isSeen } from '@/stage/hang';
 
 /**
  * Whether the page itself stands in this scene. The picture follows a moment later, and until then shows the words of a
- * scene the reader has left. The words of a scene never stand further from its place of rest than this.
+ * scene the reader has left. This near to their place of rest, the words of every scene with a control stay: the hero's,
+ * the label's and the queue's (see CHANGES).
  */
 const isAround = (scene: Element): boolean => {
     const rest = scene.querySelector('.scene-rest')?.getBoundingClientRect().top ?? Infinity;
-    return Math.abs(rest) < scene.getBoundingClientRect().height * 0.75;
+    return Math.abs(rest) < scene.getBoundingClientRect().height * 0.35;
 };
 
 /**

@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 
 import { HIDE_RENDERER, openLive, openLiveUndrawn } from './live-page';
 
+import type { Page } from '@playwright/test';
+
 test.use({ viewport: { width: 480, height: 640 }, deviceScaleFactor: 1 });
 
 test('the focus can move along the header without moving the page', async ({ page }) => {
@@ -42,6 +44,44 @@ test('a control never takes the focus unseen', async ({ page }) => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
     await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
+});
+
+/** Jumps on by so much and goes to the next control at once, before the picture has followed. */
+const jumpAndTab = async (page: Page, by: number) => {
+    await page.evaluate(top => {
+        window.scrollBy({ top, behavior: 'instant' });
+    }, by);
+    await page.keyboard.press('Tab');
+};
+
+/** How well the words around the focus can be read once the picture has had the time to follow the page. */
+const readFocus = (page: Page) =>
+    page.evaluate(
+        () =>
+            new Promise<string>(resolve => {
+                setTimeout(() => {
+                    const words = document.activeElement?.closest('.scene-copy');
+                    resolve(words instanceof Element ? getComputedStyle(words).opacity : 'no words');
+                }, 2500);
+            })
+    );
+
+test('the words of the hero stay when the focus moves on in them right after a jump', async ({ page }) => {
+    await openLiveUndrawn(page);
+    await page.getByRole('link', { name: 'View on GitHub' }).focus();
+    await jumpAndTab(page, 500);
+    await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
+    expect(await readFocus(page)).toBe('1');
+});
+
+test('the words of the label stay when the focus moves on in them more than half of the way to the next scene', async ({ page }) => {
+    await openLiveUndrawn(page);
+    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await readFocus(page)).toBe('1');
+    await jumpAndTab(page, 560);
+    await expect(page.locator('#label button:focus')).toHaveCount(1);
+    expect(await readFocus(page)).toBe('1');
 });
 
 test('a quick look at the next control and back ends where it began', async ({ page }) => {

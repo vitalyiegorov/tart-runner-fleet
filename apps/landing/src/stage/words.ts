@@ -26,9 +26,9 @@ export const CHANGES: readonly (readonly [Change, Change])[] = [
         { leave: 2.23, come: 2.42 },
         { leave: 2.87, come: 2.6 }
     ],
-    /* Going on, the big job first gets its turn: "fits" has lit up, and its paper comes down on it. */
+    /* Going on, the big job first gets its turn. The next words are read when it has finished and the host goes quiet. */
     [
-        { leave: 3.38, come: 3.52 },
+        { leave: 3.47, come: 3.61 },
         { leave: 3.9, come: 3.72 }
     ],
     [
