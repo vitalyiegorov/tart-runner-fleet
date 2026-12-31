@@ -534,8 +534,8 @@
     }
 }
 
-/* A short window leaves less room above the picture. */
-@media (max-height: 700px) {
+/* A short or narrow window leaves less room above the picture. */
+@media (max-height: 700px), (max-width: 374px) {
     .ukraine-badge {
         top: 4.875rem;
         height: 1.5rem;
