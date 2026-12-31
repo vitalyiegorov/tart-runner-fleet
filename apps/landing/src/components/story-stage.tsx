@@ -7,7 +7,7 @@ import type { Places } from '@/stage/hang';
 import { playground } from '@/lib/demo';
 import { catchSwipes } from '@/lib/swipe';
 import { LIVE, PRINTS_EVENT } from '@/lib/wait';
-import { isSeen } from '@/stage/hang';
+import { SETTLE_EVENT, isSeen } from '@/stage/hang';
 
 /**
  * Whether the page itself stands in this scene. The picture follows a moment later, and until then shows the words of a
@@ -16,16 +16,35 @@ import { isSeen } from '@/stage/hang';
  */
 const isAround = (scene: Element): boolean => {
     const rest = scene.querySelector('.scene-rest')?.getBoundingClientRect().top ?? Infinity;
-    return Math.abs(rest) < scene.getBoundingClientRect().height * 0.35;
+    return Math.abs(rest) < scene.getBoundingClientRect().height * 0.25;
+};
+
+const skipFades = (story: HTMLElement) => {
+    for (const fade of story.getAnimations({ subtree: true })) {
+        if (fade instanceof CSSTransition) {
+            fade.finish();
+        }
+    }
 };
 
 /**
  * The words of every scene stand in the window all along, most of them faded out. A control among those would
  * take the focus unseen, so its scene comes back on stage. Not when the window hands the focus back to where it
- * was: that reader has scrolled on.
+ * was: that reader has scrolled on. Picture and words stand there at once: nobody reads the focus on its way.
+ * No script can stop a page that still glides in Chromium, so where that ends, the focus is looked at again.
  */
-const revealFocus = (signal: AbortSignal) => {
+const revealFocus = (story: HTMLElement, signal: AbortSignal) => {
     let left: EventTarget | null = null;
+    let isMoving = false;
+    let isOpen = false;
+    const reveal = () => {
+        const scene = document.activeElement?.closest('.scene') ?? null;
+        if (scene !== null && !(scene.matches('[data-now]') && isAround(scene))) {
+            scene.scrollIntoView({ behavior: 'instant' });
+            story.dispatchEvent(new Event(SETTLE_EVENT));
+            skipFades(story);
+        }
+    };
     document.addEventListener(
         'focusout',
         ({ target }) => {
@@ -37,10 +56,26 @@ const revealFocus = (signal: AbortSignal) => {
         'focusin',
         ({ target }) => {
             if (target !== left && target instanceof Element && target.matches(':focus-visible')) {
-                const scene = target.closest('.scene');
-                if (scene !== null && !(scene.matches('[data-now]') && isAround(scene))) {
-                    scene.scrollIntoView({ behavior: 'instant' });
-                }
+                isOpen = isMoving;
+                reveal();
+            }
+        },
+        { signal }
+    );
+    document.addEventListener(
+        'scroll',
+        () => {
+            isMoving = true;
+        },
+        { passive: true, signal }
+    );
+    document.addEventListener(
+        'scrollend',
+        () => {
+            isMoving = false;
+            if (isOpen) {
+                isOpen = false;
+                reveal();
             }
         },
         { signal }
@@ -91,7 +126,7 @@ const goLive = (stage: HTMLElement, { story, closing }: Places, page: AbortSigna
             runStory({ story, closing, canvas, playground, signal });
         }
     };
-    revealFocus(signal);
+    revealFocus(story, signal);
     catchSwipes(story, signal);
     story.addEventListener(PRINTS_EVENT, showPrints, { signal });
     canvas.addEventListener('webglcontextlost', giveUp, { signal });

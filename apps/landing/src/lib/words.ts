@@ -3,9 +3,9 @@
  * the window has the word; `story.css` fades the others out and this one in, with its print. Only the change follows the
  * scroll, never the fading: that ends by itself wherever the reader stops, and there is nothing Safari could leave half
  * done. It waits a moment for the next print, which is why the one after it is already on its way.
- * Once the picture is live, it decides instead; see `stage/words.ts`.
+ * Once the picture is live, it decides instead; see `stage/words.ts`. A page of prints shows the words of all scenes.
  */
-export const WORDS_SCRIPT = `{
+export const WORDS_SCRIPT = `if(!('still' in document.currentScript.parentElement.dataset)){
 const story=document.currentScript.parentElement,scenes=[...story.querySelectorAll('.scene')],past=new Set(scenes.slice(0,1)),prints={};
 let due;
 const load=scene=>{

@@ -23,7 +23,7 @@ test('the page stays where it is when the window hands the focus back', async ({
     await page.locator('#promises').evaluate(element => {
         element.scrollIntoView({ behavior: 'instant' });
     });
-    await expect(page.locator('#label .scene-copy')).toHaveCSS('opacity', '0');
+    await expect(page.locator('#label button:focus')).not.toBeInViewport();
     await page.evaluate(() => {
         /* What a window does when another one is opened, and when the reader comes back to it. */
         document.hasFocus = () => false;
@@ -84,6 +84,71 @@ test('the words of the label stay when the focus moves on in them more than half
     expect(await readFocus(page)).toBe('1');
 });
 
+/** Presses a key that moves the focus, and says after how many milliseconds the words around it could be read. */
+const timeFocus = async (page: Page, key: string) => {
+    await page.evaluate(() => {
+        const { dataset } = document.documentElement;
+        delete dataset.seen;
+        const watch = ({ target }: Event) => {
+            const from = performance.now();
+            const words = target instanceof Element ? target.closest('.scene-copy') : null;
+            const look = () => {
+                if (words !== null && Number(getComputedStyle(words).opacity) > 0.5) {
+                    dataset.seen = String(Math.round(performance.now() - from));
+                } else {
+                    requestAnimationFrame(look);
+                }
+            };
+            requestAnimationFrame(look);
+        };
+        document.addEventListener('focusin', watch, { once: true });
+    });
+    await page.keyboard.press(key);
+    const root = page.locator('html[data-seen]');
+    await expect(root).toHaveCount(1);
+    return Number(await root.getAttribute('data-seen'));
+};
+
+test('a control can be seen as soon as the keyboard has brought its scene back', async ({ page }) => {
+    await openLiveUndrawn(page);
+    const link = page.getByRole('link', { name: 'Try the scheduler' });
+    await link.focus();
+    const on = await timeFocus(page, 'Tab');
+    await expect(page.locator('#label button:focus')).toHaveCount(1);
+    expect(await readFocus(page)).toBe('1');
+    const back = await timeFocus(page, 'Shift+Tab');
+    await expect(link).toBeFocused();
+    expect(await readFocus(page)).toBe('1');
+    await page.locator('#label button').last().focus();
+    expect(await readFocus(page)).toBe('1');
+    const far = await timeFocus(page, 'Tab');
+    await expect(page.locator('#queue :focus')).toHaveCount(1);
+    expect(await readFocus(page)).toBe('1');
+    const times = { on, back, far };
+    test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(times) });
+    expect(Math.max(on, back, far), JSON.stringify(times)).toBeLessThan(150);
+});
+
+test('the words of a control stay when the focus comes to it while the page still glides', async ({ page }) => {
+    await openLiveUndrawn(page);
+    await page.getByRole('link', { name: 'Try the scheduler' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await readFocus(page)).toBe('1');
+    /* A Tab from here would come too late: only in the first part of the way does the page glide on after it. */
+    await page
+        .locator('#label button')
+        .last()
+        .evaluate((button: HTMLElement) => {
+            const go = () => {
+                button.focus();
+            };
+            window.addEventListener('scroll', go, { once: true });
+        });
+    await page.keyboard.press('PageDown');
+    await expect(page.locator('#label button').last()).toBeFocused();
+    expect(await readFocus(page)).toBe('1');
+});
+
 test('a quick look at the next control and back ends where it began', async ({ page }) => {
     await openLiveUndrawn(page);
     const link = page.getByRole('link', { name: 'Try the scheduler' });
@@ -101,6 +166,7 @@ test('a quick look at the next control and back ends where it began', async ({ p
     await page.evaluate(() => {
         window.scrollTo({ top: 150, behavior: 'instant' });
     });
+    expect(await readFocus(page)).toBe('1');
     const before = await place();
     await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('link', { name: 'View on GitHub' })).toBeFocused();

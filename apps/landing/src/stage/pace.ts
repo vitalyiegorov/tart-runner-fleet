@@ -50,8 +50,6 @@ const CLOSE = 14;
 const FAR = 1.9;
 /** The time the picture has to fade before a cut, in seconds; `story.css` does it. */
 const FADE = 0.13;
-/** A page that stops this close to a scene has arrived there, and the cut need not wait any longer. */
-const THERE = 0.05;
 /** The speed of the page is taken over about so many seconds: it does not move in every frame. */
 const SPAN = 0.05;
 /** No finger is faster, in scenes a second. A page that jumps to a link in one frame has not moved, but arrived. */
@@ -113,8 +111,7 @@ export const followPage = (travel: Travel, goal: number, delta: number): Travel 
     const page = travel.page + (moved - travel.page) * (1 - Math.exp(-delta / SPAN));
     if (travel.cut > 0 || Math.abs(left) > FAR) {
         const cut = travel.cut + delta;
-        const isThere = Math.abs(moved) < QUIET && Math.abs(goal - Math.round(goal)) < THERE;
-        if (cut < FADE || (Math.abs(page) > QUIET && !isThere)) {
+        if (cut < FADE || Math.abs(page) > QUIET) {
             return { ...travel, speed: 0, goal, page, cut };
         }
         return { ...restAt(goal, Math.sign(left) || travel.way), page };

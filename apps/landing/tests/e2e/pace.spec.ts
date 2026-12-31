@@ -172,12 +172,12 @@ for (const rate of [30, 60, 120]) {
             expect(way.at(-1)?.progress).toBe(6);
         });
 
-        test('a link that scrolls shows the new picture as soon as the page has arrived', () => {
+        test('a link that scrolls shows the new picture right after the page has arrived', () => {
             /* As Safari on a Mac logged it: six scenes in a fifth of a second. */
             const way = follow(passed => 6 * (1 - (1 - clamp(passed / 0.21)) ** 3), rate);
             const wait = way.findLastIndex(({ cut }) => cut > 0) / rate;
             expect(wait).toBeGreaterThan(0.12);
-            expect(wait).toBeLessThan(0.23);
+            expect(wait).toBeLessThan(0.28);
         });
 
         test('a slow page is followed as it moves', () => {

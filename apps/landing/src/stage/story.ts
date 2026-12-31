@@ -1,7 +1,7 @@
 import { HERO_GONE, HERO_LIFT, compose } from './compose';
 import { composeEncore } from './encore';
 import { advanceGaze, createGaze, settleGaze } from './gaze';
-import { hang, spotNow } from './hang';
+import { SETTLE_EVENT, hang, spotNow } from './hang';
 import { measureStory } from './measure';
 import { canStart } from './playground';
 import { grow } from './shapes';
@@ -46,6 +46,7 @@ const listen = ({ story, canvas, playground, signal }: StoryOptions, { wake, ref
     sizes.observe(canvas);
     sizes.observe(story);
     theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-paused'] });
+    story.addEventListener(SETTLE_EVENT, refit, { signal });
     window.addEventListener('scroll', wake, { passive: true, signal });
     window.matchMedia(DARK).addEventListener('change', wake, { signal });
     signal.addEventListener('abort', () => {
