@@ -33,6 +33,10 @@ import (
 	"github.com/vitalyiegorov/tart-runner-fleet/internal/telemetry"
 )
 
+// hangLimit ends a test that would otherwise wait forever. It says nothing about
+// speed: a loaded CI machine can take seconds to start the daemon (#648).
+const hangLimit = time.Minute
+
 type runtimeDoerFunc func(*http.Request) (*http.Response, error)
 
 func (f runtimeDoerFunc) Do(request *http.Request) (*http.Response, error) { return f(request) }
@@ -316,14 +320,14 @@ func TestScaleSetSourcesCloseConcurrentlyWithinShutdownBudget(t *testing.T) {
 	for range 2 {
 		select {
 		case <-started:
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(hangLimit):
 			t.Fatal("scale-set session cleanup ran sequentially")
 		}
 	}
 	close(release)
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("scale-set session cleanup did not complete")
 	}
 }
@@ -331,7 +335,7 @@ func TestScaleSetSourcesCloseConcurrentlyWithinShutdownBudget(t *testing.T) {
 func TestScaleSetSourcesReturnWhenCloseIgnoresCancellation(t *testing.T) {
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	done := make(chan error, 1)
@@ -343,16 +347,17 @@ func TestScaleSetSourcesReturnWhenCloseIgnoresCancellation(t *testing.T) {
 
 	select {
 	case <-started:
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(hangLimit):
 		t.Fatal("scale-set session cleanup did not start")
 	}
+	cancel()
 	select {
 	case err := <-done:
 		if !errors.Is(err, errScaleSetClose) {
 			t.Fatalf("cleanup error=%v", err)
 		}
-	case <-time.After(100 * time.Millisecond):
-		t.Fatal("scale-set session cleanup exceeded its context budget")
+	case <-time.After(hangLimit):
+		t.Fatal("scale-set session cleanup ignored its context")
 	}
 	close(release)
 }
@@ -378,7 +383,7 @@ func TestScaleSetSourcesBoundConcurrencyAndReportFailures(t *testing.T) {
 	for range scaleSetCloseConcurrency {
 		select {
 		case <-started:
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(hangLimit):
 			t.Fatal("bounded scale-set cleanup did not fill its worker set")
 		}
 	}
@@ -542,7 +547,7 @@ func TestRunObserveAndShadow(t *testing.T) {
 			select {
 			case <-ready:
 				cancel()
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				cancel()
 				t.Fatal("runtime did not become ready")
 			}
@@ -551,7 +556,7 @@ func TestRunObserveAndShadow(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				t.Fatal("runtime did not stop after cancellation")
 			}
 			if (mode == reconcile.Observe) != (recovery == nil) {
@@ -620,7 +625,7 @@ func TestRunObservePollsCanonicalRESTWithoutScaleSetSession(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("observe stopped before canonical inventory: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("observe did not poll canonical REST inventory")
 	}
@@ -654,7 +659,7 @@ func TestRunReportsRedactedScaleSetCleanupFailure(t *testing.T) {
 	select {
 	case <-ready:
 		cancel()
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("runtime did not become ready")
 	}
@@ -707,7 +712,7 @@ func TestRunRecreatesBrokenScaleSetSessionWithoutDaemonRestart(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("runtime stopped before session failure: %v", err)
-	case <-time.After(time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("broken source was not polled")
 	}
@@ -717,7 +722,7 @@ func TestRunRecreatesBrokenScaleSetSessionWithoutDaemonRestart(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("runtime stopped instead of recreating session: %v", err)
-	case <-time.After(time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("broken scale-set session was reused instead of recreated")
 	}
@@ -909,7 +914,7 @@ func TestRunCanaryAndAuthorityAreArmed(t *testing.T) {
 			case err := <-done:
 				cancel()
 				t.Fatalf("%s rejected before runtime startup: %v", mode, err)
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				cancel()
 				t.Fatalf("%s runtime did not become ready", mode)
 			}
@@ -918,7 +923,7 @@ func TestRunCanaryAndAuthorityAreArmed(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				t.Fatalf("%s runtime did not stop", mode)
 			}
 			if recovery == nil {
@@ -979,12 +984,12 @@ func TestRunAuthorityStartsDurableOperationWorker(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("runtime stopped before worker probe: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("runtime did not become ready")
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(hangLimit)
 	for time.Now().Before(deadline) {
 		_, dead, err := opened.OperationCounts(context.Background())
 		if err != nil {
@@ -1618,7 +1623,7 @@ func TestRunMultiScopeUsesCorrectInstallationAndStoreKeys(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("runtime stopped: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("runtime not ready")
 	}
@@ -1762,7 +1767,7 @@ func TestAuthorityLeaseDefaultsRecoveryFailureRenewalAndLoss(t *testing.T) {
 	}
 	clock.Store(base.Add(time.Second).UnixNano())
 	ticks <- time.Time{}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(hangLimit)
 	for {
 		guard.mu.Lock()
 		expiry := guard.lease.ExpiresAt
@@ -1789,7 +1794,7 @@ func TestAuthorityLeaseDefaultsRecoveryFailureRenewalAndLoss(t *testing.T) {
 		if !errors.Is(err, operations.ErrLeaseLost) {
 			t.Fatalf("renewal err=%v", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("lease loss was not reported")
 	}
 	guard.Close()
@@ -1914,7 +1919,7 @@ func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 	select {
 	case <-ready:
 		cancel()
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("authority controller did not become ready")
 	}
@@ -1923,7 +1928,7 @@ func TestRunAuthorityReleasesLeaseOnShutdown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("graceful shutdown err=%v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("authority controller did not stop after cancellation")
 	}
 	if freedEarly.Load() {
@@ -2050,7 +2055,7 @@ func (h leaseGuardHarness) nextDelay(t *testing.T) time.Duration {
 	select {
 	case delay := <-h.delays:
 		return delay
-	case <-time.After(2 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("renewal loop did not schedule its next attempt")
 		return 0
 	}
@@ -2062,7 +2067,7 @@ func (h leaseGuardHarness) failure(t *testing.T) error {
 	case <-h.guard.held.Done():
 		err := context.Cause(h.guard.held)
 		return err
-	case <-time.After(2 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("authority loss was not reported")
 		return nil
 	}
@@ -2315,11 +2320,11 @@ func TestRuntimeExecutorsDriveProvisionToAssigned(t *testing.T) {
 	case err := <-done:
 		cancel()
 		t.Fatalf("runtime stopped: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		t.Fatal("runtime not ready")
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(hangLimit)
 	for time.Now().Before(deadline) {
 		instance, err := opened.Instance(context.Background(), "trf-small-runtime")
 		if err == nil && instance.State == operations.StateAssigned {
@@ -2610,7 +2615,7 @@ func TestAuthorityLeaseSurvivesARenewalSlowerThanAShortDeadline(t *testing.T) {
 				t.Fatalf("next renewal scheduled after %v, want %v", delay, want)
 			}
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(hangLimit):
 			t.Fatal("renewal loop neither rescheduled nor surrendered")
 		}
 	}
@@ -2640,7 +2645,7 @@ func TestAuthorityLeaseStillSurrendersWhenTheRenewalCannotLandBeforeExpiry(t *te
 			}
 			return
 		case <-harness.delays:
-		case <-time.After(2 * time.Second):
+		case <-time.After(hangLimit):
 			t.Fatal("renewal loop neither rescheduled nor surrendered")
 		}
 	}

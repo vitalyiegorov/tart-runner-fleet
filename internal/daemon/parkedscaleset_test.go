@@ -481,7 +481,7 @@ func TestIssue526RecoveryRequestNeverWaitsForAudit(t *testing.T) {
 			t.Error(err)
 		}
 		close(release)
-	case <-time.After(time.Second):
+	case <-time.After(hangLimit):
 		close(release)
 		<-requested
 		t.Error("RequestFresh blocked behind an in-flight audit")

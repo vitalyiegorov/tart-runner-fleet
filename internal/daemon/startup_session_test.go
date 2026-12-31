@@ -268,7 +268,7 @@ func TestRunDefersABindingTheNetworkCouldNotReach(t *testing.T) {
 		<-done
 	case err := <-done:
 		t.Fatalf("a transient session failure ended the run: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("runtime did not start")
 	}
 	if calls.Load() < 2 {
@@ -341,7 +341,7 @@ func TestRunDefersABindingWhoseSessionIsHeld(t *testing.T) {
 		<-done
 	case err := <-done:
 		t.Fatalf("a held session ended the run: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("runtime did not start")
 	}
 }

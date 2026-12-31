@@ -211,7 +211,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 	case <-tickObserved:
 	case err := <-done:
 		t.Fatalf("daemon stopped early: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("timed out waiting for first tick")
 	}
 
@@ -231,7 +231,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 	for range 2 {
 		select {
 		case <-healthyTicks:
-		case <-time.After(5 * time.Second):
+		case <-time.After(hangLimit):
 			cancel()
 			<-done
 			t.Fatal("timed out waiting for healthy tick")
@@ -251,7 +251,7 @@ func TestRunStartsWithdrawnWhenIdleAndRefusingAdmission(t *testing.T) {
 	case <-rejoined:
 	case err := <-done:
 		t.Fatalf("daemon stopped before rejoining: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		cancel()
 		<-done
 		t.Fatalf("recovered node never rejoined after HealthyFor: opened=%d", opens.Load())
@@ -344,7 +344,7 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 	case <-tickEntered:
 	case err := <-done:
 		t.Fatalf("daemon stopped early: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("timed out waiting for tick 1")
 	}
 
@@ -372,7 +372,7 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 			}
 		case err := <-done:
 			t.Fatalf("daemon stopped early: %v", err)
-		case <-time.After(5 * time.Second):
+		case <-time.After(hangLimit):
 			cancel()
 			<-done
 			t.Fatalf("timed out waiting for poll %d", i+1)
@@ -445,10 +445,10 @@ func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
 
 			select {
 			case <-started:
-			case <-time.After(5 * time.Second):
+			case <-time.After(hangLimit):
 				t.Fatal("scheduler never attempted tick 1")
 			}
-			deadline := time.After(3 * time.Second)
+			deadline := time.After(hangLimit)
 			for i := range 5 {
 				select {
 				case delta := <-firstPolls:

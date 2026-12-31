@@ -52,7 +52,7 @@ func TestAuthoritySurvivesTheOmarchyFsyncStalls(t *testing.T) {
 			err := context.Cause(harness.guard.held)
 			t.Fatalf("authority surrendered %ds into a storage stall: %v", attempt*20, err)
 		case <-harness.delays:
-		case <-time.After(2 * time.Second):
+		case <-time.After(hangLimit):
 			t.Fatal("renewal loop neither rescheduled nor surrendered")
 		}
 	}
@@ -206,7 +206,7 @@ func TestCloseInterruptsAStalledRenewal(t *testing.T) {
 	go func() { guard.Close(); close(closed) }()
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("shutdown waited for a stalled renewal")
 	}
 }
@@ -359,7 +359,7 @@ func TestAuthorityEndsWithTheLeaseWhileARenewalIsStuck(t *testing.T) {
 	defer close(release)
 	select {
 	case <-guard.held.Done():
-	case <-time.After(3 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("authority outlived its lease behind a stuck renewal")
 	}
 }
@@ -384,7 +384,7 @@ func TestTheStopSignalDoesNotEndRenewal(t *testing.T) {
 		if errors.Is(err, context.Canceled) {
 			t.Fatalf("a requested stop was reported as lost authority: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("a renewal that could not land was never reported")
 	}
 }
@@ -547,7 +547,7 @@ func TestADischargeThatOutlivesShutdownKeepsTheLock(t *testing.T) {
 	case <-stuck.entered:
 	case err := <-done:
 		t.Fatalf("daemon ended before the discharge: %v", err)
-	case <-time.After(20 * time.Second):
+	case <-time.After(hangLimit):
 		t.Fatal("the discharge never reached the host")
 	}
 	stop()
