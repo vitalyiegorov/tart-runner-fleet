@@ -395,12 +395,13 @@ type firstTickStore struct {
 }
 
 func (s *firstTickStore) SchedulerState(ctx context.Context) (operations.SchedulerState, error) {
-	s.once.Do(func() { close(s.started) })
-	if s.hang {
-		<-ctx.Done()
-		return operations.SchedulerState{}, ctx.Err()
+	fail := false
+	s.once.Do(func() { fail = !s.hang; close(s.started) })
+	if fail {
+		return operations.SchedulerState{}, errors.New("scheduler state unreadable")
 	}
-	return operations.SchedulerState{}, errors.New("scheduler state unreadable")
+	<-ctx.Done() // a later tick must not release the polls for the first one
+	return operations.SchedulerState{}, ctx.Err()
 }
 
 func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {

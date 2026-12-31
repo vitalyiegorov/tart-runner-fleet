@@ -675,7 +675,7 @@ func TestRunReportsRedactedScaleSetCleanupFailure(t *testing.T) {
 // fail-closes the entire scheduler until an operator restarts fleetd.
 func TestRunRecreatesBrokenScaleSetSessionWithoutDaemonRestart(t *testing.T) {
 	d := testDependencies(t)
-	brokenHandled := make(chan struct{}, 1)
+	brokenHandled := make(chan struct{}, 2) // room for a second poll, which is a failure
 	recreated := make(chan struct{})
 	var recreatedOnce sync.Once
 	broken := &brokenSessionSource{handled: brokenHandled}
