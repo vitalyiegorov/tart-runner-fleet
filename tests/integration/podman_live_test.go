@@ -92,6 +92,26 @@ func liveAdapter(t *testing.T) *podman.Adapter {
 		CommandTimeout:      2 * time.Minute, StopTimeout: 5 * time.Second}
 }
 
+// emptiedLayer is the real podman, and reads what is left in the container's layer
+// when the adapter asks for its removal.
+type emptiedLayer struct {
+	podman.ExecRunner
+	layer, left string
+	seen        bool
+}
+
+func (e *emptiedLayer) Run(ctx context.Context, args ...string) ([]byte, error) {
+	if args[0] == "rm" && e.layer != "" {
+		left, err := e.ExecRunner.Run(ctx, "unshare", "find", e.layer, "-mindepth", "1")
+		e.left, e.seen = string(left), err == nil
+	}
+	output, err := e.ExecRunner.Run(ctx, args...)
+	if args[0] == "container" {
+		_, e.layer, _ = strings.Cut(strings.TrimSpace(string(output)), " ")
+	}
+	return output, err
+}
+
 type liveConfirmation struct{}
 
 func (liveConfirmation) ConfirmDeletion(context.Context, string) (operations.DeletionConfirmation, error) {
@@ -184,14 +204,25 @@ func TestPodmanBackendAgainstARealRootlessPodman(t *testing.T) {
 		t.Fatalf("stdin bootstrap carried %q (err=%v), want the secret back", echoed, err)
 	}
 
+	// A read-only directory inside another one is what a job's caches leave behind.
+	if _, err := (podman.ExecRunner{}).Run(ctx, "exec", liveInstance, "sh", "-c",
+		"mkdir -p /tmp/work/cache && echo x > /tmp/work/cache/file && chmod 500 /tmp/work/cache"); err != nil {
+		t.Fatalf("write files for Delete to remove: %v", err)
+	}
 	if err := adapter.Stop(ctx, liveInstance, ownership); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if power, err := adapter.Power(ctx, liveInstance); err != nil || power == domain.InstancePowerRunning {
 		t.Fatalf("Stop returned but the container is still running (power=%v err=%v)", power, err)
 	}
+	watched := &emptiedLayer{}
+	adapter.Runner = watched
 	if err := adapter.Delete(ctx, liveInstance, ownership); err != nil {
 		t.Fatalf("Delete: %v", err)
+	}
+	if watched.left != "" || !watched.seen {
+		t.Errorf("podman rm still had files to delete under the container's lock (issue #568): seen=%v left=%q",
+			watched.seen, watched.left)
 	}
 	if power, err := adapter.Power(ctx, liveInstance); err != nil || power == domain.InstancePowerRunning {
 		t.Fatalf("a deleted container is not running (power=%v err=%v)", power, err)

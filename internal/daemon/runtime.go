@@ -2116,6 +2116,8 @@ type restQueueIngester struct {
 	previous      *githubscaleset.Snapshot
 	next          time.Time
 	reporter      *failureReporter
+	// loggedRecovery is what the log already says about orphan recovery.
+	loggedRecovery []string
 	// help is told which jobs wait at equal sets of other nodes (ADR 0115). Nil in
 	// every mode but authority.
 	help    *app.Helping
@@ -2131,6 +2133,23 @@ type queueObserver interface {
 // exactly as before issue #498.
 type runnerLister interface {
 	Runners(context.Context, githubscaleset.Repository) ([]githubscaleset.Runner, error)
+}
+
+// logRecovery prints each finding of orphan recovery that the last reading did not
+// have. Every reading repeats the recent history, so a line per reading would bury
+// the log. One that comes and goes is printed at every second reading at most, and
+// readings start at least 30 seconds apart. A failed reading may lack
+// the history, so it only adds to it.
+func (r *restQueueIngester) logRecovery(findings []string, err error) {
+	for _, finding := range findings {
+		if r.reporter != nil && !slices.Contains(r.loggedRecovery, finding) {
+			r.reporter.logger.Warn("orphan recovery", "observation", r.observation, "finding", finding)
+			r.loggedRecovery = append(r.loggedRecovery, finding)
+		}
+	}
+	if err == nil {
+		r.loggedRecovery = findings
+	}
 }
 
 func (r *restQueueIngester) Ingest(ctx context.Context) error {
@@ -2226,18 +2245,14 @@ func (r *restQueueIngester) IngestChanged(ctx context.Context) (bool, error) {
 			coordinator.AuditedAssignments = r.auditedAssignments(r.now())
 			r.recovery.AuditMaxAge = 2 * r.interval
 			recoveryFindings, recoveryErr := r.recovery.Reconcile(ctx, coordinator, r.bindings, observation.Snapshot, r.health.Snapshot().QueueSLO)
-			findings = append(findings, recoveryFindings...)
-			if r.reporter != nil && len(recoveryFindings) > 0 && r.reporter.admit("orphan-requeue\x00"+r.observation) {
-				for _, finding := range recoveryFindings {
-					r.reporter.logger.Info("orphan recovery", "finding", finding)
-				}
-			}
 			if recoveryErr != nil {
 				if next := r.now().Add(r.pace(r.now(), githubscaleset.Observation{Err: recoveryErr})); next.After(r.next) {
 					r.next = next
 				}
-				findings = append(findings, "orphan requeue unavailable; inspect recovery history before retrying")
+				recoveryFindings = append(recoveryFindings, "orphan requeue unavailable; inspect recovery history before retrying")
 			}
+			findings = append(findings, recoveryFindings...)
+			r.logRecovery(recoveryFindings, recoveryErr)
 		}
 		r.health.SetUndeliveredJobs(r.observation, findings)
 	}
@@ -3191,7 +3206,7 @@ func (e engineTicker) applySessionYield(ctx context.Context, result app.TickResu
 	}
 	pressure := result.Host.Pressure
 	facts := sessionYieldFacts{At: result.At, AdmissionAllowed: pressure.AdmissionAllowed,
-		LiveInstances: live, BusyOperations: busy}
+		LiveInstances: live, BusyOperations: busy, InstancesUnread: result.InstancesUnread}
 	// The ladder decides before the yield controller reconciles, so an exclusion
 	// and the release it asks for land in the same tick.
 	if e.membership != nil {
@@ -3387,6 +3402,7 @@ func (e engineTicker) recordMetrics(result app.TickResult) {
 			FreeDiskGiB: pressure.FreeDiskGB, SwapUsedMiB: pressure.SwapUsedMB, SwapTotalMiB: pressure.SwapTotalMB,
 			SwapOuts:   pressure.SwapOuts,
 			FreeInodes: pressure.FreeInodes, TotalInodes: pressure.TotalInodes,
+			DiskMount: pressure.DiskMount, InodeMount: pressure.InodeMount,
 			SwapOutRatePerSecond: pressure.SwapOutRatePerSecond, SwapOutRateObserved: pressure.SwapOutRateObserved,
 			MemoryStallPercent: pressure.MemoryStallPercent, MemoryStallObserved: pressure.MemoryStallObserved,
 			CPUIdlePercent: pressure.CPUIdlePercent, LoadAverage: pressure.LoadAverage,

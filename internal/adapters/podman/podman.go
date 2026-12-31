@@ -16,6 +16,9 @@
 //	Running  podman ps --all --format json     (through List)
 //	List     podman ps --all --format json
 //
+// Delete and Reap first empty the container's layer with `podman unshare ... find
+// <layer> ... -delete` (ADR 0107).
+//
 // Three things are true here that are not true of Tart, and each one is a
 // deliberate choice rather than an omission.
 //
@@ -49,6 +52,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -277,6 +282,9 @@ type info struct {
 			Rootless bool `json:"rootless"`
 		} `json:"security"`
 	} `json:"host"`
+	Store struct {
+		GraphRoot string `json:"graphRoot"`
+	} `json:"store"`
 }
 
 // Adapter is the Podman implementation of executor.Backend.
@@ -370,15 +378,9 @@ func (a *Adapter) Healthy(ctx context.Context) error {
 	if cached {
 		return nil
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
-	output, err := a.runner().Run(commandCtx, "info", "--format", "json")
-	cancel()
+	described, err := a.describe(ctx)
 	if err != nil {
-		return failure("info", ErrorUnhealthy, err)
-	}
-	var described info
-	if err := json.Unmarshal(output, &described); err != nil {
-		return failure("info", ErrorUnhealthy, errors.New("podman info is not readable JSON"))
+		return err
 	}
 	if !described.Host.Security.Rootless {
 		return failure("info", ErrorUnhealthy, errors.New("podman is not rootless; this node refuses to run untrusted jobs as root"))
@@ -387,6 +389,33 @@ func (a *Adapter) Healthy(ctx context.Context) error {
 	a.healthy = true
 	a.mu.Unlock()
 	return nil
+}
+
+// StorageRoot is the directory podman keeps this account's images and containers
+// in, which an operator can put on a disk of its own (issue #616).
+func (a *Adapter) StorageRoot(ctx context.Context) (string, error) {
+	described, err := a.describe(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(described.Store.GraphRoot) {
+		return "", failure("info", ErrorUnhealthy, errors.New("podman info names no storage directory"))
+	}
+	return described.Store.GraphRoot, nil
+}
+
+func (a *Adapter) describe(ctx context.Context) (info, error) {
+	commandCtx, cancel := context.WithTimeout(ctx, a.timeout())
+	defer cancel()
+	output, err := a.runner().Run(commandCtx, "info", "--format", "json")
+	if err != nil {
+		return info{}, failure("info", ErrorUnhealthy, err)
+	}
+	var described info
+	if err := json.Unmarshal(output, &described); err != nil {
+		return info{}, failure("info", ErrorUnhealthy, errors.New("podman info is not readable JSON"))
+	}
+	return described, nil
 }
 
 // List enumerates every container on this host, owned or not, so the fleet can
@@ -812,6 +841,35 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 	return a.remove(ctx, "rm", name, "rm", "--force", name)
 }
 
+// inspectLayer prints a container's state and the directory with its own files in
+// podman's overlay store. Podman names a MergedDir only while that is mounted,
+// which `exited` alone does not rule out.
+const inspectLayer = "{{.State.Status}} {{if .GraphDriver.Data.MergedDir}}mounted {{end}}{{.GraphDriver.Data.UpperDir}}"
+
+// exitedLayer matches a container with no process and no mount left, and takes
+// its directory. Nothing else may be emptied.
+var exitedLayer = regexp.MustCompile(`^exited (/.+/overlay/[0-9a-f]{64}/diff)$`)
+
+// empty deletes an exited container's files. `podman rm` would delete them under
+// the container's lock, and `podman ps` waits for that lock, so one big layer
+// used to stop the controller's tick (issue #568). Here no lock is held, and a
+// deletion that is cut short has still made progress.
+//
+// It returns no error: what it leaves behind, `podman rm` deletes.
+func (a *Adapter) empty(ctx context.Context, name string) {
+	output, err := a.runner().Run(ctx, "container", "inspect",
+		"--format", inspectLayer, name)
+	exited := exitedLayer.FindStringSubmatch(strings.TrimSpace(string(output)))
+	if err != nil || exited == nil {
+		return
+	}
+	// The files belong to the user namespace's IDs, so the daemon's own user cannot
+	// delete them. setpriv ends find when podman is killed at the deadline;
+	// otherwise a retry would run beside it.
+	_, _ = a.runner().Run(ctx, "unshare", "setpriv", "--pdeathsig", "KILL",
+		"find", exited[1], "-xdev", "-mindepth", "1", "-delete")
+}
+
 // remove runs one podman removal and re-observes the host when it fails, so a
 // container that is gone is success no matter which way it went. It is shared by
 // Delete and Reap because the difference between those verbs is entirely in the
@@ -819,7 +877,9 @@ func (a *Adapter) Delete(ctx context.Context, name string, ownership operations.
 //
 // Only the caller's deadline bounds it, never CommandTimeout: killing a removal
 // makes the next podman process finish it under the storage lock (ADR 0107).
+// The caller has already confirmed that the container is stopped.
 func (a *Adapter) remove(ctx context.Context, op, name string, args ...string) error {
+	a.empty(ctx, name)
 	_, commandErr := a.runner().Run(ctx, args...)
 	if commandErr == nil {
 		return nil

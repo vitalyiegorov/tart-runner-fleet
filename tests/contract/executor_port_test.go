@@ -503,7 +503,7 @@ func (o *portOwnership) Ownership(_ context.Context, name string) (operations.Ow
 }
 
 // scriptedPodman is a rootless container host with no containers on it. It
-// implements exactly the six podman invocations the adapter makes, which is the
+// implements exactly the podman invocations the adapter makes, which is the
 // point: the harness above drives the production adapter's real argument vectors
 // and real output parsing, and only the process boundary is simulated.
 type scriptedPodman struct {
@@ -532,6 +532,9 @@ func (p *scriptedPodman) Run(_ context.Context, args ...string) ([]byte, error) 
 		p.move(args[len(args)-1], "running")
 	case "stop":
 		p.move(args[len(args)-1], "exited")
+	case "container":
+		return []byte(p.containers[args[len(args)-1]].state + " /storage/overlay/" + strings.Repeat("0a", 32) + "/diff\n"), nil
+	case "unshare": // empties a layer; no container here has files
 	case "rm":
 		delete(p.containers, args[len(args)-1])
 	default:

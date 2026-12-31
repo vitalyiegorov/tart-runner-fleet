@@ -106,13 +106,13 @@ func TestSessionYieldKeepsABusyFlappingNodesSessions(t *testing.T) {
 		}
 	}
 	// Its guests finish while the gate keeps flapping: the clock starts at the
-	// last busy tick, and the node withdraws a full bound later.
+	// first idle tick, and the node withdraws a full bound later.
 	idle := start.Add(time.Hour + 5*time.Second)
 	for elapsed := time.Duration(0); elapsed <= 15*time.Minute; elapsed += 5 * time.Second {
 		at := idle.Add(elapsed)
 		allowed := at.Sub(start)%(65*time.Second) >= 60*time.Second
 		if state.Observe(sessionYieldFacts{At: at, AdmissionAllowed: allowed}) == sessionYieldWithdraw {
-			if elapsed < 10*time.Minute-5*time.Second {
+			if elapsed < 10*time.Minute {
 				t.Fatalf("withdrew %s after the last guest finished, before the blocked bound", elapsed)
 			}
 			if !controller.Since().Equal(at) {
@@ -160,10 +160,12 @@ func TestSessionYieldHoldsSessionsWhileWorkIsInFlight(t *testing.T) {
 	}{
 		{"live instance", sessionYieldFacts{LiveInstances: 1}},
 		{"retrying operation", sessionYieldFacts{BusyOperations: 1}},
+		{"retrying operation, guests unread", sessionYieldFacts{BusyOperations: 1, InstancesUnread: true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := newSessionYieldState(yieldPolicy())
-			for minute := 0; minute <= 30; minute++ {
+			state.Observe(sessionYieldFacts{At: start})
+			for minute := 1; minute <= 30; minute++ {
 				facts := test.facts
 				facts.At = start.Add(time.Duration(minute) * time.Minute)
 				facts.AdmissionAllowed = false
@@ -174,6 +176,9 @@ func TestSessionYieldHoldsSessionsWhileWorkIsInFlight(t *testing.T) {
 			// The clock restarts when the work ends: a node must not withdraw the
 			// instant its last instance retires.
 			busyUntil := start.Add(30 * time.Minute)
+			if action := state.Observe(sessionYieldFacts{At: busyUntil, AdmissionAllowed: false}); action != sessionYieldNone {
+				t.Fatalf("withdrew on the first idle tick: %s", action)
+			}
 			if action := state.Observe(sessionYieldFacts{At: busyUntil.Add(9 * time.Minute), AdmissionAllowed: false}); action != sessionYieldNone {
 				t.Fatalf("counted busy minutes toward the blocked bound: %s", action)
 			}

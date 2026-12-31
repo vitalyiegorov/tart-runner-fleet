@@ -128,7 +128,11 @@ func linuxPlatform() platform {
 		executes:  runsContainers,
 		preflight: podmanPreflight,
 		host: func(cfg config.Config) executor.HostProbe {
-			return &linux.Probe{Timeout: cfg.Timeouts.Tart}
+			probe := &linux.Probe{Timeout: cfg.Timeouts.Tart}
+			if runsContainers(cfg) {
+				probe.Storage = newPodmanAdapter(nil, cfg, nil).StorageRoot
+			}
+			return probe
 		},
 		executor: func(cfg config.Config) app.ExecutorInventory {
 			return containerBackend(nil, cfg, nil)

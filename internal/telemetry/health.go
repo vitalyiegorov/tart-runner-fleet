@@ -328,6 +328,10 @@ type HostPressureMetric struct {
 	// limit, such as btrfs, for which the inode floor does not apply.
 	FreeInodes  int64
 	TotalInodes int64
+	// DiskMount and InodeMount say which filesystem the figures are about, on a
+	// node that measures more than one disk (issue #616).
+	DiskMount   string
+	InodeMount  string
 	SwapUsedMiB int64
 	// SwapTotalMiB is the host's configured swap, so the swap reserve can be
 	// rendered as what is left of it (issue #546). Zero is a host with no fixed
@@ -1500,15 +1504,15 @@ func admissionMargin(pressure HostPressureMetric, floors AdmissionFloors) string
 	var guards []guard
 	if floors.MinFreeDiskGiB > 0 {
 		guards = append(guards, guard{"disk reserve",
-			fmt.Sprintf("disk %d GiB free, floor %d", pressure.FreeDiskGiB, floors.MinFreeDiskGiB),
+			fmt.Sprintf("disk %d GiB free%s, floor %d", pressure.FreeDiskGiB, onMount(pressure.DiskMount), floors.MinFreeDiskGiB),
 			float64(pressure.FreeDiskGiB-int64(floors.MinFreeDiskGiB)) / float64(floors.MinFreeDiskGiB)})
 	}
 	// A filesystem with no fixed inode limit has no inode floor to be near.
 	if floors.MinFreeInodePercent > 0 && pressure.TotalInodes > 0 {
 		freePercent := float64(pressure.FreeInodes) * 100 / float64(pressure.TotalInodes)
 		guards = append(guards, guard{"inode reserve",
-			fmt.Sprintf("inodes %d free of %d (%.1f%%), floor %s%%", pressure.FreeInodes, pressure.TotalInodes,
-				freePercent, strconv.FormatFloat(floors.MinFreeInodePercent, 'f', -1, 64)),
+			fmt.Sprintf("inodes %d free of %d (%.1f%%)%s, floor %s%%", pressure.FreeInodes, pressure.TotalInodes,
+				freePercent, onMount(pressure.InodeMount), strconv.FormatFloat(floors.MinFreeInodePercent, 'f', -1, 64)),
 			(freePercent - floors.MinFreeInodePercent) / floors.MinFreeInodePercent})
 	}
 	if floors.MinAvailableMemoryMiB > 0 {
@@ -1551,6 +1555,13 @@ func admissionMargin(pressure HostPressureMetric, floors AdmissionFloors) string
 		}
 	}
 	return "nearest floor: " + nearest.text
+}
+
+func onMount(mount string) string {
+	if mount == "" {
+		return ""
+	}
+	return " on " + mount
 }
 
 // Ingest reports a scale set GitHub has queued work for that this node's own
