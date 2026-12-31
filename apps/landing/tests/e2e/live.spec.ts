@@ -1,7 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { HIDE_RENDERER, openLive } from './live-page';
+import { HIDE_RENDERER, openLive, openLiveUndrawn } from './live-page';
 
 import type { Page } from '@playwright/test';
 
@@ -224,4 +224,20 @@ test.describe('the words are held by the browser, not moved against the scroll',
         expect(await topsAt('#turn')).toEqual(held);
         expect(await topsAt('#queue')).toEqual(held);
     });
+});
+
+test('only words that can be seen can be selected', async ({ page }) => {
+    await openLiveUndrawn(page);
+    const selected = () =>
+        page.evaluate(() => {
+            getSelection()?.selectAllChildren(document.querySelector('.story') ?? document.body);
+            return getSelection()?.toString() ?? '';
+        });
+    await expect.poll(selected).toContain('own terms');
+    expect(await selected()).not.toContain('The label');
+    await page.locator('#label').evaluate(element => {
+        element.scrollIntoView({ behavior: 'instant' });
+    });
+    await expect.poll(selected).toContain('The label');
+    expect(await selected()).not.toContain('own terms');
 });

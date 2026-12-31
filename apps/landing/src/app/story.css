@@ -235,6 +235,11 @@
         scroll-snap-stop: always;
     }
 
+    /* A press on the picture would select the words of every scene, also those that nobody sees. */
+    .story:not([data-still]) {
+        user-select: none;
+    }
+
     .story:not([data-still]) .scene-track {
         position: absolute;
         inset: 0;
@@ -261,6 +266,7 @@
         --drop: 0px;
         visibility: visible;
         pointer-events: auto;
+        user-select: text;
         transition:
             --ink 320ms ease-out 120ms,
             --drop 420ms ease-out 120ms,

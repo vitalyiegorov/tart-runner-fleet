@@ -41,6 +41,13 @@ export const CHANGES: readonly (readonly [Change, Change])[] = [
     ]
 ];
 
+/**
+ * For each way: up to here a picture that rests still shows the earlier scene, and from here on the next one. The words
+ * change only for a reader who goes past it, so who stops on the way reads about what they see. It lies between the two
+ * places where the words come, or there would be a rest without any.
+ */
+export const TURNS: readonly number[] = [0.45, 1.55, 2.5, 3.71, 4.46, 5.45];
+
 export interface Words {
     /** The scene whose words the picture has last come to. */
     readonly scene: number;
@@ -49,12 +56,15 @@ export interface Words {
 
 export const followWords = (words: Words, { goal, progress, way, cut }: Travel): Words => {
     const places = CHANGES.map(([on, back]) => (way > 0 ? on : back));
-    const scene = places.filter(({ come }) => progress > come).length;
-    const next = places[way > 0 ? scene : scene - 1];
+    const scene = places.filter(({ come }, index) => {
+        const isGoalBeyond = goal > (TURNS[index] ?? NaN);
+        return way > 0 ? progress > come && isGoalBeyond : progress > come || isGoalBeyond;
+    }).length;
+    const following = way > 0 ? scene : scene - 1;
     const isBefore = (place: number, change = place) => (change - place) * way >= 0;
     /* A reader who has not gone on to the next words is going to this scene, or is in it. */
-    const isGoal = isBefore(goal, next?.come);
-    const isStillHere = words.isShown && words.scene === scene && isBefore(progress, next?.leave);
+    const isGoal = isBefore(goal, TURNS[following]);
+    const isStillHere = words.isShown && words.scene === scene && isBefore(progress, places[following]?.leave);
     return { scene, isShown: cut === 0 && (isGoal || isStillHere) };
 };
 

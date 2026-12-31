@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { followPage, restAt } from '../../src/stage/pace';
-import { CHANGES, followWords, wordsAt } from '../../src/stage/words';
+import { CHANGES, TURNS, followWords, wordsAt } from '../../src/stage/words';
 
 import type { Travel } from '../../src/stage/pace';
 import type { Words } from '../../src/stage/words';
@@ -57,19 +57,21 @@ const placeOf = (scene: number, what: 'leave' | 'come', way: number): number => 
     return change?.[what] ?? way * Infinity;
 };
 
-/** Words that are still there although the picture goes on from their scene. */
-const isLate = ({ progress, speed, way }: Travel, { scene, isShown }: Words): boolean =>
-    isShown && speed * way > 0 && (progress - placeOf(scene, 'leave', way)) * way > 0;
+/** Whether the reader has gone on past the place up to which a picture that rests shows this scene. */
+const isBeyond = ({ goal, way }: Travel, scene: number): boolean =>
+    (goal - (TURNS[way > 0 ? scene : scene - 1] ?? way * Infinity)) * way > 0;
+
+/** Words that are still there although the reader and the picture goes on from their scene. */
+const isLate = (at: Travel, { scene, isShown }: Words): boolean =>
+    isShown && isBeyond(at, scene) && at.speed * at.way > 0 && (at.progress - placeOf(scene, 'leave', at.way)) * at.way > 0;
 
 /** No words, although the picture stands between the two places of the scene its reader is in, or is going to. */
-const isMissing = ({ progress, goal, way }: Travel, { isShown }: Words): boolean => {
+const isMissing = (at: Travel, { isShown }: Words): boolean => {
+    const { progress, way } = at;
     const scene = CHANGES.filter(([on, back]) => progress > (way > 0 ? on : back).come).length;
     const isThere = (progress - placeOf(scene, 'leave', way)) * way <= 0;
-    return !isShown && isThere && (goal - placeOf(scene, 'come', way)) * way <= 0;
+    return !isShown && isThere && !isBeyond(at, scene);
 };
-
-/** Whether the reader has gone on past a scene. */
-const isPassed = ({ goal, way }: Travel, { scene }: Words): boolean => (goal - placeOf(scene, 'come', way)) * way > 0;
 
 /** The most frames in a row for which something holds. */
 const longest = (frames: readonly boolean[]): number => {
@@ -233,7 +235,7 @@ for (const rate of [30, 60, 120]) {
                 expect(longest(seen.map(({ at, words }) => isMissing(at, words))) / rate, `${name}: missing`).toBeLessThan(0.15);
                 const came = seen.filter(({ words }, frame) => words.isShown && seen[frame - 1]?.words.isShown === false);
                 expect(
-                    came.filter(({ at, words }) => isPassed(at, words)),
+                    came.filter(({ at, words }) => isBeyond(at, words.scene)),
                     `${name}: only passed`
                 ).toEqual([]);
             }

@@ -11,7 +11,7 @@ import type { Frame } from '../../src/stage/frame';
 import type { Pose } from '../../src/stage/job';
 
 /** The picture at one place of the story. */
-const at = (progress: number) =>
+const at = (progress: number, own = SHAPES.giant) =>
     compose({
         progress,
         seconds: 0,
@@ -23,7 +23,7 @@ const at = (progress: number) =>
         queue: { jobs: [{ shape: SHAPES.medium, queued: 0, landed: 5, ended: NEVER, deleted: NEVER }], now: 50 },
         canStart: true,
         queueFresh: 1,
-        own: SHAPES.giant
+        own
     });
 
 /** The words that can be read on the mat: "waits", "free", "cores in use" or "fits". */
@@ -66,10 +66,9 @@ test.describe('the turn of the big job', () => {
         expect(at(4).fresh).toBe(0);
 
         /* The words come in within a fifth of a second, in which the picture goes about this far. */
-        const read = (CHANGES[3]?.[0].come ?? 0) + 0.08;
-        expect(dark).toBeLessThan(read);
+        expect(dark).toBeLessThan((CHANGES[3]?.[0].come ?? 0) + 0.08);
         /* Who stops there reads about what is seen. */
-        const signal = PLACES.filter(place => place >= read && wordsAt(restAt(place, 1)).scene === 4);
+        const signal = PLACES.filter(place => wordsAt(restAt(place, 1)).scene === 4);
         expect(signal.length).toBeGreaterThan(100);
         expect(signal.filter(place => isGiantLit(place) || !isHostQuiet(place))).toEqual([]);
     });
@@ -136,4 +135,32 @@ test.describe('the words change with the picture', () => {
             expect(Math.abs((come - from) * way - find(isThere))).toBeLessThan(NEAR);
         });
     }
+});
+
+/** The boxes, papers and marks, for a reader who has set this size. */
+const boxesAt = (place: number, own: typeof SHAPES.giant): string => {
+    const { poses, marks } = at(place, own);
+    return JSON.stringify([poses, marks]);
+};
+
+test.describe('a reader who stops on the way', () => {
+    const everywhere = Array.from({ length: 601 }, (_, index) => index / 100);
+    const wordsOn = (way: number) => everywhere.map(place => wordsAt(restAt(place, way)));
+
+    test('reads the same words, whichever way they came', () => {
+        expect(wordsOn(1).every(({ isShown }) => isShown)).toBe(true);
+        expect(wordsOn(1)).toEqual(wordsOn(-1));
+    });
+
+    test('sees what the controls next to the picture change', () => {
+        const withControls = everywhere.filter(place => [1, 6].includes(wordsAt(restAt(place)).scene));
+        expect(withControls.length).toBeGreaterThan(100);
+        expect(withControls.filter(place => boxesAt(place, SHAPES.giant) === boxesAt(place, SHAPES.small))).toEqual([]);
+    });
+
+    test('has the opening words with the opening boxes, until the paper of the label is there', () => {
+        const opening = everywhere.filter(place => wordsAt(restAt(place)).scene === 0);
+        const isPaperOpen = giant(({ width }) => width > 6);
+        expect(opening.filter(place => isPaperOpen(at(place)))).toEqual([]);
+    });
 });

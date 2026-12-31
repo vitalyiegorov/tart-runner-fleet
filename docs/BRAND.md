@@ -129,6 +129,8 @@ The picture has to stay true to the scheduler:
   table has both places for each way). In between, their place is empty for about
   half a second. Where only the camera moves, they change half way at the earliest: a
   drag that falls back never gets that far.
+  Who stops on the way reads the words of the scene that the resting picture shows,
+  whichever way they came (`TURNS` in the same file).
 - What a scene says must be true of the picture beside it. A job ends before the host
   goes quiet, a box burns for a third of a second, and the machine is seen clean with
   the words that promise it. The mat says of the big job that it waits until the boxes
