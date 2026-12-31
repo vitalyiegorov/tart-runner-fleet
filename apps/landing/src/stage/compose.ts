@@ -5,7 +5,7 @@ import { NEVER, isLive, poseJobs } from './job';
 import { drawMarks } from './marks';
 import { OPEN } from './measure';
 import { fits, measure as usageOf } from './scheduler';
-import { loopJobs, storyJobs } from './script';
+import { TURN, loopJobs, storyJobs } from './script';
 import { LINUX, MACHINE, PARCELS, SHAPES } from './shapes';
 import { SCENES, SHOTS, storyClock, storyFresh } from './story-clock';
 
@@ -123,6 +123,12 @@ const clearView = (poses: readonly Pose[], fromAbove: number): readonly Pose[] =
     return poses;
 };
 
+/** The mat says that the big job waits until what it waits for burns, and that it fits until its paper comes down. */
+const tellTurn = (now: number, doesFit: boolean): number =>
+    doesFit
+        ? ramp(now, TURN.free - 0.5, TURN.free) * (1 - ramp(now, TURN.admitted - 0.6, TURN.admitted))
+        : 1 - ramp(now, TURN.ended + 0.6, TURN.ended + 1.2);
+
 /** Everything the page shows at one scroll position and one moment, as plain data. */
 export const compose = (moment: Moment): Frame => {
     const { progress, seconds, loop, night, pointer, measure } = moment;
@@ -144,6 +150,7 @@ export const compose = (moment: Moment): Frame => {
         ...lift(moment.queue.jobs, moment.queue.now, 1 - ramp(progress, 5.05, 5.65))
     ];
     const isPlaying = progress > QUEUE_MARKS;
+    const doesGiantFit = fits(usageOf(story), SHAPES.giant);
     const wish = isPlaying
         ? {
               shape: moment.own,
@@ -156,8 +163,8 @@ export const compose = (moment: Moment): Frame => {
         : {
               shape: SHAPES.giant,
               usage: usageOf(story),
-              doesFit: fits(usageOf(story), SHAPES.giant),
-              show: ramp(progress, 2.7, 2.92) * (1 - ramp(progress, 3.34, 3.36)),
+              doesFit: doesGiantFit,
+              show: ramp(progress, 2.7, 2.92) * tellTurn(story.now, doesGiantFit),
               held: 0,
               isNamed: true
           };

@@ -17,13 +17,14 @@ export const CHANGES: readonly (readonly [Change, Change])[] = [
         { leave: 0.22, come: 0.35 },
         { leave: 0.92, come: 0.6 }
     ],
+    /* Going on, only the camera moves for a while. A drag that falls back does so before half way, and changes no words. */
     [
-        { leave: 1.2, come: 1.3 },
+        { leave: 1.5, come: 1.52 },
         { leave: 1.74, come: 1.66 }
     ],
     [
-        { leave: 2.12, come: 2.42 },
-        { leave: 2.9, come: 2.6 }
+        { leave: 2.23, come: 2.42 },
+        { leave: 2.9, come: 2.59 }
     ],
     /* Going on, the big job first gets its turn: "fits" has lit up, and its paper comes down on it. */
     [
@@ -31,11 +32,11 @@ export const CHANGES: readonly (readonly [Change, Change])[] = [
         { leave: 3.9, come: 3.72 }
     ],
     [
-        { leave: 4.28, come: 4.44 },
-        { leave: 4.84, come: 4.47 }
+        { leave: 4.3, come: 4.44 },
+        { leave: 4.82, come: 4.47 }
     ],
     [
-        { leave: 5.2, come: 5.35 },
+        { leave: 5.2, come: 5.38 },
         { leave: 5.66, come: 5.46 }
     ]
 ];

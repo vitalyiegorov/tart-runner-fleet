@@ -15,17 +15,14 @@ const BUSY: readonly (readonly [number, number, number, number])[] = [
     [0.42, 0.56, 0.22, 0.4],
     [0.76, 0.9, 0.4, 0.7],
     [1.3, 1.7, 0.29, 0.29],
-    [2.04, 2.2, 1.1, 0.35],
-    [2.28, 2.42, 0.6, 0.25],
-    [2.46, 2.74, 0.23, 0.5],
-    [3.05, 3.12, 0.4, 0.25],
-    [3.18, 3.34, 0.35, 0.5],
-    [3.38, 3.42, 0.35, 0.3],
-    [3.44, 3.86, 0.46, 0.42],
+    [2, 2.15, 0.35, 0.18],
+    [2.2, 2.42, 0.9, 0.34],
+    [2.46, 2.74, 0.26, 0.5],
+    [3.04, 3.86, 0.43, 0.42],
     [4.2, 4.3, 1, 0.16],
-    [4.32, 4.46, 0.36, 0.36],
-    [4.48, 4.72, 0.27, 0.8],
-    [5.26, 5.36, 0.31, 0.2],
+    [4.3, 4.46, 0.36, 0.4],
+    [4.48, 4.72, 0.27, 0.75],
+    [5.26, 5.36, 0.4, 0.2],
     [5.38, 5.62, 0.31, 0.55],
     [5.64, 5.84, 0.45, 0.45]
 ];
@@ -45,7 +42,7 @@ const TURN = 0.3;
 const SLACK = 0.1;
 const STILL = 0.02;
 /** Closer than this the picture follows the page: under a slow finger, and at the end of the way. */
-const NEAR = 0.15;
+const NEAR = 0.1;
 const CLOSE = 14;
 /** From here on the picture is not played but cut, in scenes. */
 const FAR = 1.9;
@@ -53,6 +50,8 @@ const FAR = 1.9;
 const FADE = 0.13;
 /** The speed of the page is taken over about so many seconds: it does not move in every frame. */
 const SPAN = 0.05;
+/** No finger is faster, in scenes a second. A page that jumps to a link in one frame has not moved, but arrived. */
+const FASTEST = 12;
 /** The same at 30, 60 and 120 frames a second. */
 const STEP = 1 / 240;
 
@@ -108,7 +107,8 @@ const step = (travel: Travel, goal: number, time: number): Travel => {
  */
 export const followPage = (travel: Travel, goal: number, delta: number): Travel => {
     const left = goal - travel.progress;
-    const page = travel.page + ((goal - travel.goal) / Math.max(delta, STEP) - travel.page) * (1 - Math.exp(-delta / SPAN));
+    const moved = Math.max(-FASTEST, Math.min(FASTEST, (goal - travel.goal) / Math.max(delta, STEP)));
+    const page = travel.page + (moved - travel.page) * (1 - Math.exp(-delta / SPAN));
     if (travel.cut > 0 || Math.abs(left) > FAR) {
         const cut = travel.cut + delta;
         if (cut < FADE || Math.abs(page) > QUIET) {

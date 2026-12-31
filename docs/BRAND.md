@@ -127,7 +127,12 @@ The picture has to stay true to the scheduler:
   to come apart, and those of the next one come with its first object. The words of a
   scene that the picture only hurries through do not come (`src/stage/words.ts`; its
   table has both places for each way). In between, their place is empty for about
-  half a second.
+  half a second. Where only the camera moves, they change half way at the earliest: a
+  drag that falls back never gets that far.
+- What a scene says must be true of the picture beside it. A job ends before the host
+  goes quiet, a box burns for a third of a second, and the machine is seen clean with
+  the words that promise it. The mat says of the big job that it waits until the boxes
+  in its way burn, and that it fits until its paper is called (`tests/e2e/turn.spec.ts`).
 - Fades in the story run on `--ink`, never on `opacity` itself: Safari on a Mac holds
   such a fade still while a trackpad swipe runs, and then cuts to its end
   (`src/app/story.css`).

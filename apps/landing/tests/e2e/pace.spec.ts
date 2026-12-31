@@ -165,6 +165,13 @@ for (const rate of [30, 60, 120]) {
             expect(lasts(way, rate)).toBeLessThan(2.1);
         });
 
+        test('a link that jumps shows the new picture as soon as the old one has faded', () => {
+            const way = follow(passed => (passed > 0.5 ? 6 : 0), rate);
+            /* The fade itself takes 0.12 seconds; see `story.css`. */
+            expect(way.filter(({ cut }) => cut > 0).length / rate).toBeLessThan(0.17);
+            expect(way.at(-1)?.progress).toBe(6);
+        });
+
         test('a slow page is followed as it moves', () => {
             const behind = [0.2, 0.4, 0.9].map(speed =>
                 Math.max(...follow(passed => Math.min(3, passed * speed), rate).map(({ goal, progress }) => goal - progress))
@@ -222,6 +229,14 @@ for (const rate of [30, 60, 120]) {
                     `${name}: only passed`
                 ).toEqual([]);
             }
+        });
+
+        test('a drag that falls back changes no words where only the camera has moved', () => {
+            /* These two end before half way, as in Safari; from further on it would go to the next scene. */
+            for (const apart of [0.08, 0.1]) {
+                expect(read(drags(apart), rate).order, `${apart} s apart`).toEqual([0, 1]);
+            }
+            expect(read(passed => 1 + 0.49 * swipe(passed) * (1 - swipe(passed - 1.5)), rate).order).toEqual([1]);
         });
 
         test('a link shows no words on its way', () => {
