@@ -441,6 +441,7 @@
 @starting-style {
     .story:not([data-still], [data-live]) .scene:not(.scene-hero)[data-now] .still {
         --ink: 0;
+        visibility: hidden;
     }
 }
 

@@ -73,6 +73,39 @@ for (const scheme of ['light', 'dark'] as const) {
     });
 }
 
+test('one print takes the place of the other: never both at once, and never none', async ({ page }) => {
+    await openWaiting(page);
+    await expect(page.locator('.scene-hero .still')).toHaveCSS('opacity', '1');
+    const counts = await inTurn(['#label', '#top'], scene =>
+        page.evaluate(
+            to =>
+                new Promise<number[]>(resolve => {
+                    const seen = new Set<number>();
+                    const print = document.querySelector(`${to} .still`) ?? document.body;
+                    const look = () => {
+                        const shown = [...document.querySelectorAll('.still')].map(still => getComputedStyle(still));
+                        seen.add(
+                            shown.filter(
+                                ({ display, visibility, opacity }) =>
+                                    display !== 'none' && visibility === 'visible' && Number(opacity) > 0.1
+                            ).length
+                        );
+                        const { visibility, opacity } = getComputedStyle(print);
+                        if (visibility === 'visible' && opacity === '1') {
+                            resolve([...seen]);
+                        } else {
+                            requestAnimationFrame(look);
+                        }
+                    };
+                    document.querySelector(to)?.scrollIntoView({ behavior: 'instant' });
+                    requestAnimationFrame(look);
+                }),
+            scene
+        )
+    );
+    expect(counts).toEqual([[1], [1]]);
+});
+
 test('fades run on a property of our own, because Safari freezes the others during a swipe', async ({ page }) => {
     await openWaiting(page);
     const faded = ['.story-stage canvas', '.scene-copy', '.still', '.scroll-cue'];
