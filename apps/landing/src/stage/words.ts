@@ -24,7 +24,7 @@ export const CHANGES: readonly (readonly [Change, Change])[] = [
     ],
     [
         { leave: 2.23, come: 2.42 },
-        { leave: 2.9, come: 2.59 }
+        { leave: 2.87, come: 2.6 }
     ],
     /* Going on, the big job first gets its turn: "fits" has lit up, and its paper comes down on it. */
     [
@@ -33,7 +33,7 @@ export const CHANGES: readonly (readonly [Change, Change])[] = [
     ],
     [
         { leave: 4.3, come: 4.44 },
-        { leave: 4.82, come: 4.47 }
+        { leave: 4.8, come: 4.49 }
     ],
     [
         { leave: 5.2, come: 5.38 },
