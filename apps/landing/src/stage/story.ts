@@ -67,6 +67,19 @@ const followPointer = (gaze: Gaze, signal: AbortSignal) => {
     );
 };
 
+/** The opening loop runs only while its boxes stand on the mat, and starts anew each time they come back. */
+const createLoop = () => {
+    let loop = 0;
+    return (progress: number, passed: number): number => {
+        if (progress > HERO_GONE) {
+            loop = 0;
+        } else if (progress < HERO_LIFT) {
+            loop += passed;
+        }
+        return loop;
+    };
+};
+
 export const runStory = (options: StoryOptions) => {
     const { story, closing, canvas, playground, signal } = options;
     const stage = createStage(canvas);
@@ -79,7 +92,7 @@ export const runStory = (options: StoryOptions) => {
     let seconds = 0;
     let own = playground.read().draft;
     let encoreFrom = 0;
-    let loop = 0;
+    const runLoop = createLoop();
     let spot = spotNow(options);
     signal.addEventListener('abort', () => {
         cancelAnimationFrame(frame);
@@ -96,13 +109,8 @@ export const runStory = (options: StoryOptions) => {
         }
         const { progress } = gaze.travel;
         const queue = playground.tick(progress > QUEUE_FROM ? passed : 0);
-        /* The opening loop runs only while its boxes stand on the mat, and starts anew each time they come back. */
-        if (progress > HERO_GONE) {
-            loop = 0;
-        } else if (progress < HERO_LIFT) {
-            loop += passed;
-        }
         tellPage(told, gaze);
+        const loop = runLoop(progress, passed);
         stage.draw(compose({ ...gaze, progress, seconds, loop, queue, canStart: canStart(playground.read()), own, measure, aspect }));
     };
     const tick = (now: number) => {
@@ -112,9 +120,7 @@ export const runStory = (options: StoryOptions) => {
         size.pace(elapsed);
         const before = spot;
         spot = spotNow(options);
-        if (spot === 'closing' && before !== 'closing') {
-            encoreFrom = seconds;
-        }
+        encoreFrom = spot === 'closing' && before !== 'closing' ? seconds : encoreFrom;
         if (spot === 'none') {
             frame = 0;
             return;

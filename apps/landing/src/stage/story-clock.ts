@@ -67,23 +67,23 @@ interface SceneShots {
     readonly tall: Shot;
 }
 
-const shot = (target: Shot['target'], size: readonly [number, number], angle: readonly [number, number], rise = 0): Shot => ({
+const shot = (target: Shot['target'], size: readonly [number, number], angle: readonly [number, number, number?]): Shot => ({
     target,
     width: size[0],
     height: size[1],
     azimuth: ISO + angle[0],
     elevation: angle[1],
-    rise
+    rise: angle[2] ?? 0
 });
 
 /* The prints were taken in the wide shots. A tall one looks from the same side, so that it can take over from a print. */
 export const SHOTS: Readonly<Record<SceneName, SceneShots>> = {
-    hero: { wide: shot([0.3, 0.4, 0], [21.5, 16], [-0.1, 0.56]), tall: shot([0.3, 0.4, 0], [21, 17], [-0.1, 0.56], 0.8) },
+    hero: { wide: shot([0.3, 0.4, 0], [21.5, 16], [-0.1, 0.56]), tall: shot([0.3, 0.4, 0], [21, 17], [-0.1, 0.56, 0.8]) },
     label: { wide: shot([0, 0.9, 0], [21.5, 21], [0.1, 1.02]), tall: shot([0, 0.9, 0], [21, 20.6], [0.1, 1.02]) },
     throwaway: { wide: shot([-0.4, 1, 0.4], [20.6, 17], [-0.16, 0.44]), tall: shot([-0.4, 1, 0.4], [21.8, 14.5], [-0.16, 0.44]) },
     /* From above, with the rulers square to the page: this scene is about the sums. */
     turn: { wide: shot([1, 0, -1.7], [21.5, 20.6], [-ISO, 1.36]), tall: shot([1, 0, -1.7], [21, 20], [-ISO, 1.36]) },
     signal: { wide: shot([0, 2, 0], [21, 20.5], [-0.16, 0.5]), tall: shot([0, 2, 0], [22.8, 20], [-0.16, 0.5]) },
     keep: { wide: shot([12.8, -1, 4.2], [35, 26], [-0.1, 0.66]), tall: shot([17.6, -1, 3.4], [21.5, 25], [-0.5, 0.86]) },
-    queue: { wide: shot([1.4, 2.3, -1.4], [24.5, 21.5], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72], 0.75) }
+    queue: { wide: shot([1.4, 2.3, -1.4], [24.5, 21.5], [0, 0.6]), tall: shot([0.7, 1.2, -0.7], [25, 15.5], [0, 0.72, 0.75]) }
 };

@@ -274,7 +274,7 @@
     }
 
     .story:not([data-still], [data-live]) .scene[data-now] .scene-copy {
-        transition-duration: 200ms, 280ms, 0s;
+        transition-duration: 200ms, 200ms, 0s;
         transition-delay: 80ms, 80ms, 0s;
     }
 }

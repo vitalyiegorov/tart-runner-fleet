@@ -31,7 +31,7 @@ const restAt = (page: Page, top: number) =>
                         requestAnimationFrame(look);
                         return;
                     }
-                    if (read.toSorted().join('') !== '0000001') {
+                    if (read.toSorted((one, other) => one - other).join('') !== '0000001') {
                         found.push(`${place}, at rest: ${read.join(' ')}`);
                     }
                     resolve(found);
