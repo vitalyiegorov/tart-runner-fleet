@@ -447,7 +447,7 @@ func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
 			case <-time.After(hangLimit):
 				t.Fatal("scheduler never attempted tick 1")
 			}
-			deadline := time.After(hangLimit)
+			deadline := time.After(min(hangLimit, 10*pollInterval))
 			for i := range 5 {
 				select {
 				case delta := <-firstPolls:
