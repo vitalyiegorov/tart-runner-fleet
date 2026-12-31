@@ -266,6 +266,17 @@
             --drop 420ms ease-out 120ms,
             visibility 0s;
     }
+
+    /* Beside a print, in its time. */
+    .story:not([data-still], [data-live]) .scene-copy {
+        transition-duration: 80ms, 0s, 0s;
+        transition-delay: 0s, 80ms, 80ms;
+    }
+
+    .story:not([data-still], [data-live]) .scene[data-now] .scene-copy {
+        transition-duration: 200ms, 280ms, 0s;
+        transition-delay: 80ms, 80ms, 0s;
+    }
 }
 
 @media (orientation: landscape) and (max-height: 640px) {
@@ -411,11 +422,11 @@
     --ink: 0;
     opacity: var(--ink);
     visibility: hidden;
-    /* The old print goes down to a third, there the new one takes its place, and that one comes up: never both, never none. */
+    /* The old print dims by a third, there the new one takes its place, and that one comes up: never both, never dark. */
     transition:
-        --ink 120ms linear(0, 0.7 99.9%, 1),
-        visibility 120ms,
-        display 120ms;
+        --ink 80ms linear(0, 0.35 99.9%, 1),
+        visibility 80ms,
+        display 80ms;
 }
 
 /* On its own: beside the shorthand, the build puts it first and so undoes it. */
@@ -428,8 +439,8 @@
     --ink: 1;
     visibility: visible;
     transition:
-        --ink 280ms linear(0.3, 0.75 45%, 1) 120ms,
-        visibility 0s 120ms,
+        --ink 200ms linear(0.65, 1) 80ms,
+        visibility 0s 80ms,
         display 0s;
 }
 
