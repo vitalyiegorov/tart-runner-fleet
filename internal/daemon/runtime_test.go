@@ -729,6 +729,9 @@ func TestRunRecreatesBrokenScaleSetSessionWithoutDaemonRestart(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	if len(brokenHandled) != 0 {
+		t.Fatal("broken scale-set session was polled again before it was recreated")
+	}
 	if broken.closed.Load() != 1 || smallCreations.Load() != 2 || smallCursorReads.Load() != 2 {
 		t.Fatalf("broken closes=%d small creations=%d cursor reads=%d", broken.closed.Load(), smallCreations.Load(), smallCursorReads.Load())
 	}

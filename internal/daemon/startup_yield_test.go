@@ -326,7 +326,9 @@ func TestRunHoldsFirstPollUntilTickObservesHostPressure(t *testing.T) {
 		return &capacityRecordingSource{capacity: cfg.Capacity, polled: firstPolls}, nil
 	}
 
-	configPath := writeYieldConfig(t, 25, 2*time.Minute, time.Second)
+	// The poll interval also releases the first polls when tick 1 hangs. It must
+	// not end while this test holds tick 1.
+	configPath := writeYieldConfig(t, 25, 2*time.Minute, 2*hangLimit)
 	dbPath := filepath.Join(t.TempDir(), "fleet.db")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -393,11 +395,7 @@ type firstTickStore struct {
 }
 
 func (s *firstTickStore) SchedulerState(ctx context.Context) (operations.SchedulerState, error) {
-	first := false
-	s.once.Do(func() { first = true; close(s.started) })
-	if !first {
-		return s.runtimeStore.SchedulerState(ctx)
-	}
+	s.once.Do(func() { close(s.started) })
 	if s.hang {
 		<-ctx.Done()
 		return operations.SchedulerState{}, ctx.Err()
@@ -424,7 +422,7 @@ func TestFirstPollFallsBackWhenFirstTickFailsOrHangs(t *testing.T) {
 				return &capacityRecordingSource{capacity: func() int { return cfg.Capacity() - cfg.MaxCapacity }, polled: firstPolls}, nil
 			}
 
-			pollInterval := 10 * time.Second // the failed tick must release polls before the timeout
+			pollInterval := 2 * hangLimit // only the failed tick itself can release polls in time
 			if mode == "hung tick" {
 				pollInterval = time.Second
 			}

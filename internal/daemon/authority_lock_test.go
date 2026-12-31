@@ -359,7 +359,7 @@ func TestAuthorityEndsWithTheLeaseWhileARenewalIsStuck(t *testing.T) {
 	defer close(release)
 	select {
 	case <-guard.held.Done():
-	case <-time.After(hangLimit):
+	case <-time.After(3 * time.Second):
 		t.Fatal("authority outlived its lease behind a stuck renewal")
 	}
 }
@@ -384,7 +384,7 @@ func TestTheStopSignalDoesNotEndRenewal(t *testing.T) {
 		if errors.Is(err, context.Canceled) {
 			t.Fatalf("a requested stop was reported as lost authority: %v", err)
 		}
-	case <-time.After(hangLimit):
+	case <-time.After(5 * time.Second):
 		t.Fatal("a renewal that could not land was never reported")
 	}
 }
