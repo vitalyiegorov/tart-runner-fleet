@@ -1,7 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { HIDE_RENDERER, openLive } from './live-page';
+import { HIDE_RENDERER, openLive, openLiveUndrawn } from './live-page';
 
 import type { Page } from '@playwright/test';
 
@@ -112,6 +112,29 @@ test('a control never takes the focus unseen', async ({ page }) => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Try the scheduler' })).toBeFocused();
     await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
+});
+
+test('a quick look at the next control and back ends where it began', async ({ page }) => {
+    await openLiveUndrawn(page);
+    const link = page.getByRole('link', { name: 'Try the scheduler' });
+    const place = () => page.evaluate(() => Math.round(window.scrollY));
+    await link.focus();
+    await page.keyboard.press('Tab');
+    expect(await place()).toBeGreaterThan(640);
+    /* The picture has not even left the first scene. */
+    await page.keyboard.press('Shift+Tab');
+    await expect(link).toBeFocused();
+    expect(await place()).toBe(0);
+    await expect(page.locator('.scene-hero .scene-copy')).toHaveCSS('opacity', '1');
+
+    /* Who stands a little further on, but still in this scene, is not moved. */
+    await page.evaluate(() => {
+        window.scrollTo({ top: 150, behavior: 'instant' });
+    });
+    const before = await place();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('link', { name: 'View on GitHub' })).toBeFocused();
+    expect(await place()).toBe(before);
 });
 
 test('a link that left with its words cannot take the focus before the page is ready for it', async ({ page }) => {

@@ -17,7 +17,8 @@ return prints[url].decode().catch(()=>{})};
 const watch=new IntersectionObserver(async moves=>{
 for(const {isIntersecting,target} of moves)past[isIntersecting?'add':'delete'](target);
 const now=scenes.findLast(scene=>past.has(scene))??scenes[0];
-if('live' in story.dataset||now===due)return;
+if('live' in story.dataset){watch.disconnect();return}
+if(now===due)return;
 due=now;
 await Promise.race([load(now),new Promise(go=>setTimeout(go,400))]);
 if('live' in story.dataset||now!==due)return;

@@ -3,7 +3,10 @@ const GLIDE = 330;
 /** Speed is taken over this many milliseconds: from one frame to the next it jumps about. */
 const SPAN = 100;
 const LEAST_SPAN = 40;
-/** A trackpad pushes in every frame. The notches of a wheel come further apart, however fast it is turned. */
+/**
+ * A trackpad pushes in every frame, and the notches of a wheel come further apart. From about 40 of them a second on, as
+ * from a wheel that spins freely, they count as a trackpad too, and the page stops at the next scene.
+ */
 const LEAST_PUSHES = 4;
 /** The next swipe may start in the tail of the last one. A rest this near, in windows, is where it starts from. */
 const NEAR = 0.2;

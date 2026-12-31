@@ -10,6 +10,15 @@ import { LIVE, PRINTS_EVENT } from '@/lib/wait';
 import { isSeen } from '@/stage/hang';
 
 /**
+ * Whether the page itself stands in this scene. The picture follows a moment later, and until then shows the words of a
+ * scene the reader has left. The words of a scene never stand further from its place of rest than this.
+ */
+const isAround = (scene: Element): boolean => {
+    const rest = scene.querySelector('.scene-rest')?.getBoundingClientRect().top ?? Infinity;
+    return Math.abs(rest) < scene.getBoundingClientRect().height * 0.75;
+};
+
+/**
  * The words of every scene stand in the window all along, most of them faded out. A control among those would
  * take the focus unseen, so its scene comes back on stage. Not when the window hands the focus back to where it
  * was: that reader has scrolled on.
@@ -27,7 +36,10 @@ const revealFocus = (signal: AbortSignal) => {
         'focusin',
         ({ target }) => {
             if (target !== left && target instanceof Element && target.matches(':focus-visible')) {
-                target.closest('.scene:not([data-now])')?.scrollIntoView({ behavior: 'instant' });
+                const scene = target.closest('.scene');
+                if (scene !== null && !(scene.matches('[data-now]') && isAround(scene))) {
+                    scene.scrollIntoView({ behavior: 'instant' });
+                }
             }
         },
         { signal }

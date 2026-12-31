@@ -1,3 +1,5 @@
+import { clamp } from './ease';
+
 /*
  * The pace of the whole story. To make it calmer or brisker, change the speeds of a row below; one scene takes about as
  * many seconds as its stretches divided by their speeds.
@@ -72,8 +74,6 @@ export interface Travel {
 }
 
 export const restAt = (goal: number, way = 1): Travel => ({ progress: goal, speed: 0, goal, page: 0, way, cut: 0 });
-
-const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
 /** The speed that suits what happens at this place, on the way to higher numbers or back. */
 const tempoAt = (progress: number, way: number): number =>
