@@ -242,12 +242,13 @@ version never had to state, and both are real:
 - **`macOSExclusive`** settles the platform question by configuration. Linux is
   not admitted at all under that flag, so a Linux queue withholds nothing, and
   reading it would starve the macOS work the flag exists to prioritise.
-- **A demand an instance already incarnates is served, not waiting.** The
-  remainder passes call the funnels with a FRESH sub-plan whose operation list is
-  empty, handing them an Input whose instances include this tick's own planned
-  spawns (`mixedRemainderInput`). Reading only `plan.Operations` there left a
-  pass withholding capacity for a head the same tick had just admitted, which is
-  the opposite of this record's purpose and broke three existing tests.
+- **A demand this tick already admitted is served, not waiting.** The remainder
+  passes call the funnels with a FRESH sub-plan whose operation list is empty,
+  handing them an Input whose instances include this tick's own planned spawns
+  (`mixedRemainderInput`). Reading only `plan.Operations` there left a pass
+  withholding capacity for a head the same tick had just admitted, which is the
+  opposite of this record's purpose and broke three existing tests. Since the
+  amendment of 2026-12-31 that Input leaves those demands out of the queue.
 
 ## Not addressed here
 
@@ -287,3 +288,20 @@ which this record's first finding already ruled out.
 `outranksInAgedFIFO` now breaks the tie the way `normalizedDemands` does.
 `TestIssue404CrossPlatformHeadBreaksAnAgeTieByKey` pins the tick in both
 directions.
+
+## Amendment, 2026-12-31 -- a job that starts leaves the queue (issue #652)
+
+Fleet defect; the oracle was right. `mixedRemainderInput` counted a job that this
+tick starts as running, and left it in the queue as well. The fair share (ADR
+0057) then read its scope as holding a slot and gave the job's place in the aged
+band to a younger job of another scope, ahead of an older one. The macOS pass
+protected that younger job as the Linux head, and a `builder` took the room of
+the older `xl`. Seed 305 tick 85 of the tiered arm, red on the nightly of
+2026-12-31, is that tick.
+
+The Input of a remainder pass now holds each demand once: as an instance if this
+tick started it, otherwise in the queue. So `foreignQueue` no longer has to
+filter by instance: every other demand that a live instance incarnates is
+withheld before the planner (`app.plannableDemands`).
+`TestAJobStartedThisTickKeepsNoPlaceInTheQueue` pins the rule and
+`TestIssue652AStartedJobGivesItsPlaceToNobody` replays the shortened trace.

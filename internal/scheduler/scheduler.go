@@ -2169,8 +2169,7 @@ func besideAgedForeignHead(in Input, candidates, foreign []domain.Demand) []doma
 }
 
 // foreignQueue is the other platform's still-unserved queue for this tick: every
-// normalized demand of that platform that no live instance incarnates and that
-// this plan has not already admitted.
+// normalized demand of that platform that this plan has not already admitted.
 //
 // It is derived here rather than threaded through every signature on purpose.
 // The rule below was first applied at each call site that planned one platform
@@ -2180,21 +2179,9 @@ func besideAgedForeignHead(in Input, candidates, foreign []domain.Demand) []doma
 // `appendMacSpawns` are the two funnels every spawn in this package passes
 // through, so a rule applied at both cannot be forgotten by a pass added later.
 func foreignQueue(in Input, plan Plan, platform domain.Platform) []domain.Demand {
-	// A demand an instance already incarnates is served, not waiting. This term
-	// is what makes the rule correct in the remainder passes: they call the
-	// funnels with a FRESH sub-plan whose operation list is empty, and hand them
-	// an Input whose instances include this tick's own planned spawns
-	// (mixedRemainderInput). Reading only `plan.Operations` there would leave the
-	// pass withholding capacity for a head the same tick had just admitted.
-	served := make(map[domain.DemandKey]bool, len(in.Instances.Value))
-	for _, instance := range in.Instances.Value {
-		if instance.IncarnatesDemand() {
-			served[instance.Demand] = true
-		}
-	}
 	var queue []domain.Demand
 	for _, demand := range normalizedDemands(in) {
-		if demand.Platform == platform && !served[demand.Key] {
+		if demand.Platform == platform {
 			queue = append(queue, demand)
 		}
 	}
@@ -2239,14 +2226,17 @@ func mixedRemainderInput(in Input, plan Plan) (Input, bool) {
 	}
 	augmented := in
 	augmented.Instances = domain.Fresh(appendPlannedSpawns(in.Instances.Value, in.Config, plan.Operations), in.Instances.ObservedAt)
+	// A job this tick starts is live now, so it leaves the queue. Left in both, it lent its
+	// place in the aged band to a younger job of another scope (ADR 0049, 2026-12-31).
+	augmented.Demands = domain.Fresh(demandsAwaitingAdmission(in.Demands.Value, plan.Operations), in.Demands.ObservedAt)
 	return augmented, true
 }
 
 // demandsAwaitingAdmission drops the demands this plan already spawns.
 //
-// mixedRemainderInput teaches a complementary pass what the first pass COST —
-// appendPlannedSpawns models the planned spawns as live occupancy — but never
-// which demands it already claimed, and both passes receive the same queue. A
+// mixedRemainderInput teaches a complementary pass what the first pass cost, and
+// applies this filter to that pass's Input. The fill passes apply it to the
+// candidates they are handed, which were cut from the queue before the first pass. A
 // demand admitted by a bounded handoff backfill and then again by the remainder
 // pass yields two operations with one content address and two instance intents
 // with one instance name. reconcile.Controller.Commit translates both and the
