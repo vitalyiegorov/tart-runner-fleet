@@ -1,6 +1,6 @@
 import { progressAt } from './measure';
 import { followPage, restAt } from './pace';
-import { FRESH, followWords, wordsAt } from './words';
+import { followWords, wordsAt } from './words';
 
 import type { Travel } from './pace';
 import type { Playground } from './playground';
@@ -28,7 +28,7 @@ const follow = (value: number, target: number, rate: number): number => {
 
 export const createGaze = (): Gaze => ({
     travel: restAt(0),
-    words: wordsAt(0),
+    words: wordsAt(restAt(0)),
     night: isNight() ? 1 : 0,
     queueFresh: 1,
     pointer: [0, 0],
@@ -38,7 +38,7 @@ export const createGaze = (): Gaze => ({
 export const settleGaze = (gaze: Gaze, stops: readonly number[]) => {
     const progress = progressAt(stops, window.scrollY);
     gaze.travel = restAt(progress);
-    gaze.words = wordsAt(progress);
+    gaze.words = wordsAt(gaze.travel);
 };
 
 interface Goal {
@@ -52,14 +52,14 @@ export const advanceGaze = (gaze: Gaze, { stops, playground, delta }: Goal): boo
     const progress = progressAt(stops, window.scrollY);
     const night = isNight() ? 1 : 0;
     gaze.travel = followPage(gaze.travel, progress, delta);
-    gaze.words = followWords(gaze.words, gaze.travel, delta);
+    gaze.words = followWords(gaze.words, gaze.travel);
     gaze.night = follow(gaze.night, night, delta * 7);
     const fresh = playground.read().isProbeFresh ? 1 : 0;
     gaze.queueFresh = follow(gaze.queueFresh, fresh, delta * 8);
     gaze.pointer = [follow(gaze.pointer[0], gaze.aimed[0], delta * 4), follow(gaze.pointer[1], gaze.aimed[1], delta * 4)];
     return (
         gaze.travel.progress === progress &&
-        gaze.words.age >= FRESH &&
+        gaze.words.isShown &&
         gaze.night === night &&
         gaze.queueFresh === fresh &&
         gaze.pointer[0] === gaze.aimed[0] &&

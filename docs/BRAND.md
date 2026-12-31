@@ -121,13 +121,13 @@ The picture has to stay true to the scheduler:
   half a second, and the picture plays the way in 2 to 2.5 seconds, slowly where
   things move and quickly where nothing does. It follows a slow finger directly,
   hurries for a reader who swipes on, and cuts to the finished scene at the end of
-  a long way (`src/stage/pace.ts`; the table at its top sets the pace).
-- The words beside it are those of the scene the reader is going to. They come with
-  the first object of that scene, or at once for a reader who skips one, and the
-  words before them go when their scene starts to come apart. A scene that is only
-  passed shows none (`src/stage/words.ts`; its table has both places for each way).
-  On the way to the next scene the place for the words is empty for about half a
-  second.
+  a long way. It turns with its reader, but not when the browser pulls the page back
+  a little between two drags (`src/stage/pace.ts`; the table at its top sets the pace).
+- The words follow the picture and nothing else. Those of a scene go when it starts
+  to come apart, and those of the next one come with its first object. The words of a
+  scene that the picture only hurries through do not come (`src/stage/words.ts`; its
+  table has both places for each way). In between, their place is empty for about
+  half a second.
 - Fades in the story run on `--ink`, never on `opacity` itself: Safari on a Mac holds
   such a fade still while a trackpad swipe runs, and then cuts to its end
   (`src/app/story.css`).

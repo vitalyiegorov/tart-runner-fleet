@@ -30,7 +30,8 @@ const CLOCK: readonly (readonly [number, number])[] = [
     [3.5, 41.2],
     [3.62, 42],
     [4, 45],
-    [4.4, 48.8],
+    [4.34, 48.9],
+    [4.46, 51],
     [4.72, 53.6],
     [5, 55],
     [5.3, 58.4],
@@ -57,7 +58,7 @@ export const storyStep = (progress: number): number => {
 };
 
 /** 1 while the host still reports; it goes quiet in the fourth scene. */
-export const storyFresh = (progress: number): number => 1 - ramp(progress, 3.62, 3.82) + ramp(progress, 4.25, 4.42);
+export const storyFresh = (progress: number): number => 1 - ramp(progress, 3.62, 3.82) + ramp(progress, 4.22, 4.34);
 
 const ISO = Math.PI / 4;
 

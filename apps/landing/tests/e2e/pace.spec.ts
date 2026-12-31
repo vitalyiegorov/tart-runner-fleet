@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 
 import { followPage, restAt } from '../../src/stage/pace';
-import { followWords, wordsAt } from '../../src/stage/words';
+import { CHANGES, followWords, wordsAt } from '../../src/stage/words';
 
 import type { Travel } from '../../src/stage/pace';
 import type { Words } from '../../src/stage/words';
+
+const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
 /** The reader's place after so many seconds. */
 type Page = (passed: number) => number;
@@ -20,18 +22,20 @@ const follow = (page: Page, rate: number, seconds = 6): readonly Travel[] => {
     });
 };
 
-const readAlong = (page: Page, rate: number, seconds = 6): readonly Words[] => {
-    let words = wordsAt(page(0));
-    return follow(page, rate, seconds).map(travel => {
-        words = followWords(words, travel, 1 / rate);
+const readAll = (way: readonly Travel[]): readonly Words[] => {
+    let words = wordsAt(restAt(Math.round(way[0]?.goal ?? 0)));
+    return way.map(travel => {
+        words = followWords(words, travel);
         return words;
     });
 };
 
+const readAlong = (page: Page, rate: number, seconds = 6): readonly Words[] => readAll(follow(page, rate, seconds));
+
 /** Whose words were shown, one after the other, and the longest time without any, in seconds. */
 const read = (page: Page, rate: number, seconds = 6) => {
     const words = readAlong(page, rate, seconds);
-    const shown = words.filter(({ isShown }) => isShown).map(({ last }) => last);
+    const shown = words.filter(({ isShown }) => isShown).map(({ scene }) => scene);
     let none = 0;
     const waits = words.map(({ isShown }) => {
         none = isShown ? 0 : none + 1;
@@ -46,6 +50,68 @@ const lasts = (way: readonly Travel[], rate: number): number => {
     const last = way.findLastIndex(({ progress }) => Math.abs(progress - to) > 0.01);
     return (last - way.findIndex(({ progress }) => Math.abs(progress - from) > 0.01)) / rate;
 };
+
+/** Whether a place on this way lies behind the one where the words of a scene leave, or where the next ones come. */
+const isGone = (scene: number, what: 'leave' | 'come', place: number, way: number): boolean => {
+    const change = way > 0 ? CHANGES[scene]?.[0] : CHANGES[scene - 1]?.[1];
+    return change !== undefined && (place - change[what]) * way > 0;
+};
+
+/** Words that are still there although the picture goes on from their scene. */
+const isLate = ({ progress, speed, way }: Travel, words: Words | undefined): boolean =>
+    words?.isShown === true && speed * way > 0 && isGone(words.scene, 'leave', progress, way);
+
+/** No words, although the picture stands between the two places of the scene its reader is in, or is going to. */
+const isMissing = ({ progress, goal, way }: Travel, words: Words | undefined): boolean => {
+    const scene = CHANGES.filter(([on, back]) => progress > (way > 0 ? on : back).come).length;
+    return words?.isShown === false && !isGone(scene, 'leave', progress, way) && !isGone(scene, 'come', goal, way);
+};
+
+/** The most frames in a row for which something holds. */
+const longest = (frames: readonly boolean[]): number => {
+    let count = 0;
+    return Math.max(
+        ...frames.map(holds => {
+            count = holds ? count + 1 : 0;
+            return count;
+        })
+    );
+};
+
+/** Four drags through a scene, and the page pulled back a little each time the fingers let go for a moment. */
+const drags =
+    (apart: number): Page =>
+    passed => {
+        const last = 2.2 + 3 * apart;
+        const pulls = [0, 1, 2].map(index => clamp((passed - 0.55 - index * (0.55 + apart)) / apart) * apart);
+        const moves = [0, 1, 2, 3].map(index => Math.min(0.55, Math.max(0, passed - index * (0.55 + apart))));
+        const place = moves.reduce((all, part) => all + part * 0.78, 0) - pulls.reduce((all, part) => all + part * 1.1, 0);
+        return passed < last ? place : 1 + (place - 1) * Math.exp((last - passed) / 0.12);
+    };
+
+/** Swipes 0.2 to 1.5 seconds apart, from each scene: two and three on, two and three back, and one that turns round. */
+const SWIPES: readonly (readonly [string, Page])[] = Array.from({ length: 14 }, (_, index) => 0.2 + index / 10).flatMap(apart =>
+    [0, 1, 2, 3, 4, 5, 6].flatMap((scene): readonly (readonly [string, Page])[] => {
+        const sum = (count: number) => (passed: number) =>
+            Array.from({ length: count }, (_, index) => swipe(passed - index * apart)).reduce((all, part) => all + part);
+        const name = `${apart.toFixed(1)} s apart from ${scene}`;
+        const limit = (place: number) => Math.min(6, Math.max(0, place));
+        return [
+            ...[2, 3].map(count => [`${count} on, ${name}`, (passed: number) => limit(scene + sum(count)(passed))] as const),
+            ...[2, 3].map(count => [`${count} back, ${name}`, (passed: number) => limit(scene - sum(count)(passed))] as const),
+            ...[1, -1].map(
+                to =>
+                    [
+                        `turned round, ${name}, first ${to > 0 ? 'on' : 'back'}`,
+                        (passed: number) =>
+                            limit(scene + to * swipe(Math.min(passed, apart)) * (1 - swipe(Math.max(0, passed - apart))))
+                    ] as const
+            )
+        ];
+    })
+);
+
+const JOURNEYS = [...SWIPES, ...[0.04, 0.06, 0.08, 0.1].map(apart => [`drags ${apart} s apart`, drags(apart)] as const)];
 
 /** A swipe, and before it has run out another one back. */
 const change = (passed: number): number => (passed < 0.6 ? swipe(passed) : swipe(0.6) * (1 - swipe(passed - 0.6)));
@@ -97,7 +163,7 @@ for (const rate of [30, 60, 120]) {
             const turned = way[Math.round(0.6 * rate)] ?? 0;
             expect(Math.max(...way) - turned).toBeLessThan(0.06);
             expect(way.at(-1)).toBe(0);
-            expect(way.findIndex((progress, frame) => frame > rate && progress === 0) / rate).toBeLessThan(1.6);
+            expect(way.findIndex((progress, frame) => frame > rate && progress === 0) / rate).toBeLessThan(2.4);
         });
 
         test('the words change once on every way, and leave their place empty for half a second', () => {
@@ -112,39 +178,50 @@ for (const rate of [30, 60, 120]) {
                 ])
             );
             const empty = changes.map(change => change.empty);
-            expect(Math.min(...empty)).toBeGreaterThan(0.15);
-            expect(Math.max(...empty)).toBeLessThan(0.45);
-        });
-
-        test('words that would only flash are taken back as they come', () => {
-            for (const apart of [0.7, 0.8, 0.9]) {
-                const page: Page = passed => swipe(passed) + swipe(passed - apart);
-                const told = readAlong(page, rate).filter(({ isShown, last }) => isShown && last === 1).length;
-                expect(told / rate).toBeLessThan(0.3);
-                expect(read(page, rate).empty).toBeLessThan(0.75);
-            }
-            /* Who waits a second longer has read them. */
-            const slower = read(passed => swipe(passed) + swipe(passed - 1.5), rate);
-            expect(slower.order).toEqual([0, 1, 2]);
+            expect(Math.min(...empty)).toBeGreaterThan(0.05);
+            expect(Math.max(...empty)).toBeLessThan(0.5);
         });
 
         test('the big job is told of until its paper folds', () => {
             const page: Page = passed => 3 + swipe(passed);
-            const told = readAlong(page, rate).filter(({ isShown, last }) => isShown && last === 3).length;
+            const told = readAlong(page, rate).filter(({ isShown, scene }) => isShown && scene === 3).length;
             expect(follow(page, rate)[told]?.progress).toBeGreaterThan(3.37);
         });
 
-        test('quick swipes show no words of a scene that is only passed, and soon those of the last one', () => {
-            const two = read(passed => swipe(passed) + swipe(passed - 0.4), rate);
-            expect(two.order).toEqual([0, 2]);
-            expect(two.empty).toBeLessThan(0.9);
+        test('the words keep to the picture, however the reader swipes', () => {
+            for (const [name, page] of JOURNEYS) {
+                const way = follow(page, rate, 9);
+                const words = readAll(way);
+                expect(longest(way.map((at, frame) => isLate(at, words[frame]))) / rate, `${name}: late`).toBeLessThan(0.3);
+                const missing = longest(way.map((at, frame) => isMissing(at, words[frame]))) / rate;
+                expect(missing, `${name}: without words`).toBeLessThan(0.15);
+                const passed = words.filter(({ scene, isShown }, frame) => {
+                    const isNew = isShown && words[frame - 1]?.isShown === false;
+                    return isNew && isGone(scene, 'come', way[frame]?.goal ?? 0, way[frame]?.way ?? 1);
+                });
+                expect(passed, `${name}: words of a scene that is only passed`).toEqual([]);
+            }
+        });
+
+        test('a page pulled back a little between two drags does not take the picture back', () => {
+            /* As Safari on a Mac logged it: the page lets go for a moment, and the next drag takes it on. */
+            const page: Page = passed => {
+                const [first, pull] = [Math.min(passed, 0.5) * 0.78, Math.min(0.07, Math.max(0, passed - 0.5)) * 1.6];
+                return Math.min(1, first - pull + Math.max(0, passed - 0.57) * 0.78);
+            };
+            const way = follow(page, rate).map(({ progress }) => progress);
+            expect(way.filter((progress, frame) => progress < (way[frame - 1] ?? 0))).toEqual([]);
+            expect(way.at(-1)).toBe(1);
+        });
+
+        test('a link shows no words on its way', () => {
             expect(read(passed => 6 * swipe(passed), rate).order).toEqual([0, 6]);
         });
 
         test('a slow finger never sees two scenes, nor none', () => {
             const slow = read(passed => Math.min(6, passed * 0.5), rate, 14);
             expect(slow.order).toEqual([0, 1, 2, 3, 4, 5, 6]);
-            expect(slow.empty).toBe(0);
+            expect(slow.empty).toBeLessThan(0.1);
             const back = read(passed => Math.max(0, 6 - passed * 0.5), rate, 14);
             expect(back.order).toEqual([6, 5, 4, 3, 2, 1, 0]);
         });

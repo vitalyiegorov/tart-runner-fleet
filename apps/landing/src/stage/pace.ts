@@ -11,8 +11,8 @@ const QUIET = 1.1;
  * there is to see. What leaves goes faster than what comes: until the next scene enters, no words can stand there.
  */
 const BUSY: readonly (readonly [number, number, number, number])[] = [
-    [0.24, 0.36, 0.34, 0.16],
-    [0.42, 0.56, 0.22, 0.6],
+    [0.24, 0.36, 0.34, 0.2],
+    [0.42, 0.56, 0.22, 0.4],
     [0.76, 0.9, 0.4, 0.7],
     [1.3, 1.7, 0.29, 0.29],
     [2.04, 2.2, 1.1, 0.35],
@@ -22,8 +22,9 @@ const BUSY: readonly (readonly [number, number, number, number])[] = [
     [3.18, 3.34, 0.35, 0.5],
     [3.38, 3.42, 0.35, 0.3],
     [3.44, 3.86, 0.46, 0.42],
-    [4.28, 4.46, 0.34, 0.2],
-    [4.48, 4.72, 0.26, 0.5],
+    [4.2, 4.3, 1, 0.16],
+    [4.32, 4.46, 0.36, 0.36],
+    [4.48, 4.72, 0.27, 0.8],
     [5.26, 5.36, 0.31, 0.2],
     [5.38, 5.62, 0.31, 0.55],
     [5.64, 5.84, 0.45, 0.45]
@@ -37,6 +38,12 @@ const START = 6;
 const STOP = 2;
 /** A page that comes back faster than this, in scenes a second, has been turned round by its reader. */
 const TURN = 0.3;
+/**
+ * The browser pulls the page back a little when a finger lets go of it and takes hold again. The picture turns back only
+ * for a reader who goes further than this, starts from a page at rest, or stays there.
+ */
+const SLACK = 0.1;
+const STILL = 0.02;
 /** Closer than this the picture follows the page: under a slow finger, and at the end of the way. */
 const NEAR = 0.15;
 const CLOSE = 14;
@@ -57,11 +64,13 @@ export interface Travel {
     /** Where the reader was a frame ago, and how fast the page moves. */
     readonly goal: number;
     readonly page: number;
+    /** Which way the picture goes, or went last: 1 to higher numbers, -1 back. */
+    readonly way: number;
     /** For how long the picture has been out of sight for a cut. */
     readonly cut: number;
 }
 
-export const restAt = (goal: number): Travel => ({ progress: goal, speed: 0, goal, page: 0, cut: 0 });
+export const restAt = (goal: number, way = 1): Travel => ({ progress: goal, speed: 0, goal, page: 0, way, cut: 0 });
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -105,8 +114,15 @@ export const followPage = (travel: Travel, goal: number, delta: number): Travel 
         if (cut < FADE || Math.abs(page) > QUIET) {
             return { ...travel, speed: 0, goal, page, cut };
         }
-        return { ...restAt(goal), page };
+        return { ...restAt(goal, Math.sign(left) || travel.way), page };
     }
+    const isBehind = left * travel.way < 0;
+    const isAtRest = Math.abs(travel.page) < STILL;
+    const isTurned = isBehind && (left * travel.way < -SLACK || (isAtRest && travel.progress === travel.goal));
+    if (isBehind && !isTurned && !isAtRest) {
+        return { ...travel, speed: 0, goal, page };
+    }
+    const way = isTurned ? -travel.way : travel.way;
     const steps = Math.ceil(delta / STEP);
-    return Array.from({ length: steps }).reduce<Travel>(at => step(at, goal, delta / steps), { ...travel, goal, page });
+    return Array.from({ length: steps }).reduce<Travel>(at => step(at, goal, delta / steps), { ...travel, goal, page, way });
 };

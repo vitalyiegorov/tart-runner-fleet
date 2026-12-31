@@ -15,7 +15,7 @@ interface Page {
 export const tellPage = ({ canvas, scenes, steps }: Page, { travel, words }: Gaze) => {
     const done = storyStep(travel.progress);
     scenes.forEach((scene, index) => {
-        scene.toggleAttribute('data-now', words.isShown && index === words.last);
+        scene.toggleAttribute('data-now', words.isShown && index === words.scene);
     });
     steps.forEach((step, index) => {
         step.toggleAttribute('data-done', index <= done);
